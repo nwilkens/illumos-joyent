@@ -329,6 +329,7 @@ pca953x 328
 pca954x 329
 pchsmbus 330
 spd511x 331
+hotpatch 336
 tmp43x 332
 ts511x 333
 eedev 334
