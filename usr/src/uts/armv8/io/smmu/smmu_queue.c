@@ -207,9 +207,15 @@ smmu_evtq_pass(smmu_t *sc)
 
 	/*
 	 * After EVENTQ_ABT_ERR the SMMU may have advanced PROD past records
-	 * that it failed to write, so once the global error handler has
-	 * flagged one, everything up to PROD is dropped unread.
+	 * that it failed to write, so once one is active, or the global
+	 * error handler has flagged one, everything up to PROD is dropped
+	 * unread.
 	 */
+	if ((smmu_read32(sc, SMMU_GERROR) ^ smmu_read32(sc, SMMU_GERRORN)) &
+	    SMMU_GERROR_EVENTQ_ABT_ERR) {
+		atomic_swap_uint(&sc->smmu_evtq_abt, 1);
+	}
+
 	n = MIN(pending, SMMU_EVTQ_BUDGET);
 	for (uint32_t i = 0; i < n && sc->smmu_evtq_abt == 0; i++) {
 		uint64_t evt[SMMU_EVT_WORDS];

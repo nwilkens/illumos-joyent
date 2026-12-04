@@ -41,9 +41,16 @@
  * Nothing here changes a stream table entry yet, so no device uses a domain.
  *
  * sd_lock protects the tables, the tree of mappings and the counters.  It
- * is not held while commands are issued.  An I/O address goes back to the
- * arena only after the SMMU has been told to forget its translation, and
- * every allocation is followed by a page that is never mapped.
+ * is not held while commands are issued; sd_refs counts the operations in
+ * progress so that smmu_dom_destroy() can wait for them.  An I/O address
+ * goes back to the arena only after the SMMU has been told to forget its
+ * translation, and every allocation is followed by a page that is never
+ * mapped.
+ *
+ * Translation works on whole pages.  A buffer that does not start or end on
+ * a page boundary shares its first or last page with whatever else is in
+ * that page, and the device can reach all of it.  Callers that cannot
+ * accept that have to give the device pages of its own.
  */
 
 #include <sys/types.h>
@@ -75,18 +82,19 @@ smmu_dom_cd_init(smmu_domain_t *dom)
 {
 	smmu_t *sc = dom->sd_sc;
 	volatile uint64_t *cd = (volatile uint64_t *)dom->sd_cd.sd_va;
-	uint_t ips = MIN(SMMU_IDR5_OAS(sc->smmu_idr5), 6);
+	/* IPS 5 is 48 bits, the widest address the tables here can hold. */
+	uint_t ips = MIN(SMMU_IDR5_OAS(sc->smmu_idr5), 5);
 
 	cd[1] = dom->sd_pt.spt_root->spp_dma.sd_pa & SMMU_CD1_TTB0;
 	cd[2] = 0;
 	cd[3] = SMMU_MAIR;
-	membar_producer();
+	smmu_sync_stores();
 	cd[0] = SMMU_CD0_T0SZ(SMMU_PT_T0SZ) | SMMU_CD0_TG0_4K |
 	    SMMU_CD0_IR0_WBWA | SMMU_CD0_OR0_WBWA | SMMU_CD0_SH0_IS |
 	    SMMU_CD0_EPD1 | SMMU_CD0_VALID | SMMU_CD0_IPS(ips) |
 	    SMMU_CD0_AA64 | SMMU_CD0_R | SMMU_CD0_A | SMMU_CD0_ASET |
 	    SMMU_CD0_ASID(dom->sd_asid);
-	membar_producer();
+	smmu_sync_stores();
 }
 
 /*
@@ -102,6 +110,19 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 
 	if (!(sc->smmu_flags & SMMU_F_ENABLED))
 		return (ENXIO);
+
+	/*
+	 * Stage 1 with AArch64 tables, the 4KB granule, little-endian walks
+	 * and a fault model in which a fault can terminate.
+	 */
+	if (!(sc->smmu_idr0 & SMMU_IDR0_S1P) ||
+	    !(SMMU_IDR0_TTF(sc->smmu_idr0) & SMMU_IDR0_TTF_AA64) ||
+	    !(sc->smmu_idr5 & SMMU_IDR5_GRAN4K) ||
+	    (SMMU_IDR0_TTENDIAN(sc->smmu_idr0) != SMMU_IDR0_TTENDIAN_MIXED &&
+	    SMMU_IDR0_TTENDIAN(sc->smmu_idr0) != SMMU_IDR0_TTENDIAN_LITTLE) ||
+	    SMMU_IDR0_STALL_MODEL(sc->smmu_idr0) == SMMU_IDR0_STALL_FORCED) {
+		return (ENOTSUP);
+	}
 
 	if (base == 0 || len == 0 || ((base | len) & SMMU_PT_PAGEMASK) != 0 ||
 	    base >= (1ULL << SMMU_PT_IAS) ||
@@ -120,6 +141,7 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 	dom->sd_maxmaps = SMMU_DOM_MAXMAPS;
 	dom->sd_maxbytes = SMMU_DOM_MAXBYTES;
 	mutex_init(&dom->sd_lock, NULL, MUTEX_DRIVER, NULL);
+	cv_init(&dom->sd_cv, NULL, CV_DRIVER, NULL);
 
 	if ((err = smmu_pt_init(sc, &dom->sd_pt, &dom->sd_lock)) != 0)
 		goto fail_lock;
@@ -146,6 +168,7 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 fail_pt:
 	smmu_pt_fini(&dom->sd_pt);
 fail_lock:
+	cv_destroy(&dom->sd_cv);
 	mutex_destroy(&dom->sd_lock);
 	kmem_free(dom, sizeof (*dom));
 	id_free(sc->smmu_asids, asid);
@@ -175,9 +198,32 @@ smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
 	return (smmu_cmdq_submit(dom->sd_sc, cmds, n, SMMU_CMDF_SLEEP));
 }
 
+static int
+smmu_dom_hold(smmu_domain_t *dom)
+{
+	mutex_enter(&dom->sd_lock);
+	if (dom->sd_dying) {
+		mutex_exit(&dom->sd_lock);
+		return (ENXIO);
+	}
+	dom->sd_refs++;
+	mutex_exit(&dom->sd_lock);
+	return (0);
+}
+
+static void
+smmu_dom_rele(smmu_domain_t *dom)
+{
+	mutex_enter(&dom->sd_lock);
+	if (--dom->sd_refs == 0)
+		cv_broadcast(&dom->sd_cv);
+	mutex_exit(&dom->sd_lock);
+}
+
 /*
- * Fails with EBUSY while anything is mapped with smmu_dom_map().  If the
- * SMMU cannot be told to forget the domain, the domain is not freed.
+ * Fails with EBUSY while anything is mapped with smmu_dom_map(), which
+ * includes a mapping whose invalidation failed.  If the SMMU cannot be told
+ * to forget the domain, the domain is not freed.
  */
 int
 smmu_dom_destroy(smmu_domain_t *dom)
@@ -186,7 +232,15 @@ smmu_dom_destroy(smmu_domain_t *dom)
 	smmu_map_t *m;
 
 	mutex_enter(&dom->sd_lock);
+	if (dom->sd_dying) {
+		mutex_exit(&dom->sd_lock);
+		return (EBUSY);
+	}
+	dom->sd_dying = B_TRUE;
+	while (dom->sd_refs != 0)
+		cv_wait(&dom->sd_cv, &dom->sd_lock);
 	if (dom->sd_nmaps != 0) {
+		dom->sd_dying = B_FALSE;
 		mutex_exit(&dom->sd_lock);
 		return (EBUSY);
 	}
@@ -204,6 +258,7 @@ smmu_dom_destroy(smmu_domain_t *dom)
 	vmem_destroy(dom->sd_arena);
 	smmu_dma_free(&dom->sd_cd);
 	smmu_pt_fini(&dom->sd_pt);
+	cv_destroy(&dom->sd_cv);
 	mutex_destroy(&dom->sd_lock);
 	id_free(sc->smmu_asids, dom->sd_asid);
 	kmem_free(dom, sizeof (*dom));
@@ -213,14 +268,17 @@ smmu_dom_destroy(smmu_domain_t *dom)
 
 /*
  * Keep [base, base + len) out of the I/O addresses that smmu_dom_map() hands
- * out.  The part outside the domain's arena needs nothing done.
+ * out.  The part outside the domain's arena needs nothing done.  *mp is the
+ * record of the reservation, or NULL if there was nothing to reserve.
  */
-int
-smmu_dom_reserve(smmu_domain_t *dom, uint64_t base, uint64_t len)
+static int
+smmu_dom_reserve_impl(smmu_domain_t *dom, uint64_t base, uint64_t len,
+    smmu_map_t **mp)
 {
 	uint64_t first, end;
 	smmu_map_t *m;
 
+	*mp = NULL;
 	if (len == 0 || ((base | len) & SMMU_PT_PAGEMASK) != 0 ||
 	    len > UINT64_MAX - base) {
 		return (EINVAL);
@@ -245,7 +303,16 @@ smmu_dom_reserve(smmu_domain_t *dom, uint64_t base, uint64_t len)
 	list_insert_tail(&dom->sd_resv, m);
 	mutex_exit(&dom->sd_lock);
 
+	*mp = m;
 	return (0);
+}
+
+int
+smmu_dom_reserve(smmu_domain_t *dom, uint64_t base, uint64_t len)
+{
+	smmu_map_t *m;
+
+	return (smmu_dom_reserve_impl(dom, base, len, &m));
 }
 
 /*
@@ -257,22 +324,32 @@ int
 smmu_dom_map_identity(smmu_domain_t *dom, uint64_t pa, uint64_t len,
     smmu_prot_t prot)
 {
+	smmu_map_t *m;
 	int err;
 
-	if ((err = smmu_dom_reserve(dom, pa, len)) != 0)
+	if ((err = smmu_dom_reserve_impl(dom, pa, len, &m)) != 0)
 		return (err);
 
 	mutex_enter(&dom->sd_lock);
 	err = smmu_pt_map(&dom->sd_pt, pa, pa, len, prot | SMMU_PROT_BLOCK);
+	if (err != 0 && m != NULL)
+		list_remove(&dom->sd_resv, m);
 	mutex_exit(&dom->sd_lock);
+
+	if (err != 0 && m != NULL) {
+		vmem_xfree(dom->sd_arena, (void *)m->sm_iova, m->sm_len);
+		kmem_free(m, sizeof (*m));
+	}
 
 	return (err);
 }
 
 /*
  * Map len bytes of memory at pa, which need not be page aligned, at an I/O
- * address that meets req.  May block.  Returns ENOSPC when the arena has no
- * address that fits and EAGAIN when the domain is at one of its limits.
+ * address that meets req.  The address has pa's offset in its page, so an
+ * alignment beyond a page can only be met for a page aligned pa.  May block.
+ * Returns ENOSPC when the arena has no address that fits and EAGAIN when the
+ * domain is at one of its limits.
  */
 int
 smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
@@ -295,18 +372,28 @@ smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
 		if (req->sir_align != 0)
 			align = MAX(req->sir_align, SMMU_PT_PAGESIZE);
 		nocross = req->sir_nocross;
+
+		/*
+		 * vmem_xalloc() requires nocross to be at least the size and
+		 * the alignment.  The guard page counts towards the size.
+		 */
 		if (!ISP2(align) || !ISP2(nocross) ||
-		    (nocross != 0 && nocross < size + SMMU_PT_PAGESIZE) ||
+		    (align > SMMU_PT_PAGESIZE && off != 0) ||
+		    (nocross != 0 && (nocross < align ||
+		    nocross < size + SMMU_PT_PAGESIZE)) ||
 		    (req->sir_maxaddr != 0 &&
 		    req->sir_maxaddr < req->sir_minaddr)) {
 			return (EINVAL);
 		}
+
+		/* The guard page may lie beyond sir_maxaddr. */
 		if (req->sir_minaddr != 0 || req->sir_maxaddr != 0) {
 			minaddr = MAX(req->sir_minaddr, dom->sd_base);
 			maxaddr = dom->sd_base + dom->sd_len;
-			if (req->sir_maxaddr != 0 &&
-			    req->sir_maxaddr < maxaddr - 1) {
-				maxaddr = req->sir_maxaddr + 1;
+			if (req->sir_maxaddr != 0 && req->sir_maxaddr <
+			    maxaddr - 1 - SMMU_PT_PAGESIZE) {
+				maxaddr = req->sir_maxaddr + 1 +
+				    SMMU_PT_PAGESIZE;
 			}
 			if (maxaddr <= minaddr ||
 			    maxaddr - minaddr < size + SMMU_PT_PAGESIZE) {
@@ -315,18 +402,26 @@ smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
 		}
 	}
 
-	if ((m = kmem_zalloc(sizeof (*m), KM_NOSLEEP)) == NULL)
+	if ((err = smmu_dom_hold(dom)) != 0)
+		return (err);
+
+	if ((m = kmem_zalloc(sizeof (*m), KM_NOSLEEP)) == NULL) {
+		smmu_dom_rele(dom);
 		return (ENOMEM);
+	}
 
 	/* The extra page is the guard: it stays allocated and unmapped. */
 	va = vmem_xalloc(dom->sd_arena, size + SMMU_PT_PAGESIZE, align, 0,
 	    nocross, (void *)minaddr, (void *)maxaddr, VM_NOSLEEP);
 	if (va == NULL) {
 		kmem_free(m, sizeof (*m));
+		smmu_dom_rele(dom);
 		return (ENOSPC);
 	}
 	m->sm_iova = (uint64_t)va;
 	m->sm_len = size;
+	m->sm_off = off;
+	m->sm_reqlen = len;
 
 	mutex_enter(&dom->sd_lock);
 	if (dom->sd_nmaps >= dom->sd_maxmaps ||
@@ -346,51 +441,59 @@ smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
 	if (err != 0) {
 		vmem_xfree(dom->sd_arena, va, size + SMMU_PT_PAGESIZE);
 		kmem_free(m, sizeof (*m));
-		return (err);
+	} else {
+		*iovap = m->sm_iova + off;
 	}
 
-	*iovap = m->sm_iova + off;
-	return (0);
+	smmu_dom_rele(dom);
+	return (err);
 }
 
 /*
- * Undo one smmu_dom_map(): iova and len must be what it was given and what
- * it returned.  May block.  If the SMMU cannot be told to forget the
- * mapping, EIO is returned and the I/O address is never used again.
+ * Undo one smmu_dom_map(): iova and len must be what it returned and was
+ * given.  May block.  If the SMMU cannot be told to forget the mapping, EIO
+ * is returned; the mapping stays on the domain's books and its I/O address
+ * is never used again, and the caller must keep the memory.
  */
 int
 smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len)
 {
-	uint64_t off = iova & SMMU_PT_PAGEMASK;
 	smmu_map_t key, *m;
+	int err;
 
-	if (len == 0 || len > SMMU_DOM_MAXBYTES)
-		return (EINVAL);
+	key.sm_iova = iova & ~SMMU_PT_PAGEMASK;
 
-	key.sm_iova = iova - off;
+	if ((err = smmu_dom_hold(dom)) != 0)
+		return (err);
 
 	mutex_enter(&dom->sd_lock);
 	m = avl_find(&dom->sd_maps, &key, NULL);
-	if (m == NULL ||
-	    m->sm_len != P2ROUNDUP(off + len, SMMU_PT_PAGESIZE)) {
+	if (m == NULL || m->sm_unmapped || m->sm_reqlen != len ||
+	    m->sm_off != (iova & SMMU_PT_PAGEMASK)) {
 		mutex_exit(&dom->sd_lock);
+		smmu_dom_rele(dom);
 		return (EINVAL);
 	}
 
 	VERIFY0(smmu_pt_unmap(&dom->sd_pt, m->sm_iova, m->sm_len));
+	m->sm_unmapped = B_TRUE;
+	mutex_exit(&dom->sd_lock);
+
+	if (smmu_dom_invalidate(dom, m->sm_iova,
+	    m->sm_len / SMMU_PT_PAGESIZE) != 0) {
+		smmu_dom_rele(dom);
+		return (EIO);
+	}
+
+	mutex_enter(&dom->sd_lock);
 	avl_remove(&dom->sd_maps, m);
 	dom->sd_nmaps--;
 	dom->sd_mapped -= m->sm_len;
 	mutex_exit(&dom->sd_lock);
 
-	if (smmu_dom_invalidate(dom, m->sm_iova,
-	    m->sm_len / SMMU_PT_PAGESIZE) != 0) {
-		kmem_free(m, sizeof (*m));
-		return (EIO);
-	}
-
 	vmem_xfree(dom->sd_arena, (void *)m->sm_iova,
 	    m->sm_len + SMMU_PT_PAGESIZE);
 	kmem_free(m, sizeof (*m));
+	smmu_dom_rele(dom);
 	return (0);
 }

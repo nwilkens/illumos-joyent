@@ -95,12 +95,13 @@
  *   the SMMU has two-level tables, a linear table otherwise.
  * - An enabled SMMU is never detached.  On an orderly reboot, halt or
  *   power off (a CB_CL_MDBOOT callback, which mdboot() runs before it
- *   resets the system; devo_quiesce does the same) it is disabled and GBPA
- *   is put back to the value the firmware handed over, because the firmware
- *   that runs next expects its devices to work as it left them.  On the
- *   Spark that value is bypass, so from then until the reset every device
- *   has the access it had before the driver attached.  Nothing is done in
- *   the panic path: the SMMU stays enabled.
+ *   resets the system; devo_quiesce does the same) it is disabled with
+ *   GBPA at abort, so no stream reaches memory from then on.  Restoring the
+ *   firmware's GBPA would give every device physical access again while
+ *   other CPUs and devices are still running.  The cost is that firmware
+ *   has to reset or reprogram the SMMU before it uses a device behind it;
+ *   the Spark's resets it.  Nothing is done in the panic path: the SMMU
+ *   stays enabled.
  *
  * Locking
  *
@@ -153,7 +154,7 @@ smmu_write64(smmu_t *sc, uint32_t off, uint64_t val)
 	ddi_put64(sc->smmu_regh, (uint64_t *)(sc->smmu_regs + off), val);
 }
 
-static int
+int
 smmu_wait32(smmu_t *sc, uint32_t off, uint32_t mask, uint32_t val)
 {
 	for (uint_t us = 0; ; us += SMMU_POLL_US) {
@@ -165,67 +166,13 @@ smmu_wait32(smmu_t *sc, uint32_t off, uint32_t mask, uint32_t val)
 	}
 }
 
-static void
-smmu_wedge(smmu_t *sc)
-{
-	mutex_enter(&sc->smmu_gerr_lock);
-	mutex_enter(&sc->smmu_evtq_lock);
-	sc->smmu_wedged = B_TRUE;
-	mutex_exit(&sc->smmu_evtq_lock);
-	mutex_exit(&sc->smmu_gerr_lock);
-}
-
-/*
- * Updating a field of CR0 or IRQ_CTRL while an earlier update is pending
- * is unpredictable (IHI 0070, 6.3.9), so after a missing acknowledgement
- * nothing more is written.  smmu_wedged is set with both interrupt locks
- * held so that no handler writes a register after it.
- */
-static int
-smmu_write32_ack(smmu_t *sc, uint32_t off, uint32_t ackoff, uint32_t val)
-{
-	int err;
-
-	if (sc->smmu_wedged)
-		return (EIO);
-
-	smmu_write32(sc, off, val);
-	if ((err = smmu_wait32(sc, ackoff, UINT32_MAX, val)) != 0)
-		smmu_wedge(sc);
-
-	return (err);
-}
-
-static int
-smmu_cr0_write(smmu_t *sc, uint32_t cr0)
-{
-	int err;
-
-	if ((err = smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, cr0)) == 0)
-		sc->smmu_cr0 = cr0;
-
-	return (err);
-}
-
-static int
-smmu_gbpa_update(smmu_t *sc, uint32_t gbpa)
-{
-	int err;
-
-	if ((err = smmu_wait32(sc, SMMU_GBPA, SMMU_GBPA_UPDATE, 0)) != 0)
-		return (err);
-
-	smmu_write32(sc, SMMU_GBPA, gbpa | SMMU_GBPA_UPDATE);
-	return (smmu_wait32(sc, SMMU_GBPA, SMMU_GBPA_UPDATE, 0));
-}
-
 int
 smmu_dma_alloc(smmu_t *sc, size_t size, size_t align, smmu_dma_t *dma)
 {
 	ddi_dma_attr_t dma_attr = {
 		.dma_attr_version = DMA_ATTR_V0,
 		.dma_attr_addr_lo = 0,
-		.dma_attr_addr_hi = (1ULL << sc->smmu_oas) - 1,
+		.dma_attr_addr_hi = (1ULL << sc->smmu_pa_bits) - 1,
 		.dma_attr_count_max = UINT64_MAX,
 		.dma_attr_align = align,
 		.dma_attr_burstsizes = 0,
@@ -405,6 +352,9 @@ smmu_identify(smmu_t *sc)
 	sc->smmu_oas = (oas < ARRAY_SIZE(smmu_oas_bits)) ?
 	    smmu_oas_bits[oas] : 48;
 
+	/* Table and descriptor address fields here are 48 bits wide. */
+	sc->smmu_pa_bits = MIN(sc->smmu_oas, 48);
+
 	if (sc->smmu_iort->aiu_cohacc)
 		sc->smmu_flags |= SMMU_F_COHERENT;
 
@@ -465,375 +415,18 @@ smmu_identify(smmu_t *sc)
 	}
 }
 
-static boolean_t
-smmu_supported(smmu_t *sc)
-{
-	const char *why = NULL;
-	uint32_t cr0 = smmu_read32(sc, SMMU_CR0);
-
-	if (cr0 != smmu_read32(sc, SMMU_CR0ACK) ||
-	    smmu_read32(sc, SMMU_IRQ_CTRL) !=
-	    smmu_read32(sc, SMMU_IRQ_CTRLACK) ||
-	    (smmu_read32(sc, SMMU_GBPA) & SMMU_GBPA_UPDATE)) {
-		why = "a register update is pending";
-	} else if (!(sc->smmu_flags & SMMU_F_COHERENT)) {
-		why = "it is not cache coherent";
-	} else if (sc->smmu_idr1 & (SMMU_IDR1_TABLES_PRESET |
-	    SMMU_IDR1_QUEUES_PRESET | SMMU_IDR1_REL)) {
-		why = "its tables or queues are preset";
-	} else if (!sc->smmu_iort->aiu_wired) {
-		why = "it has no wired event and global error interrupts";
-	}
-
-	if (why != NULL) {
-		dev_err(sc->smmu_dip, CE_WARN, "not enabling the SMMU: %s",
-		    why);
-		return (B_FALSE);
-	}
-
-	return (B_TRUE);
-}
-
-/*
- * Clear SMMUEN, then the queue enables, then ATSCHK.
- */
 static int
-smmu_cr0_down(smmu_t *sc)
-{
-	int err;
-
-	if ((err = smmu_cr0_write(sc,
-	    sc->smmu_cr0 & ~SMMU_CR0_SMMUEN)) != 0 ||
-	    (err = smmu_cr0_write(sc, sc->smmu_cr0 & SMMU_CR0_ATSCHK)) != 0) {
-		return (err);
-	}
-
-	return (smmu_cr0_write(sc, 0));
-}
-
-static int
-smmu_intr_alloc(smmu_t *sc)
-{
-	uint_t pri[SMMU_NINTR];
-	int n, actual = 0;
-
-	if (ddi_intr_get_nintrs(sc->smmu_dip, DDI_INTR_TYPE_FIXED, &n) !=
-	    DDI_SUCCESS || n != SMMU_NINTR) {
-		return (ENXIO);
-	}
-
-	if (ddi_intr_alloc(sc->smmu_dip, sc->smmu_intr, DDI_INTR_TYPE_FIXED,
-	    0, SMMU_NINTR, &actual, DDI_INTR_ALLOC_STRICT) != DDI_SUCCESS) {
-		return (ENXIO);
-	}
-
-	for (int i = 0; i < SMMU_NINTR; i++) {
-		if (ddi_intr_get_pri(sc->smmu_intr[i], &pri[i]) !=
-		    DDI_SUCCESS || pri[i] >= ddi_intr_get_hilevel_pri()) {
-			for (i = 0; i < SMMU_NINTR; i++)
-				(void) ddi_intr_free(sc->smmu_intr[i]);
-			return (ENXIO);
-		}
-	}
-
-	mutex_init(&sc->smmu_evtq_lock, NULL, MUTEX_DRIVER,
-	    DDI_INTR_PRI(pri[SMMU_INTR_EVTQ]));
-	mutex_init(&sc->smmu_gerr_lock, NULL, MUTEX_DRIVER,
-	    DDI_INTR_PRI(pri[SMMU_INTR_GERR]));
-	sc->smmu_flags |= SMMU_F_INTR_ALLOC;
-
-	return (0);
-}
-
-static void
-smmu_intr_remove(smmu_t *sc)
-{
-	timeout_id_t tid;
-
-	while (sc->smmu_nintr_added > 0) {
-		uint_t i = --sc->smmu_nintr_added;
-
-		(void) ddi_intr_disable(sc->smmu_intr[i]);
-		(void) ddi_intr_remove_handler(sc->smmu_intr[i]);
-	}
-
-	for (;;) {
-		mutex_enter(&sc->smmu_evtq_lock);
-		tid = sc->smmu_evtq_tid;
-		sc->smmu_evtq_tid = 0;
-		mutex_exit(&sc->smmu_evtq_lock);
-		if (tid == 0)
-			break;
-		(void) untimeout(tid);
-	}
-}
-
-static void
-smmu_intr_free(smmu_t *sc)
-{
-	if (!(sc->smmu_flags & SMMU_F_INTR_ALLOC))
-		return;
-
-	for (int i = 0; i < SMMU_NINTR; i++)
-		(void) ddi_intr_free(sc->smmu_intr[i]);
-	mutex_destroy(&sc->smmu_evtq_lock);
-	mutex_destroy(&sc->smmu_gerr_lock);
-	sc->smmu_flags &= ~SMMU_F_INTR_ALLOC;
-}
-
-static int
-smmu_intr_add(smmu_t *sc)
-{
-	static ddi_intr_handler_t * const handlers[SMMU_NINTR] = {
-		[SMMU_INTR_EVTQ] = smmu_evtq_intr,
-		[SMMU_INTR_GERR] = smmu_gerr_intr
-	};
-
-	for (uint_t i = 0; i < SMMU_NINTR; i++) {
-		if (ddi_intr_add_handler(sc->smmu_intr[i], handlers[i],
-		    (caddr_t)sc, NULL) != DDI_SUCCESS) {
-			return (ENXIO);
-		}
-		if (ddi_intr_enable(sc->smmu_intr[i]) != DDI_SUCCESS) {
-			(void) ddi_intr_remove_handler(sc->smmu_intr[i]);
-			return (ENXIO);
-		}
-		sc->smmu_nintr_added = i + 1;
-	}
-
-	return (0);
-}
-
-/*
- * Take the SMMU from the firmware.  CR0 enables are set one at a time and
- * each is acknowledged before the next (IHI 0070, 6.3.9).  ATSCHK is set
- * first and cleared last so that it never changes while SMMUEN is set.
- */
-static int
-smmu_hw_enable(smmu_t *sc)
-{
-	uint32_t cr0 = 0;
-	uint32_t cr2 = SMMU_CR2_RECINVSID;
-	int err;
-
-	if (sc->smmu_cr0 & SMMU_CR0_SMMUEN) {
-		dev_err(sc->smmu_dip, CE_WARN, "the SMMU was handed over "
-		    "enabled; its streams abort during the takeover");
-		if ((err = smmu_gbpa_update(sc,
-		    sc->smmu_fw_gbpa | SMMU_GBPA_ABORT)) != 0) {
-			smmu_wedge(sc);
-			return (err);
-		}
-	}
-
-	if ((err = smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK,
-	    0)) != 0 || (err = smmu_cr0_down(sc)) != 0) {
-		return (err);
-	}
-
-	if (sc->smmu_idr0 & SMMU_IDR0_ATS) {
-		cr0 |= SMMU_CR0_ATSCHK;
-		if ((err = smmu_cr0_write(sc, cr0)) != 0)
-			return (err);
-	}
-
-	if (sc->smmu_idr0 & SMMU_IDR0_BTM)
-		cr2 |= SMMU_CR2_PTM;
-
-	smmu_write32(sc, SMMU_CR1,
-	    SMMU_CR1_TABLE_SH_IS | SMMU_CR1_TABLE_OC_WB | SMMU_CR1_TABLE_IC_WB |
-	    SMMU_CR1_QUEUE_SH_IS | SMMU_CR1_QUEUE_OC_WB | SMMU_CR1_QUEUE_IC_WB);
-	smmu_write32(sc, SMMU_CR2, cr2);
-
-	smmu_write64(sc, SMMU_STRTAB_BASE, SMMU_STRTAB_BASE_RA |
-	    (sc->smmu_strtab.sd_pa & SMMU_STRTAB_BASE_ADDR));
-	if (sc->smmu_flags & SMMU_F_STRTAB_2LVL) {
-		smmu_write32(sc, SMMU_STRTAB_BASE_CFG,
-		    SMMU_STRTAB_BASE_CFG_FMT_2LVL |
-		    SMMU_STRTAB_BASE_CFG_SPLIT(SMMU_STRTAB_SPLIT) |
-		    SMMU_STRTAB_BASE_CFG_LOG2SIZE(sc->smmu_strtab_log2));
-	} else {
-		smmu_write32(sc, SMMU_STRTAB_BASE_CFG,
-		    SMMU_STRTAB_BASE_CFG_FMT_LINEAR |
-		    SMMU_STRTAB_BASE_CFG_LOG2SIZE(sc->smmu_strtab_log2));
-	}
-
-	smmu_write64(sc, SMMU_CMDQ_BASE, SMMU_Q_BASE_RWA |
-	    (sc->smmu_cmdq.sq_dma.sd_pa & SMMU_Q_BASE_ADDR) |
-	    SMMU_Q_BASE_LOG2SIZE(sc->smmu_cmdq.sq_log2));
-	smmu_write32(sc, SMMU_CMDQ_PROD, 0);
-	smmu_write32(sc, SMMU_CMDQ_CONS, 0);
-
-	cr0 |= SMMU_CR0_CMDQEN;
-	if ((err = smmu_cr0_write(sc, cr0)) != 0)
-		return (err);
-
-	if (smmu_gerr_clear(sc) & SMMU_GERROR_SFM_ERR)
-		return (EIO);
-
-	if ((err = smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE_RANGE,
-	    SMMU_CMD_CFGI_1_RANGE_ALL)) != 0) {
-		return (err);
-	}
-	if ((sc->smmu_idr0 & SMMU_IDR0_HYP) &&
-	    (err = smmu_cmdq_issue(sc, SMMU_CMD_TLBI_EL2_ALL, 0)) != 0) {
-		return (err);
-	}
-	if ((err = smmu_cmdq_issue(sc, SMMU_CMD_TLBI_NSNH_ALL, 0)) != 0)
-		return (err);
-
-	smmu_write64(sc, SMMU_EVENTQ_BASE, SMMU_Q_BASE_RWA |
-	    (sc->smmu_evtq.sq_dma.sd_pa & SMMU_Q_BASE_ADDR) |
-	    SMMU_Q_BASE_LOG2SIZE(sc->smmu_evtq.sq_log2));
-	smmu_write32(sc, SMMU_EVENTQ_PROD, 0);
-	smmu_write32(sc, SMMU_EVENTQ_CONS, 0);
-
-	cr0 |= SMMU_CR0_EVENTQEN;
-	if ((err = smmu_cr0_write(sc, cr0)) != 0)
-		return (err);
-
-	if (sc->smmu_idr0 & SMMU_IDR0_MSI) {
-		smmu_write64(sc, SMMU_GERROR_IRQ_CFG0, 0);
-		smmu_write64(sc, SMMU_EVENTQ_IRQ_CFG0, 0);
-	}
-
-	if ((err = smmu_intr_add(sc)) != 0 ||
-	    (err = smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK,
-	    SMMU_IRQ_CTRL_EVENTQ_IRQEN | SMMU_IRQ_CTRL_GERROR_IRQEN)) != 0) {
-		return (err);
-	}
-
-	return (smmu_cr0_write(sc, cr0 | SMMU_CR0_SMMUEN));
-}
-
-/*
- * Undo a failed smmu_hw_enable().  Returns B_FALSE if the SMMU did not
- * acknowledge, in which case it may still be using its tables and queues.
- */
-static boolean_t
-smmu_hw_disable(smmu_t *sc)
-{
-	(void) smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK, 0);
-	(void) smmu_cr0_down(sc);
-
-	return (!sc->smmu_wedged);
-}
-
-static int
-smmu_bringup(smmu_t *sc)
-{
-	int err;
-
-	if (!smmu_supported(sc))
-		return (ENOTSUP);
-
-	if ((err = smmu_intr_alloc(sc)) != 0) {
-		dev_err(sc->smmu_dip, CE_WARN, "failed to allocate "
-		    "interrupts");
-		return (err);
-	}
-
-	if ((err = smmu_strtab_alloc(sc)) != 0)
-		goto fail_intr;
-
-	if ((err = smmu_queues_alloc(sc)) != 0)
-		goto fail_strtab;
-
-	sc->smmu_cr0 = smmu_read32(sc, SMMU_CR0);
-	if ((err = smmu_hw_enable(sc)) != 0) {
-		if (!smmu_hw_disable(sc)) {
-			dev_err(sc->smmu_dip, CE_WARN, "failed to enable the "
-			    "SMMU: error %d; it does not respond and its "
-			    "state is unknown", err);
-			smmu_intr_remove(sc);
-			return (err);
-		}
-		dev_err(sc->smmu_dip, CE_WARN, "failed to enable the SMMU: "
-		    "error %d; leaving it disabled", err);
-		smmu_intr_remove(sc);
-		goto fail_queues;
-	}
-
-	sc->smmu_flags |= SMMU_F_ENABLED;
-
-	if (smmu_gbpa_update(sc, sc->smmu_fw_gbpa | SMMU_GBPA_ABORT) != 0)
-		dev_err(sc->smmu_dip, CE_WARN, "failed to set GBPA to abort");
-
-	/* Edges raised before the handlers were added are not replayed. */
-	(void) smmu_gerr_intr((caddr_t)sc, NULL);
-	(void) smmu_evtq_intr((caddr_t)sc, NULL);
-
-	if (smmu_has_failed(sc)) {
-		dev_err(sc->smmu_dip, CE_WARN, "enabled, but the SMMU reports "
-		    "service failure mode");
-		return (EIO);
-	}
-
-	dev_err(sc->smmu_dip, CE_CONT, "?enabled: %s stream table of %u "
-	    "StreamID bits, %" PRIu64 " streams bypass with attributes "
-	    "0x%" PRIx64 ", all others abort\n",
-	    (sc->smmu_flags & SMMU_F_STRTAB_2LVL) ? "two-level" : "linear",
-	    sc->smmu_strtab_log2, sc->smmu_nbypass, sc->smmu_ste1 >> 32);
-
-	return (0);
-
-fail_queues:
-	smmu_queues_free(sc);
-fail_strtab:
-	smmu_strtab_free(sc);
-fail_intr:
-	smmu_intr_free(sc);
-	return (err);
-}
-
-/*
- * Return an SMMU that this driver enabled to the firmware: disabled, with
- * the GBPA value it was handed over with.  This runs with the system
- * shutting down, so it takes no locks and gives up at the first register
- * update that is not acknowledged, which leaves GBPA at abort.
- */
-static int
-smmu_quiesce(dev_info_t *dip)
+smmu_devo_quiesce(dev_info_t *dip)
 {
 	smmu_t *sc = ddi_get_driver_private(dip);
-	uint32_t cr0;
 
-	if (sc == NULL || !(sc->smmu_flags & SMMU_F_ENABLED) ||
-	    sc->smmu_wedged) {
-		return (DDI_SUCCESS);
-	}
-
-	smmu_write32(sc, SMMU_IRQ_CTRL, 0);
-	if (smmu_wait32(sc, SMMU_IRQ_CTRLACK, UINT32_MAX, 0) != 0)
-		return (DDI_FAILURE);
-
-	cr0 = sc->smmu_cr0 & ~SMMU_CR0_SMMUEN;
-	smmu_write32(sc, SMMU_CR0, cr0);
-	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
-		return (DDI_FAILURE);
-
-	cr0 &= SMMU_CR0_ATSCHK;
-	smmu_write32(sc, SMMU_CR0, cr0);
-	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
-		return (DDI_FAILURE);
-
-	smmu_write32(sc, SMMU_CR0, 0);
-	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, 0) != 0 ||
-	    smmu_gbpa_update(sc, sc->smmu_fw_gbpa) != 0) {
-		return (DDI_FAILURE);
-	}
-
-	return (DDI_SUCCESS);
+	return (sc == NULL ? DDI_SUCCESS : smmu_quiesce(sc));
 }
 
 static boolean_t
 smmu_mdboot(void *arg, int code __unused)
 {
-	smmu_t *sc = arg;
-
-	if (panicstr == NULL)
-		(void) smmu_quiesce(sc->smmu_dip);
-
+	(void) smmu_quiesce(arg);
 	return (B_TRUE);
 }
 
@@ -877,6 +470,8 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 	mutex_init(&sc->smmu_strtab_lock, NULL, MUTEX_DRIVER, NULL);
 	mutex_init(&sc->smmu_cmdq_lock, NULL, MUTEX_DRIVER, NULL);
+	list_create(&sc->smmu_cmdq_batches, sizeof (smmu_batch_t),
+	    offsetof(smmu_batch_t, sb_node));
 
 	smmu_identify(sc);
 
@@ -958,7 +553,7 @@ static struct dev_ops smmu_dev_ops = {
 	.devo_cb_ops = NULL,
 	.devo_bus_ops = NULL,
 	.devo_power = NULL,
-	.devo_quiesce = smmu_quiesce
+	.devo_quiesce = smmu_devo_quiesce
 };
 
 static struct modldrv smmu_modldrv = {

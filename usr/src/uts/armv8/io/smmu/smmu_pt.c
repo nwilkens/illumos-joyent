@@ -44,7 +44,12 @@
  * zeroed, an entry is written with one 64-bit store, and an entry that is in
  * use is never rewritten: it has to be unmapped, and the caller has to
  * invalidate it, before the address can be mapped again.  Tables are freed
- * only by smmu_pt_fini().  The caller's lock serialises everything here.
+ * only by smmu_pt_fini(), so an address that has had pages mapped cannot
+ * take a block later, and spt_maxtables bounds what a domain can retain.
+ * The caller's lock serialises everything here.
+ *
+ * Stage 1 has no write-only permission: a mapping made for writing can be
+ * read as well.
  */
 
 #include <sys/types.h>
@@ -73,7 +78,7 @@ smmu_ptp_store(smmu_ptp_t *ptp, uint_t idx, uint64_t pte)
 	volatile uint64_t *tbl = (volatile uint64_t *)ptp->spp_dma.sd_va;
 
 	tbl[idx] = pte;
-	membar_producer();
+	smmu_sync_stores();
 
 	if (pte != 0)
 		ptp->spp_used[idx / 64] |= 1ULL << (idx % 64);
@@ -84,7 +89,12 @@ smmu_ptp_store(smmu_ptp_t *ptp, uint_t idx, uint64_t pte)
 static smmu_ptp_t *
 smmu_ptp_alloc(smmu_pt_t *pt, boolean_t leaf)
 {
-	smmu_ptp_t *ptp = kmem_zalloc(sizeof (*ptp), KM_SLEEP);
+	smmu_ptp_t *ptp;
+
+	if (pt->spt_ntables >= pt->spt_maxtables)
+		return (NULL);
+
+	ptp = kmem_zalloc(sizeof (*ptp), KM_SLEEP);
 
 	if (smmu_dma_alloc(pt->spt_sc, SMMU_PT_PAGESIZE, SMMU_PT_PAGESIZE,
 	    &ptp->spp_dma) != 0) {
@@ -146,6 +156,8 @@ smmu_ptp_child(smmu_pt_t *pt, smmu_ptp_t *ptp, uint_t idx, boolean_t leaf,
 		return (NULL);
 	}
 
+	/* The zeroed table reaches memory before anything points at it. */
+	smmu_sync_stores();
 	ptp->spp_child[idx] = child;
 	smmu_ptp_store(ptp, idx,
 	    (child->spp_dma.sd_pa & SMMU_PTE_ADDR) | SMMU_PTE_TABLE);
@@ -219,8 +231,8 @@ smmu_pt_map(smmu_pt_t *pt, uint64_t iova, uint64_t pa, uint64_t len,
 	ASSERT(MUTEX_HELD(pt->spt_lock));
 
 	if (!smmu_pt_range_ok(iova, len) || (pa & SMMU_PT_PAGEMASK) != 0 ||
-	    pa >= (1ULL << pt->spt_sc->smmu_oas) ||
-	    len > (1ULL << pt->spt_sc->smmu_oas) - pa ||
+	    pa >= (1ULL << pt->spt_sc->smmu_pa_bits) ||
+	    len > (1ULL << pt->spt_sc->smmu_pa_bits) - pa ||
 	    (prot & (SMMU_PROT_READ | SMMU_PROT_WRITE)) == 0) {
 		return (EINVAL);
 	}
@@ -340,6 +352,7 @@ smmu_pt_init(smmu_t *sc, smmu_pt_t *pt, kmutex_t *lock)
 	bzero(pt, sizeof (*pt));
 	pt->spt_sc = sc;
 	pt->spt_lock = lock;
+	pt->spt_maxtables = SMMU_DOM_MAXTABLES;
 
 	if ((pt->spt_root = smmu_ptp_alloc(pt, B_FALSE)) == NULL)
 		return (ENOMEM);

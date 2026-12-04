@@ -41,7 +41,8 @@
  * since the SMMU was enabled.  smmu_cmdq_issued and smmu_cmdq_done count
  * the commands written and the commands the SMMU has consumed, so a thread
  * that waits for its batch can drop smmu_cmdq_lock while it sleeps, and an
- * error is charged to the batch that holds the position it was raised at.
+ * error is charged to the waiting batch that holds the position it was
+ * raised at.
  */
 
 #include <sys/types.h>
@@ -63,7 +64,7 @@ smmu_cmdq_write(smmu_t *sc, uint32_t idx, const smmu_cmd_t *cmd)
 	ASSERT3U(idx, <, SMMU_Q_NENT(q));
 	ent[0] = cmd->scm_w[0];
 	ent[1] = cmd->scm_w[1];
-	membar_producer();
+	smmu_sync_stores();
 }
 
 /*
@@ -81,7 +82,6 @@ smmu_cmdq_error(smmu_t *sc)
 	};
 	smmu_queue_t *q = &sc->smmu_cmdq;
 	uint32_t gerrorn, cons, pending;
-	smmu_cmd_err_t *ce;
 
 	ASSERT(MUTEX_HELD(&sc->smmu_cmdq_lock));
 
@@ -103,9 +103,13 @@ smmu_cmdq_error(smmu_t *sc)
 
 	if (pending <= sc->smmu_cmdq_issued - sc->smmu_cmdq_done &&
 	    SMMU_CMDQ_CONS_ERR(cons) != SMMU_CMDQ_ERR_ABT) {
-		ce = &sc->smmu_cmdq_err[sc->smmu_cmdq_nerr++ % SMMU_CMDQ_NERR];
-		ce->sce_pos = sc->smmu_cmdq_issued - pending;
-		ce->sce_code = SMMU_CMDQ_CONS_ERR(cons);
+		uint64_t pos = sc->smmu_cmdq_issued - pending;
+
+		for (smmu_batch_t *b = list_head(&sc->smmu_cmdq_batches);
+		    b != NULL; b = list_next(&sc->smmu_cmdq_batches, b)) {
+			if (pos >= b->sb_start && pos < b->sb_end)
+				b->sb_err = SMMU_CMDQ_CONS_ERR(cons);
+		}
 	}
 
 	if (SMMU_CMDQ_CONS_ERR(cons) == SMMU_CMDQ_ERR_ILL)
@@ -139,6 +143,17 @@ smmu_cmdq_poll(smmu_t *sc)
 	return (0);
 }
 
+/*
+ * A command can be queued behind an ATS invalidation that its device is
+ * slow to complete.
+ */
+static uint64_t
+smmu_cmdq_timeout(smmu_t *sc)
+{
+	return (sc->smmu_cmdq_done < sc->smmu_cmdq_atc_end ?
+	    SMMU_ATC_TIMEOUT_US : SMMU_TIMEOUT_US);
+}
+
 static int
 smmu_cmdq_enqueue(smmu_t *sc, const smmu_cmd_t *cmd)
 {
@@ -152,7 +167,7 @@ smmu_cmdq_enqueue(smmu_t *sc, const smmu_cmd_t *cmd)
 		    SMMU_Q_NENT(q)) {
 			break;
 		}
-		if (us >= SMMU_TIMEOUT_US)
+		if (us >= smmu_cmdq_timeout(sc))
 			return (EIO);
 		drv_usecwait(SMMU_POLL_US);
 	}
@@ -184,26 +199,38 @@ smmu_cmdq_submit(smmu_t *sc, const smmu_cmd_t *cmds, uint_t ncmds,
 	static const smmu_cmd_t sync = {
 		{ SMMU_CMD_SYNC | SMMU_CMD_SYNC_0_CS_NONE, 0 }
 	};
-	uint64_t timeout = (flags & SMMU_CMDF_ATC) ? SMMU_ATC_TIMEOUT_US :
-	    SMMU_TIMEOUT_US;
-	uint64_t start, end, waited = 0;
+	smmu_batch_t batch = { .sb_end = UINT64_MAX };
+	uint64_t waited = 0;
+	boolean_t stopped;
 	int err = 0;
 
 	mutex_enter(&sc->smmu_cmdq_lock);
-	start = sc->smmu_cmdq_issued;
+
+	mutex_enter(&sc->smmu_gerr_lock);
+	stopped = sc->smmu_wedged || sc->smmu_quiesced;
+	mutex_exit(&sc->smmu_gerr_lock);
+	if (stopped) {
+		mutex_exit(&sc->smmu_cmdq_lock);
+		return (EIO);
+	}
+
+	batch.sb_start = sc->smmu_cmdq_issued;
+	list_insert_tail(&sc->smmu_cmdq_batches, &batch);
 
 	for (uint_t i = 0; i < ncmds && err == 0; i++)
 		err = smmu_cmdq_enqueue(sc, &cmds[i]);
 	if (err == 0)
 		err = smmu_cmdq_enqueue(sc, &sync);
-	end = sc->smmu_cmdq_issued;
+	batch.sb_end = sc->smmu_cmdq_issued;
+	if (flags & SMMU_CMDF_ATC)
+		sc->smmu_cmdq_atc_end = batch.sb_end;
 
 	while (err == 0) {
 		if ((err = smmu_cmdq_poll(sc)) != 0 ||
-		    sc->smmu_cmdq_done >= end) {
+		    sc->smmu_cmdq_done >= batch.sb_end) {
 			break;
 		}
-		if (waited >= timeout) {
+		if (waited >= smmu_cmdq_timeout(sc)) {
 			err = EIO;
 			break;
 		}
@@ -219,19 +246,12 @@ smmu_cmdq_submit(smmu_t *sc, const smmu_cmd_t *cmds, uint_t ncmds,
 		}
 	}
 
+	list_remove(&sc->smmu_cmdq_batches, &batch);
 	if (err != 0) {
 		smmu_set_failed(sc);
-	} else {
-		for (uint_t i = 0; i < SMMU_CMDQ_NERR; i++) {
-			const smmu_cmd_err_t *ce = &sc->smmu_cmdq_err[i];
-
-			if (ce->sce_code == SMMU_CMDQ_ERR_NONE ||
-			    ce->sce_pos < start || ce->sce_pos >= end) {
-				continue;
-			}
-			err = (ce->sce_code == SMMU_CMDQ_ERR_ATC_INV_SYNC) ?
-			    ETIMEDOUT : EINVAL;
-		}
+	} else if (batch.sb_err != SMMU_CMDQ_ERR_NONE) {
+		err = (batch.sb_err == SMMU_CMDQ_ERR_ATC_INV_SYNC) ?
+		    ETIMEDOUT : EINVAL;
 	}
 	mutex_exit(&sc->smmu_cmdq_lock);
 
@@ -281,7 +301,11 @@ smmu_cmd_tlbi(smmu_t *sc, uint16_t asid, uint64_t iova, uint64_t npages,
 		return (n);
 	}
 
-	/* Each command covers (NUM + 1) << SCALE pages (IHI 0070, 4.4.1). */
+	/*
+	 * Each command covers (NUM + 1) << SCALE pages (IHI 0070, 4.4.1).
+	 * One page is the plain form: TG with NUM, SCALE and TTL all zero
+	 * is reserved.
+	 */
 	while (npages != 0 && n < SMMU_TLBI_MAXCMDS) {
 		uint_t scale = MIN(lowbit(npages) - 1, 31);
 		uint64_t num = MIN(npages >> scale, 32);
@@ -291,7 +315,9 @@ smmu_cmd_tlbi(smmu_t *sc, uint16_t asid, uint64_t iova, uint64_t npages,
 		    SMMU_CMD_TLBI_0_NUM(num - 1) |
 		    SMMU_CMD_TLBI_0_SCALE(scale);
 		cmds[n].scm_w[1] = SMMU_CMD_TLBI_1_LEAF |
-		    SMMU_CMD_TLBI_1_TG_4K | (iova & SMMU_CMD_TLBI_1_ADDR);
+		    (iova & SMMU_CMD_TLBI_1_ADDR);
+		if (num != 1 || scale != 0)
+			cmds[n].scm_w[1] |= SMMU_CMD_TLBI_1_TG_4K;
 		n++;
 
 		iova += (num << scale) << 12;

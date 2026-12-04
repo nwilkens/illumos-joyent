@@ -17,6 +17,7 @@
 #define	_SYS_SMMU_IMPL_H
 
 #include <sys/types.h>
+#include <asm/controlregs.h>
 #include <sys/avl.h>
 #include <sys/id_space.h>
 #include <sys/ksynch.h>
@@ -50,9 +51,6 @@ extern "C" {
 /* An ATS invalidation may take a device 60 seconds, and more with retries. */
 #define	SMMU_ATC_TIMEOUT_US		(90ULL * 1000000)
 
-/* Command queue errors remembered until their batches collect them. */
-#define	SMMU_CMDQ_NERR			8
-
 /* Most commands smmu_cmd_tlbi() produces. */
 #define	SMMU_TLBI_MAXCMDS		32
 
@@ -79,10 +77,19 @@ typedef enum smmu_cmd_flags {
 	SMMU_CMDF_ATC		= 1 << 1
 } smmu_cmd_flags_t;
 
-typedef struct smmu_cmd_err {
-	uint64_t		sce_pos;
-	uint_t			sce_code;
-} smmu_cmd_err_t;
+/* A batch of commands that a thread is waiting for, by position. */
+typedef struct smmu_batch {
+	list_node_t		sb_node;
+	uint64_t		sb_start;
+	uint64_t		sb_end;
+	uint_t			sb_err;
+} smmu_batch_t;
+
+/*
+ * Stores to tables and queues have to reach memory before the register
+ * write or command that makes the SMMU read them (IHI 0070, 3.21.3).
+ */
+#define	smmu_sync_stores()	dsb(sy)
 
 typedef struct smmu_queue {
 	smmu_dma_t		sq_dma;
@@ -137,17 +144,22 @@ typedef struct smmu_pt {
 	kmutex_t		*spt_lock;
 	smmu_ptp_t		*spt_root;
 	uint_t			spt_ntables;
+	uint_t			spt_maxtables;
 } smmu_pt_t;
 
 /* Limits on one domain, unless changed before its first mapping. */
 #define	SMMU_DOM_MAXBYTES	(1ULL << 32)
 #define	SMMU_DOM_MAXMAPS	65536
+#define	SMMU_DOM_MAXTABLES	4096
 
 typedef struct smmu_map {
 	avl_node_t		sm_node;
 	list_node_t		sm_lnode;
-	uint64_t		sm_iova;
-	uint64_t		sm_len;
+	uint64_t		sm_iova;	/* of the first page */
+	uint64_t		sm_len;		/* in whole pages */
+	uint64_t		sm_off;		/* as the caller mapped it */
+	uint64_t		sm_reqlen;
+	boolean_t		sm_unmapped;
 } smmu_map_t;
 
 /*
@@ -164,6 +176,9 @@ typedef struct smmu_iova_req {
 typedef struct smmu_domain {
 	smmu_t			*sd_sc;
 	kmutex_t		sd_lock;
+	kcondvar_t		sd_cv;
+	uint_t			sd_refs;
+	boolean_t		sd_dying;
 	uint16_t		sd_asid;
 	smmu_dma_t		sd_cd;
 	smmu_pt_t		sd_pt;
@@ -213,6 +228,8 @@ struct smmu {
 	uint32_t		smmu_fw_gbpa;
 	uint32_t		smmu_cr0;
 	boolean_t		smmu_wedged;
+	volatile boolean_t	smmu_quiesced;
+	uint_t			smmu_pa_bits;
 	uint64_t		smmu_ste1;
 
 	ddi_intr_handle_t	smmu_intr[SMMU_NINTR];
@@ -234,8 +251,8 @@ struct smmu {
 	smmu_queue_t		smmu_cmdq;
 	uint64_t		smmu_cmdq_issued;
 	uint64_t		smmu_cmdq_done;
-	smmu_cmd_err_t		smmu_cmdq_err[SMMU_CMDQ_NERR];
-	uint_t			smmu_cmdq_nerr;
+	uint64_t		smmu_cmdq_atc_end;
+	list_t			smmu_cmdq_batches;
 	uint64_t		smmu_cmdq_errors;
 
 	kmutex_t		smmu_gerr_lock;
@@ -258,8 +275,12 @@ struct smmu {
 extern uint32_t smmu_read32(smmu_t *, uint32_t);
 extern void smmu_write32(smmu_t *, uint32_t, uint32_t);
 extern void smmu_write64(smmu_t *, uint32_t, uint64_t);
+extern int smmu_wait32(smmu_t *, uint32_t, uint32_t, uint32_t);
 extern int smmu_dma_alloc(smmu_t *, size_t, size_t, smmu_dma_t *);
 extern void smmu_dma_free(smmu_dma_t *);
+
+extern int smmu_bringup(smmu_t *);
+extern int smmu_quiesce(smmu_t *);
 
 extern int smmu_queues_alloc(smmu_t *);
 extern void smmu_queues_free(smmu_t *);

@@ -53,7 +53,10 @@ extern "C" {
 #define	SMMU_IDR0_ST_LEVEL_2		0x1
 #define	SMMU_IDR0_TERM_MODEL		(1U << 26)
 #define	SMMU_IDR0_STALL_MODEL(r)	(((r) >> 24) & 0x3)
+#define	SMMU_IDR0_STALL_FORCED		0x2
 #define	SMMU_IDR0_TTENDIAN(r)		(((r) >> 21) & 0x3)
+#define	SMMU_IDR0_TTENDIAN_MIXED	0x0
+#define	SMMU_IDR0_TTENDIAN_LITTLE	0x2
 #define	SMMU_IDR0_VATOS			(1U << 20)
 #define	SMMU_IDR0_CD2L			(1U << 19)
 #define	SMMU_IDR0_VMID16		(1U << 18)
@@ -71,6 +74,7 @@ extern "C" {
 #define	SMMU_IDR0_BTM			(1U << 5)
 #define	SMMU_IDR0_COHACC		(1U << 4)
 #define	SMMU_IDR0_TTF(r)		(((r) >> 2) & 0x3)
+#define	SMMU_IDR0_TTF_AA64		0x2
 #define	SMMU_IDR0_S1P			(1U << 1)
 #define	SMMU_IDR0_S2P			(1U << 0)
 
@@ -213,8 +217,8 @@ extern "C" {
 #define	SMMU_CMD_SYNC_0_CS_NONE		(0x0ULL << 12)
 #define	SMMU_CMD_ATC_INV		0x40
 
-/* CFGI_CD and ATC_INV name a substream when SSV is set. */
-#define	SMMU_CMD_0_SSV			(1ULL << 11)
+/* ATC_INV names a substream only when SSV is set; CFGI_CD always does. */
+#define	SMMU_CMD_ATC_0_SSV		(1ULL << 11)
 #define	SMMU_CMD_0_SSID(s)		((uint64_t)(s) << 12)
 #define	SMMU_CMD_0_SID(s)		((uint64_t)(s) << 32)
 

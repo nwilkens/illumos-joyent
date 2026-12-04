@@ -153,9 +153,9 @@ smmu_ste_write(smmu_t *sc, volatile uint64_t *ste, smmu_stream_state_t state)
 	ste[1] = sc->smmu_ste1;
 	for (uint_t i = 2; i < SMMU_STE_WORDS; i++)
 		ste[i] = 0;
-	membar_producer();
+	smmu_sync_stores();
 	ste[0] = w0;
-	membar_producer();
+	smmu_sync_stores();
 }
 
 static int
