@@ -123,6 +123,8 @@ int rootnex_prealloc_copybuf = 2;
 /* driver global state */
 static rootnex_state_t *rootnex_state;
 
+const rootnex_iommu_ops_t *rootnex_iommu_ops;
+
 #ifdef DEBUG
 /* shortcut to rootnex counters */
 static uint64_t *rootnex_cnt;
@@ -337,6 +339,8 @@ static int rootnex_valid_sync_parms(ddi_dma_impl_t *hp, rootnex_window_t *win,
 static int rootnex_verify_buffer(rootnex_dma_t *dma);
 static int rootnex_dma_check(dev_info_t *dip, const void *handle,
     const void *comp_addr, const void *not_used);
+static int rootnex_iommu_bind(rootnex_dma_t *dma, struct ddi_dma_req *dmareq,
+    ddi_dma_attr_t *attr, int kmflag);
 static boolean_t rootnex_need_bounce_seg(ddi_dma_obj_t *dmar_object,
     rootnex_sglinfo_t *sglinfo);
 static struct as *rootnex_get_as(ddi_dma_obj_t *dmar_object);
@@ -1295,6 +1299,20 @@ rootnex_coredma_allochdl(dev_info_t *dip, dev_info_t *rdip,
 	mutex_init(&dma->dp_mutex, NULL, MUTEX_DRIVER, NULL);
 
 	/*
+	 * For a device behind an IOMMU the address attributes describe the
+	 * I/O address, which the IOMMU driver chooses.  Physical memory
+	 * anywhere will do, so nothing is ever bounced for its address.
+	 */
+	dma->dp_iommu = (rootnex_iommu_ops != NULL) ?
+	    rootnex_iommu_ops->rio_probe(rdip) : NULL;
+	dma->dp_iommu_len = 0;
+	if (dma->dp_iommu != NULL) {
+		dma->dp_sglinfo.si_flags &= ~_DDI_DMA_BOUNCE_ON_SEG;
+		dma->dp_sglinfo.si_min_addr = 0;
+		dma->dp_sglinfo.si_max_addr = UINT64_MAX;
+	}
+
+	/*
 	 * Figure out our maximum segment size. If the segment size is greater
 	 * than 4G, we will limit it to (4G - 1) since the max size of a dma
 	 * object (ddi_dma_obj_t.dmao_size) is 32 bits. dma_attr_seg and
@@ -1591,6 +1609,39 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 	rootnex_get_sgl(dmao, dma->dp_cookies, &dma->dp_sglinfo);
 
 	ASSERT(sinfo->si_sgl_size <= sinfo->si_max_pages);
+
+	/*
+	 * A device behind an IOMMU gets cookies with the I/O addresses
+	 * that the buffer is mapped at.
+	 */
+	if (dma->dp_iommu != NULL) {
+		e = rootnex_iommu_bind(dma, dmareq, attr, kmflag);
+		if (e != DDI_DMA_MAPPED) {
+			if (dma->dp_need_to_free_cookie) {
+				kmem_free(dma->dp_cookies,
+				    dma->dp_cookie_size);
+			}
+			ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_BIND_FAIL]);
+			rootnex_clean_dmahdl(hp);
+			return (e);
+		}
+
+		if (attr->dma_attr_flags & DDI_DMA_FLAGERR)
+			hp->dmai_error.err_cf = rootnex_dma_check;
+
+		*cookiep = dma->dp_iommu_cookies[0];
+		*ccountp = dma->dp_iommu_ncookies;
+		hp->dmai_cookie = dma->dp_iommu_cookies + 1;
+		hp->dmai_rflags &= ~DDI_DMA_PARTIAL;
+		hp->dmai_ncookies = *ccountp;
+		hp->dmai_curcookie = 1;
+		ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_ACTIVE_BINDS]);
+
+		(void) rootnex_coredma_sync(dip, rdip, handle, 0, 0,
+		    DDI_DMA_SYNC_FORDEV);
+		return (DDI_DMA_MAPPED);
+	}
+
 	/* if we don't need a copy buffer, we don't need to sync */
 	if (sinfo->si_copybuf_req == 0 &&
 	    sinfo->si_cache_attr == HAT_STRICTORDER) {
@@ -1698,6 +1749,103 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 }
 
 /*
+ * rootnex_iommu_unbind()
+ *    Undo rootnex_iommu_bind().
+ */
+static void
+rootnex_iommu_unbind(rootnex_dma_t *dma)
+{
+	if (dma->dp_iommu_len == 0)
+		return;
+
+	rootnex_iommu_ops->rio_unmap(dma->dp_iommu, dma->dp_iommu_iova,
+	    dma->dp_iommu_len);
+	if (dma->dp_iommu_cookies != &dma->dp_iommu_cookie) {
+		kmem_free(dma->dp_iommu_cookies,
+		    dma->dp_iommu_ncookies * sizeof (ddi_dma_cookie_t));
+	}
+	dma->dp_iommu_cookies = NULL;
+	dma->dp_iommu_len = 0;
+}
+
+/*
+ * rootnex_iommu_bind()
+ *    Map the buffer of a bind through the IOMMU, which puts it at one run
+ *    of I/O addresses, and make the cookies the driver sees.  There is one
+ *    unless the maximum cookie size or dma_attr_seg call for the run to be
+ *    cut up.  dp_cookies keeps the physical addresses, which cache
+ *    maintenance in the sync path needs.  A bind that would need windows
+ *    is not supported.
+ */
+static int
+rootnex_iommu_bind(rootnex_dma_t *dma, struct ddi_dma_req *dmareq,
+    ddi_dma_attr_t *attr, int kmflag)
+{
+	rootnex_sglinfo_t *sinfo = &dma->dp_sglinfo;
+	uint64_t size = dma->dp_dma.dmao_size;
+	uint64_t seg = attr->dma_attr_seg;
+	uint64_t iova, off, len;
+	uint_t n;
+
+	if (sinfo->si_copybuf_req != 0)
+		return (DDI_DMA_NOMAPPING);
+	if (size > dma->dp_maxxfer)
+		return (DDI_DMA_TOOBIG);
+
+	switch (rootnex_iommu_ops->rio_map(dma->dp_iommu, dma->dp_cookies,
+	    sinfo->si_sgl_size, sinfo->si_cpu_addr_offset, attr,
+	    dmareq->dmar_flags, kmflag == KM_SLEEP, &iova)) {
+	case 0:
+		break;
+	case ENOMEM:
+	case ENOSPC:
+	case EAGAIN:
+		return (DDI_DMA_NORESOURCES);
+	default:
+		return (DDI_DMA_NOMAPPING);
+	}
+	dma->dp_iommu_iova = iova;
+	dma->dp_iommu_len = size;
+
+	/* Count the cookies, then fill them in. */
+	for (int pass = 0; pass < 2; pass++) {
+		for (n = 0, off = 0; off < size; off += len, n++) {
+			len = MIN(size - off, sinfo->si_max_cookie_size);
+			if (seg != UINT64_MAX && ISP2(seg + 1)) {
+				len = MIN(len,
+				    seg - ((iova + off) & seg) + 1);
+			}
+			if (pass == 0 && n > sinfo->si_max_pages)
+				break;
+			if (pass == 1) {
+				dma->dp_iommu_cookies[n].dmac_laddress =
+				    iova + off;
+				dma->dp_iommu_cookies[n].dmac_size = len;
+				dma->dp_iommu_cookies[n].dmac_type = 0;
+			}
+		}
+		if (pass == 1)
+			break;
+
+		dma->dp_iommu_ncookies = n;
+		dma->dp_iommu_cookies = &dma->dp_iommu_cookie;
+		if (n > sinfo->si_max_pages ||
+		    n > (unsigned)attr->dma_attr_sgllen) {
+			rootnex_iommu_unbind(dma);
+			return (DDI_DMA_TOOBIG);
+		}
+		if (n > 1 && (dma->dp_iommu_cookies = kmem_alloc(
+		    n * sizeof (ddi_dma_cookie_t), kmflag)) == NULL) {
+			dma->dp_iommu_cookies = &dma->dp_iommu_cookie;
+			rootnex_iommu_unbind(dma);
+			return (DDI_DMA_NORESOURCES);
+		}
+	}
+
+	return (DDI_DMA_MAPPED);
+}
+
+/*
  * rootnex_dma_bindhdl()
  *    called from ddi_dma_addr_bind_handle() and ddi_dma_buf_bind_handle().
  */
@@ -1740,6 +1888,8 @@ rootnex_coredma_unbindhdl(dev_info_t *dip, dev_info_t *rdip,
 			return (DDI_FAILURE);
 		}
 	}
+
+	rootnex_iommu_unbind(dma);
 
 	/* sync the current window before unbinding the buffer */
 	if (hp->dmai_rflags & DDI_DMA_READ) {
@@ -3849,10 +3999,15 @@ rootnex_coredma_win(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle,
 			    &rootnex_cnt[ROOTNEX_CNT_GETWIN_FAIL]);
 			return (DDI_FAILURE);
 		}
-		hp->dmai_cookie = dma->dp_cookies;
+		if (dma->dp_iommu_len != 0) {
+			hp->dmai_cookie = dma->dp_iommu_cookies;
+			*ccountp = dma->dp_iommu_ncookies;
+		} else {
+			hp->dmai_cookie = dma->dp_cookies;
+			*ccountp = dma->dp_sglinfo.si_sgl_size;
+		}
 		*offp = 0;
 		*lenp = dmao->dmao_size;
-		*ccountp = dma->dp_sglinfo.si_sgl_size;
 		*cookiep = hp->dmai_cookie[0];
 		hp->dmai_cookie++;
 		hp->dmai_ncookies = *ccountp;
