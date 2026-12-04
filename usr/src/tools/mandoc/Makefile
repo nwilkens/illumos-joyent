@@ -20,9 +20,10 @@ LCDIR=		$(SRC)/lib/libc/port
 include		$(SRC)/tools/Makefile.tools
 include		$(CMDDIR)/Makefile.common
 
-CPPFLAGS +=	-_gcc=-nostdinc -I/usr/include -I$(ADJUNCT_PROTO)/usr/include
+CPPFLAGS +=	-_gcc=-nostdinc -I/usr/include
+$(NATIVE_BLD)CPPFLAGS +=	-I$(ADJUNCT_PROTO)/usr/include
 CPPFLAGS +=	-D_FILE_OFFSET_BITS=64
-LDFLAGS +=	-L$(ADJUNCT_PROTO)/lib -R$(ADJUNCT_PROTO)/lib
+$(NATIVE_BLD)LDFLAGS +=	-L$(ADJUNCT_PROTO)/lib -R$(ADJUNCT_PROTO)/lib
 
 # 3rd party code
 SMATCH=off
