@@ -51,6 +51,11 @@
  * the loader prompt or in loader.conf).  The boot property wins, so
  * smmu_enable=0 from the loader overrides /etc/system.
  *
+ * smmu_enable_only (boot property, default absent).  A comma separated
+ * list of register base addresses, for example
+ * "set smmu_enable_only=0x13000000".  When present, smmu_enable applies
+ * only to the instances listed.
+ *
  * Policy
  *
  * - A transaction from a stream without a valid stream table entry is
@@ -61,9 +66,14 @@
  *   the firmware set it until SMMUEN is set, so that devices already in use
  *   keep working during the takeover.  It is then set to abort, which has
  *   no effect while SMMUEN stays set.
- * - An SMMU that the firmware hands over with SMMUEN set is left alone.
- *   Its streams could not be kept working, or kept confined, while the
- *   stream table is replaced.
+ * - An SMMU that the firmware hands over with SMMUEN set, or with a CR0,
+ *   IRQ_CTRL or GBPA update still pending, is left alone.  Its streams could
+ *   not be kept working, or kept confined, while the stream table is
+ *   replaced.
+ * - Bypass entries carry the attribute overrides of the firmware's GBPA
+ *   (MemAttr, MTCFG, ALLOCCFG, SHCFG, PRIVCFG, INSTCFG) where IDR1 says the
+ *   SMMU implements them, so a stream is treated after the takeover as it
+ *   was before.
  * - If the takeover fails and the SMMU acknowledges being disabled again,
  *   it is left disabled with GBPA unchanged: the state smmu_enable=0 would
  *   have left.  If a CR0 or IRQ_CTRL update is never acknowledged the state
@@ -75,7 +85,8 @@
  *   implemented, CR0.ATSCHK makes the SMMU check transactions that claim to
  *   be translated already.
  * - An SMMU that is not cache coherent, has preset tables or queues, or
- *   lacks wired event and global error interrupts is not enabled.
+ *   lacks wired event and global error interrupts is not enabled.  The
+ *   COHACC flag of the IORT decides coherency, not IDR0.
  * - The stream table covers only the StreamID bits that the IORT uses: a
  *   two-level table with an 8 bit split when that is more than 8 bits and
  *   the SMMU has two-level tables, a linear table otherwise.
@@ -264,7 +275,7 @@ smmu_dma_free(smmu_dma_t *dma)
 }
 
 static boolean_t
-smmu_enable_wanted(void)
+smmu_enable_wanted(smmu_t *sc)
 {
 	boolean_t want = (smmu_enable != 0);
 	char *val;
@@ -272,6 +283,26 @@ smmu_enable_wanted(void)
 	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
 	    DDI_PROP_DONTPASS, "smmu_enable", &val) == DDI_PROP_SUCCESS) {
 		want = (strcmp(val, "1") == 0 || strcmp(val, "true") == 0);
+		ddi_prop_free(val);
+	}
+
+	if (want && ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
+	    DDI_PROP_DONTPASS, "smmu_enable_only", &val) == DDI_PROP_SUCCESS) {
+		const char *p = val;
+
+		want = B_FALSE;
+		while (*p != '\0') {
+			u_longlong_t base;
+			char *end;
+
+			if (ddi_strtoull(p, &end, 16, &base) != 0 || end == p)
+				break;
+			if (base == sc->smmu_iort->aiu_base)
+				want = B_TRUE;
+			if (*end != ',')
+				break;
+			p = end + 1;
+		}
 		ddi_prop_free(val);
 	}
 
@@ -297,8 +328,23 @@ smmu_identify(smmu_t *sc)
 	sc->smmu_oas = (oas < ARRAY_SIZE(smmu_oas_bits)) ?
 	    smmu_oas_bits[oas] : 48;
 
-	if ((idr0 & SMMU_IDR0_COHACC) || sc->smmu_iort->aiu_cohacc)
+	if (sc->smmu_iort->aiu_cohacc)
 		sc->smmu_flags |= SMMU_F_COHERENT;
+
+	if (idr1 & SMMU_IDR1_ATTR_TYPES_OVR) {
+		uint32_t gbpa = sc->smmu_fw_gbpa;
+
+		sc->smmu_ste1 |= SMMU_STE1_MEMATTR(SMMU_GBPA_MEMATTR(gbpa)) |
+		    SMMU_STE1_MTCFG(SMMU_GBPA_MTCFG(gbpa)) |
+		    SMMU_STE1_ALLOCCFG(SMMU_GBPA_ALLOCCFG(gbpa)) |
+		    SMMU_STE1_SHCFG(SMMU_GBPA_SHCFG(gbpa));
+	}
+	if (idr1 & SMMU_IDR1_ATTR_PERMS_OVR) {
+		uint32_t gbpa = sc->smmu_fw_gbpa;
+
+		sc->smmu_ste1 |= SMMU_STE1_PRIVCFG(SMMU_GBPA_PRIVCFG(gbpa)) |
+		    SMMU_STE1_INSTCFG(SMMU_GBPA_INSTCFG(gbpa));
+	}
 
 	dev_err(sc->smmu_dip, CE_CONT, "?SMMUv%u.%u at 0x%" PRIx64
 	    ": IDR0 0x%08x IDR1 0x%08x IDR3 0x%08x IDR5 0x%08x\n",
@@ -330,9 +376,15 @@ static boolean_t
 smmu_supported(smmu_t *sc)
 {
 	const char *why = NULL;
+	uint32_t cr0 = smmu_read32(sc, SMMU_CR0);
 
-	if (sc->smmu_fw_cr0 & SMMU_CR0_SMMUEN) {
+	if ((cr0 | smmu_read32(sc, SMMU_CR0ACK)) & SMMU_CR0_SMMUEN) {
 		why = "the firmware left it enabled";
+	} else if (cr0 != smmu_read32(sc, SMMU_CR0ACK) ||
+	    smmu_read32(sc, SMMU_IRQ_CTRL) !=
+	    smmu_read32(sc, SMMU_IRQ_CTRLACK) ||
+	    (smmu_read32(sc, SMMU_GBPA) & SMMU_GBPA_UPDATE)) {
+		why = "a register update is pending";
 	} else if (!(sc->smmu_flags & SMMU_F_COHERENT)) {
 		why = "it is not cache coherent";
 	} else if (sc->smmu_idr1 & (SMMU_IDR1_TABLES_PRESET |
@@ -500,7 +552,8 @@ smmu_hw_enable(smmu_t *sc)
 	if ((err = smmu_cr0_write(sc, cr0)) != 0)
 		return (err);
 
-	smmu_gerr_clear(sc);
+	if (smmu_gerr_clear(sc) & SMMU_GERROR_SFM_ERR)
+		return (EIO);
 
 	if ((err = smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE_RANGE,
 	    SMMU_CMD_CFGI_1_RANGE_ALL)) != 0) {
@@ -577,6 +630,7 @@ smmu_bringup(smmu_t *sc)
 			dev_err(sc->smmu_dip, CE_WARN, "failed to enable the "
 			    "SMMU: error %d; it does not respond and its "
 			    "state is unknown", err);
+			smmu_intr_remove(sc);
 			return (err);
 		}
 		dev_err(sc->smmu_dip, CE_WARN, "failed to enable the SMMU: "
@@ -594,10 +648,17 @@ smmu_bringup(smmu_t *sc)
 	(void) smmu_gerr_intr((caddr_t)sc, NULL);
 	(void) smmu_evtq_intr((caddr_t)sc, NULL);
 
+	if (smmu_has_failed(sc)) {
+		dev_err(sc->smmu_dip, CE_WARN, "enabled, but the SMMU reports "
+		    "service failure mode");
+		return (EIO);
+	}
+
 	dev_err(sc->smmu_dip, CE_CONT, "?enabled: %s stream table of %u "
-	    "StreamID bits, %" PRIu64 " streams bypass, all others abort\n",
+	    "StreamID bits, %" PRIu64 " streams bypass with attributes "
+	    "0x%" PRIx64 ", all others abort\n",
 	    (sc->smmu_flags & SMMU_F_STRTAB_2LVL) ? "two-level" : "linear",
-	    sc->smmu_strtab_log2, sc->smmu_nbypass);
+	    sc->smmu_strtab_log2, sc->smmu_nbypass, sc->smmu_ste1 >> 32);
 
 	return (0);
 
@@ -652,9 +713,9 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 	smmu_identify(sc);
 
-	if (!smmu_enable_wanted()) {
-		dev_err(dip, CE_CONT, "?smmu_enable is not set: the SMMU is "
-		    "left as the firmware configured it\n");
+	if (!smmu_enable_wanted(sc)) {
+		dev_err(dip, CE_CONT, "?not selected by smmu_enable: the "
+		    "SMMU is left as the firmware configured it\n");
 	} else {
 		(void) smmu_bringup(sc);
 	}

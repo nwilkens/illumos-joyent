@@ -128,6 +128,12 @@ extern "C" {
 #define	SMMU_GBPA			0x044
 #define	SMMU_GBPA_UPDATE		(1U << 31)
 #define	SMMU_GBPA_ABORT			(1U << 20)
+#define	SMMU_GBPA_INSTCFG(r)		(((r) >> 18) & 0x3)
+#define	SMMU_GBPA_PRIVCFG(r)		(((r) >> 16) & 0x3)
+#define	SMMU_GBPA_SHCFG(r)		(((r) >> 12) & 0x3)
+#define	SMMU_GBPA_ALLOCCFG(r)		(((r) >> 8) & 0xf)
+#define	SMMU_GBPA_MTCFG(r)		(((r) >> 4) & 0x1)
+#define	SMMU_GBPA_MEMATTR(r)		((r) & 0xf)
 
 #define	SMMU_IRQ_CTRL			0x050
 #define	SMMU_IRQ_CTRL_EVENTQ_IRQEN	(1U << 2)
@@ -255,7 +261,12 @@ extern "C" {
 
 #define	SMMU_STE1_EATS			(0x3ULL << 28)
 #define	SMMU_STE1_EATS_ABORT		(0x0ULL << 28)
-#define	SMMU_STE1_SHCFG_INCOMING	(0x1ULL << 44)
+#define	SMMU_STE1_MEMATTR(n)		((uint64_t)(n) << 32)
+#define	SMMU_STE1_MTCFG(n)		((uint64_t)(n) << 36)
+#define	SMMU_STE1_ALLOCCFG(n)		((uint64_t)(n) << 37)
+#define	SMMU_STE1_SHCFG(n)		((uint64_t)(n) << 44)
+#define	SMMU_STE1_PRIVCFG(n)		((uint64_t)(n) << 48)
+#define	SMMU_STE1_INSTCFG(n)		((uint64_t)(n) << 50)
 
 #ifdef __cplusplus
 }

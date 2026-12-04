@@ -111,16 +111,11 @@ static void
 smmu_ste_write(smmu_t *sc, volatile uint64_t *ste, smmu_stream_state_t state)
 {
 	uint64_t w0 = SMMU_STE0_VALID;
-	uint64_t w1 = SMMU_STE1_EATS_ABORT;
 
 	w0 |= (state == SMMU_STREAM_BYPASS) ? SMMU_STE0_CONFIG_BYPASS :
 	    SMMU_STE0_CONFIG_ABORT;
 
-	/* SHCFG is reserved, and incoming is used, without ATTR_TYPES_OVR. */
-	if (sc->smmu_idr1 & SMMU_IDR1_ATTR_TYPES_OVR)
-		w1 |= SMMU_STE1_SHCFG_INCOMING;
-
-	ste[1] = w1;
+	ste[1] = sc->smmu_ste1;
 	for (uint_t i = 2; i < SMMU_STE_WORDS; i++)
 		ste[i] = 0;
 	membar_producer();
@@ -282,7 +277,7 @@ smmu_stream_get(smmu_t *sc, uint32_t sid, smmu_stream_state_t *statep)
 		return (ENXIO);
 
 	mutex_enter(&sc->smmu_strtab_lock);
-	if (sc->smmu_failed) {
+	if (smmu_has_failed(sc)) {
 		mutex_exit(&sc->smmu_strtab_lock);
 		return (EIO);
 	}
@@ -322,7 +317,7 @@ smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 		return (EINVAL);
 
 	mutex_enter(&sc->smmu_strtab_lock);
-	if (sc->smmu_failed) {
+	if (smmu_has_failed(sc)) {
 		mutex_exit(&sc->smmu_strtab_lock);
 		return (EIO);
 	}
@@ -334,7 +329,7 @@ smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 	smmu_ste_write(sc, ste, state);
 	if (smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
 	    SMMU_CMD_CFGI_1_LEAF) != 0) {
-		sc->smmu_failed = B_TRUE;
+		smmu_set_failed(sc);
 		err = EIO;
 	}
 	mutex_exit(&sc->smmu_strtab_lock);

@@ -310,14 +310,27 @@ smmu_evtq_pass(smmu_t *sc)
 {
 	smmu_queue_t *q = &sc->smmu_evtq;
 	uint32_t prod, pending, n;
+	boolean_t discard;
 
 	ASSERT(MUTEX_HELD(&sc->smmu_evtq_lock));
+
+	/*
+	 * After EVENTQ_ABT_ERR the SMMU may have advanced PROD past records
+	 * that it failed to write.
+	 */
+	discard = (atomic_swap_uint(&sc->smmu_evtq_abt, 0) != 0);
 
 	prod = smmu_read32(sc, SMMU_EVENTQ_PROD);
 	membar_consumer();
 	pending = MIN(SMMU_Q_PTR(q, prod - q->sq_cons), SMMU_Q_NENT(q));
-	n = MIN(pending, SMMU_EVTQ_BUDGET);
 
+	if (discard) {
+		sc->smmu_evtq_discards += pending;
+		q->sq_cons = SMMU_Q_PTR(q, q->sq_cons + pending);
+		pending = 0;
+	}
+
+	n = MIN(pending, SMMU_EVTQ_BUDGET);
 	for (uint32_t i = 0; i < n; i++) {
 		uint64_t evt[SMMU_EVT_WORDS];
 
@@ -327,6 +340,7 @@ smmu_evtq_pass(smmu_t *sc)
 		q->sq_cons = SMMU_Q_PTR(q, q->sq_cons + 1);
 		smmu_event_log(sc, evt);
 	}
+	membar_consumer();
 
 	if ((prod ^ sc->smmu_evtq_ovack) & SMMU_Q_OVFLG) {
 		sc->smmu_evtq_ovack ^= SMMU_Q_OVFLG;
@@ -394,12 +408,36 @@ smmu_gerr_ack(smmu_t *sc)
 	return (active);
 }
 
-void
+uint32_t
 smmu_gerr_clear(smmu_t *sc)
 {
+	uint32_t active;
+
 	mutex_enter(&sc->smmu_gerr_lock);
-	(void) smmu_gerr_ack(sc);
+	active = smmu_gerr_ack(sc);
 	mutex_exit(&sc->smmu_gerr_lock);
+
+	return (active);
+}
+
+void
+smmu_set_failed(smmu_t *sc)
+{
+	mutex_enter(&sc->smmu_gerr_lock);
+	sc->smmu_failed = B_TRUE;
+	mutex_exit(&sc->smmu_gerr_lock);
+}
+
+boolean_t
+smmu_has_failed(smmu_t *sc)
+{
+	boolean_t failed;
+
+	mutex_enter(&sc->smmu_gerr_lock);
+	failed = sc->smmu_failed;
+	mutex_exit(&sc->smmu_gerr_lock);
+
+	return (failed);
 }
 
 uint_t
@@ -414,6 +452,8 @@ smmu_gerr_intr(caddr_t arg1, caddr_t arg2 __unused)
 		sc->smmu_gerrors++;
 		if (active & SMMU_GERROR_SFM_ERR)
 			sc->smmu_failed = B_TRUE;
+		if (active & SMMU_GERROR_EVENTQ_ABT_ERR)
+			atomic_swap_uint(&sc->smmu_evtq_abt, 1);
 		if (smmu_ratelimit(sc, &sc->smmu_gerr_rl, "global error")) {
 			dev_err(sc->smmu_dip, CE_WARN, "global error 0x%x%s",
 			    active, (active & SMMU_GERROR_SFM_ERR) ?

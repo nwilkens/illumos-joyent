@@ -105,7 +105,7 @@ struct smmu {
 	uint32_t		smmu_fw_cr0;
 	uint32_t		smmu_fw_gbpa;
 	uint32_t		smmu_cr0;
-	boolean_t		smmu_failed;
+	uint64_t		smmu_ste1;
 
 	ddi_intr_handle_t	smmu_intr[SMMU_NINTR];
 	uint_t			smmu_nintr_added;
@@ -123,6 +123,7 @@ struct smmu {
 	uint64_t		smmu_cmdq_errors;
 
 	kmutex_t		smmu_gerr_lock;
+	boolean_t		smmu_failed;
 	smmu_ratelimit_t	smmu_gerr_rl;
 	uint64_t		smmu_gerrors;
 
@@ -132,6 +133,8 @@ struct smmu {
 	timeout_id_t		smmu_evtq_tid;
 	clock_t			smmu_evtq_last;
 	uint32_t		smmu_evtq_ovack;
+	volatile uint_t		smmu_evtq_abt;
+	uint64_t		smmu_evtq_discards;
 	uint64_t		smmu_evtq_overflows;
 	uint64_t		smmu_events;
 };
@@ -147,7 +150,9 @@ extern void smmu_queues_free(smmu_t *);
 extern int smmu_cmdq_issue(smmu_t *, uint64_t, uint64_t);
 extern uint_t smmu_evtq_intr(caddr_t, caddr_t);
 extern uint_t smmu_gerr_intr(caddr_t, caddr_t);
-extern void smmu_gerr_clear(smmu_t *);
+extern uint32_t smmu_gerr_clear(smmu_t *);
+extern void smmu_set_failed(smmu_t *);
+extern boolean_t smmu_has_failed(smmu_t *);
 
 extern int smmu_strtab_alloc(smmu_t *);
 extern void smmu_strtab_free(smmu_t *);
