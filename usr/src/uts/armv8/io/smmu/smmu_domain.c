@@ -290,20 +290,6 @@ smmu_dom_stream_hold(smmu_domain_t *dom, uint32_t sid, boolean_t ats)
 	return (err);
 }
 
-void
-smmu_dom_stream_rele(smmu_domain_t *dom, uint32_t sid)
-{
-	mutex_enter(&dom->sd_lock);
-	dom->sd_nstreams--;
-	for (uint_t i = 0; i < dom->sd_nats; i++) {
-		if (dom->sd_ats[i] == sid) {
-			dom->sd_ats[i] = dom->sd_ats[--dom->sd_nats];
-			break;
-		}
-	}
-	mutex_exit(&dom->sd_lock);
-}
-
 /*
  * Fails with EBUSY while a stream is attached or anything is mapped with
  * smmu_dom_map(), which includes a mapping whose invalidation failed.  If
@@ -573,17 +559,24 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 	/*
 	 * The part of a failed mapping that was in the tables for a moment
 	 * is forgotten like any other before its address is reused.  If
-	 * that fails the address is not reused.
+	 * that fails, the mapping goes on the books as one whose unmap
+	 * failed, and EIO tells the caller that the stream cannot be
+	 * trusted any more.
 	 */
-	if (err != 0) {
-		if (done == 0 || smmu_dom_invalidate(dom, m->sm_iova,
-		    done / SMMU_PT_PAGESIZE, 0) == 0) {
-			vmem_xfree(dom->sd_arena, va,
-			    size + SMMU_PT_PAGESIZE);
-		}
+	if (err == 0) {
+		*iovap = m->sm_iova + off;
+	} else if (done == 0 || smmu_dom_invalidate(dom, m->sm_iova,
+	    done / SMMU_PT_PAGESIZE, 0) == 0) {
+		vmem_xfree(dom->sd_arena, va, size + SMMU_PT_PAGESIZE);
 		kmem_free(m, sizeof (*m));
 	} else {
-		*iovap = m->sm_iova + off;
+		m->sm_unmapped = B_TRUE;
+		mutex_enter(&dom->sd_lock);
+		avl_add(&dom->sd_maps, m);
+		dom->sd_nmaps++;
+		dom->sd_mapped += size;
+		mutex_exit(&dom->sd_lock);
+		err = EIO;
 	}
 
 	smmu_dom_rele(dom);
@@ -604,10 +597,10 @@ smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
 
 /*
  * Undo one mapping: iova and len must be the address that was returned and
- * the length that was mapped.  Blocks only if sleep is set.  If the SMMU,
- * or a device with ATS on, cannot be told to forget the mapping, an error
- * is returned; the mapping stays on the domain's books and its I/O address
- * is never used again, and the caller must keep the memory.
+ * the length that was mapped; EINVAL if they are not.  Blocks only if sleep
+ * is set.  If the SMMU, or a device with ATS on, cannot be told to forget
+ * the mapping, EIO is returned; the mapping stays on the domain's books,
+ * its I/O address is never used again, and the caller must keep the memory.
  */
 int
 smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len,
@@ -637,10 +630,10 @@ smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len,
 	m->sm_unmapped = B_TRUE;
 	mutex_exit(&dom->sd_lock);
 
-	if ((err = smmu_dom_invalidate(dom, m->sm_iova,
-	    m->sm_len / SMMU_PT_PAGESIZE, sleep ? SMMU_CMDF_SLEEP : 0)) != 0) {
+	if (smmu_dom_invalidate(dom, m->sm_iova,
+	    m->sm_len / SMMU_PT_PAGESIZE, sleep ? SMMU_CMDF_SLEEP : 0) != 0) {
 		smmu_dom_rele(dom);
-		return (err);
+		return (EIO);
 	}
 
 	mutex_enter(&dom->sd_lock);

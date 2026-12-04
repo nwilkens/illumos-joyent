@@ -123,7 +123,6 @@ int rootnex_prealloc_copybuf = 2;
 /* driver global state */
 static rootnex_state_t *rootnex_state;
 
-const rootnex_iommu_ops_t *rootnex_iommu_ops;
 
 #ifdef DEBUG
 /* shortcut to rootnex counters */
@@ -339,8 +338,6 @@ static int rootnex_valid_sync_parms(ddi_dma_impl_t *hp, rootnex_window_t *win,
 static int rootnex_verify_buffer(rootnex_dma_t *dma);
 static int rootnex_dma_check(dev_info_t *dip, const void *handle,
     const void *comp_addr, const void *not_used);
-static int rootnex_iommu_bind(rootnex_dma_t *dma, struct ddi_dma_req *dmareq,
-    ddi_dma_attr_t *attr, int kmflag);
 static boolean_t rootnex_need_bounce_seg(ddi_dma_obj_t *dmar_object,
     rootnex_sglinfo_t *sglinfo);
 static struct as *rootnex_get_as(ddi_dma_obj_t *dmar_object);
@@ -1298,18 +1295,17 @@ rootnex_coredma_allochdl(dev_info_t *dip, dev_info_t *rdip,
 	/* we don't need to worry about the SPL since we do a tryenter */
 	mutex_init(&dma->dp_mutex, NULL, MUTEX_DRIVER, NULL);
 
-	/*
-	 * For a device behind an IOMMU the address attributes describe the
-	 * I/O address, which the IOMMU driver chooses.  Physical memory
-	 * anywhere will do, so nothing is ever bounced for its address.
-	 */
-	dma->dp_iommu = (rootnex_iommu_ops != NULL) ?
-	    rootnex_iommu_ops->rio_probe(rdip) : NULL;
+	/* A device that the IOMMU driver refuses gets no handle. */
+	dma->dp_iommu = NULL;
+	dma->dp_iommu_resolved = B_FALSE;
 	dma->dp_iommu_len = 0;
-	if (dma->dp_iommu != NULL) {
-		dma->dp_sglinfo.si_flags &= ~_DDI_DMA_BOUNCE_ON_SEG;
-		dma->dp_sglinfo.si_min_addr = 0;
-		dma->dp_sglinfo.si_max_addr = UINT64_MAX;
+	dma->dp_iommu_cookies = NULL;
+	dma->dp_iommu_win = NULL;
+	if (rootnex_iommu_resolve(dma, attr) != DDI_SUCCESS) {
+		ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_ALLOC_FAIL]);
+		mutex_destroy(&dma->dp_mutex);
+		kmem_cache_free(rootnex_state->r_dmahdl_cache, hp);
+		return (DDI_DMA_BADATTR);
 	}
 
 	/*
@@ -1406,7 +1402,7 @@ rootnex_dma_allochdl(dev_info_t *dip, dev_info_t *rdip, ddi_dma_attr_t *attr,
 	    handlep);
 	switch (retval) {
 	case DDI_DMA_NORESOURCES:
-		if (waitfp != DDI_DMA_DONTWAIT) {
+		if (waitfp != DDI_DMA_DONTWAIT && waitfp != DDI_DMA_SLEEP) {
 			ddi_set_callback(waitfp, arg,
 			    &rootnex_state->r_dvma_call_list_id);
 		}
@@ -1452,7 +1448,12 @@ rootnex_coredma_freehdl(dev_info_t *dip, dev_info_t *rdip,
 static int
 rootnex_dma_freehdl(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle)
 {
+	rootnex_dma_t *dma = ((ddi_dma_impl_t *)handle)->dmai_private;
 	int ret;
+
+	/* The device may still reach the buffer of a translated bind. */
+	if (dma->dp_bound && dma->dp_iommu != NULL)
+		return (DDI_FAILURE);
 
 	ndi_fmc_remove(rdip, DMA_HANDLE, handle);
 	ret = rootnex_coredma_freehdl(dip, rdip, handle);
@@ -1483,11 +1484,24 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 	sinfo = &dma->dp_sglinfo;
 	attr = &hp->dmai_attr;
 
+	if (dma->dp_bound)
+		return (DDI_DMA_INUSE);
+
+	if (rootnex_iommu_resolve(dma, attr) != DDI_SUCCESS)
+		return (DDI_DMA_NOMAPPING);
+
+	/*
+	 * The cookies of a translated device hold I/O addresses, which
+	 * dma-ranges says nothing about.
+	 */
 	ddi_dma_attr_t cpu_attr;
 	int64_t bus_offset = 0;
-	e = i_ddi_convert_dma_attr(&cpu_attr, rdip, attr, &bus_offset);
-	if (e != DDI_SUCCESS)
-		return (e);
+	if (dma->dp_iommu == NULL) {
+		e = i_ddi_convert_dma_attr(&cpu_attr, rdip, attr,
+		    &bus_offset);
+		if (e != DDI_SUCCESS)
+			return (e);
+	}
 #if defined(DDI_MAP_DEBUG)
 	ddi_map_debug("rootnex_coredma_bindhdl: for %s%d, bus_offset=0x%"
 	    PRIx64 "\n", ddi_driver_name(rdip), ddi_get_instance(rdip),
@@ -1540,6 +1554,8 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 		dma->dp_inuse = B_TRUE;
 		mutex_exit(&dma->dp_mutex);
 	}
+
+	dma->dp_bound = B_TRUE;
 
 	/* check the ddi_dma_attr arg to make sure it makes a little sense */
 	if (rootnex_bind_check_parms) {
@@ -1615,13 +1631,21 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 	 * that the buffer is mapped at.
 	 */
 	if (dma->dp_iommu != NULL) {
-		e = rootnex_iommu_bind(dma, dmareq, attr, kmflag);
-		if (e != DDI_DMA_MAPPED) {
+		off_t off;
+		size_t len;
+
+		e = rootnex_iommu_bind(hp, dmareq, kmflag);
+		if (e != DDI_DMA_MAPPED && e != DDI_DMA_PARTIAL_MAP) {
+			ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_BIND_FAIL]);
+
+			/* A mapping that could not be undone stays bound. */
+			if (dma->dp_iommu_len != 0)
+				return (e);
+
 			if (dma->dp_need_to_free_cookie) {
 				kmem_free(dma->dp_cookies,
 				    dma->dp_cookie_size);
 			}
-			ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_BIND_FAIL]);
 			rootnex_clean_dmahdl(hp);
 			return (e);
 		}
@@ -1629,17 +1653,21 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 		if (attr->dma_attr_flags & DDI_DMA_FLAGERR)
 			hp->dmai_error.err_cf = rootnex_dma_check;
 
-		*cookiep = dma->dp_iommu_cookies[0];
-		*ccountp = dma->dp_iommu_ncookies;
-		hp->dmai_cookie = dma->dp_iommu_cookies + 1;
-		hp->dmai_rflags &= ~DDI_DMA_PARTIAL;
+		rootnex_iommu_getwin(dma, 0, &off, &len, &hp->dmai_cookie,
+		    ccountp);
+		*cookiep = hp->dmai_cookie[0];
+		hp->dmai_cookie++;
+		if (e == DDI_DMA_MAPPED)
+			hp->dmai_rflags &= ~DDI_DMA_PARTIAL;
+		else
+			hp->dmai_rflags |= DDI_DMA_PARTIAL;
 		hp->dmai_ncookies = *ccountp;
 		hp->dmai_curcookie = 1;
 		ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_ACTIVE_BINDS]);
 
 		(void) rootnex_coredma_sync(dip, rdip, handle, 0, 0,
 		    DDI_DMA_SYNC_FORDEV);
-		return (DDI_DMA_MAPPED);
+		return (e);
 	}
 
 	/* if we don't need a copy buffer, we don't need to sync */
@@ -1681,6 +1709,7 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 		*ccountp = sinfo->si_sgl_size;
 		hp->dmai_cookie++;
 		hp->dmai_rflags &= ~DDI_DMA_PARTIAL;
+		hp->dmai_nwin = 1;
 		hp->dmai_ncookies = *ccountp;
 		hp->dmai_curcookie = 1;
 		ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_ACTIVE_BINDS]);
@@ -1749,103 +1778,6 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 }
 
 /*
- * rootnex_iommu_unbind()
- *    Undo rootnex_iommu_bind().
- */
-static void
-rootnex_iommu_unbind(rootnex_dma_t *dma)
-{
-	if (dma->dp_iommu_len == 0)
-		return;
-
-	rootnex_iommu_ops->rio_unmap(dma->dp_iommu, dma->dp_iommu_iova,
-	    dma->dp_iommu_len);
-	if (dma->dp_iommu_cookies != &dma->dp_iommu_cookie) {
-		kmem_free(dma->dp_iommu_cookies,
-		    dma->dp_iommu_ncookies * sizeof (ddi_dma_cookie_t));
-	}
-	dma->dp_iommu_cookies = NULL;
-	dma->dp_iommu_len = 0;
-}
-
-/*
- * rootnex_iommu_bind()
- *    Map the buffer of a bind through the IOMMU, which puts it at one run
- *    of I/O addresses, and make the cookies the driver sees.  There is one
- *    unless the maximum cookie size or dma_attr_seg call for the run to be
- *    cut up.  dp_cookies keeps the physical addresses, which cache
- *    maintenance in the sync path needs.  A bind that would need windows
- *    is not supported.
- */
-static int
-rootnex_iommu_bind(rootnex_dma_t *dma, struct ddi_dma_req *dmareq,
-    ddi_dma_attr_t *attr, int kmflag)
-{
-	rootnex_sglinfo_t *sinfo = &dma->dp_sglinfo;
-	uint64_t size = dma->dp_dma.dmao_size;
-	uint64_t seg = attr->dma_attr_seg;
-	uint64_t iova, off, len;
-	uint_t n;
-
-	if (sinfo->si_copybuf_req != 0)
-		return (DDI_DMA_NOMAPPING);
-	if (size > dma->dp_maxxfer)
-		return (DDI_DMA_TOOBIG);
-
-	switch (rootnex_iommu_ops->rio_map(dma->dp_iommu, dma->dp_cookies,
-	    sinfo->si_sgl_size, sinfo->si_cpu_addr_offset, attr,
-	    dmareq->dmar_flags, kmflag == KM_SLEEP, &iova)) {
-	case 0:
-		break;
-	case ENOMEM:
-	case ENOSPC:
-	case EAGAIN:
-		return (DDI_DMA_NORESOURCES);
-	default:
-		return (DDI_DMA_NOMAPPING);
-	}
-	dma->dp_iommu_iova = iova;
-	dma->dp_iommu_len = size;
-
-	/* Count the cookies, then fill them in. */
-	for (int pass = 0; pass < 2; pass++) {
-		for (n = 0, off = 0; off < size; off += len, n++) {
-			len = MIN(size - off, sinfo->si_max_cookie_size);
-			if (seg != UINT64_MAX && ISP2(seg + 1)) {
-				len = MIN(len,
-				    seg - ((iova + off) & seg) + 1);
-			}
-			if (pass == 0 && n > sinfo->si_max_pages)
-				break;
-			if (pass == 1) {
-				dma->dp_iommu_cookies[n].dmac_laddress =
-				    iova + off;
-				dma->dp_iommu_cookies[n].dmac_size = len;
-				dma->dp_iommu_cookies[n].dmac_type = 0;
-			}
-		}
-		if (pass == 1)
-			break;
-
-		dma->dp_iommu_ncookies = n;
-		dma->dp_iommu_cookies = &dma->dp_iommu_cookie;
-		if (n > sinfo->si_max_pages ||
-		    n > (unsigned)attr->dma_attr_sgllen) {
-			rootnex_iommu_unbind(dma);
-			return (DDI_DMA_TOOBIG);
-		}
-		if (n > 1 && (dma->dp_iommu_cookies = kmem_alloc(
-		    n * sizeof (ddi_dma_cookie_t), kmflag)) == NULL) {
-			dma->dp_iommu_cookies = &dma->dp_iommu_cookie;
-			rootnex_iommu_unbind(dma);
-			return (DDI_DMA_NORESOURCES);
-		}
-	}
-
-	return (DDI_DMA_MAPPED);
-}
-
-/*
  * rootnex_dma_bindhdl()
  *    called from ddi_dma_addr_bind_handle() and ddi_dma_buf_bind_handle().
  */
@@ -1858,7 +1790,8 @@ rootnex_dma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 	ret = rootnex_coredma_bindhdl(dip, rdip, handle, dmareq,
 	    cookiep, ccountp);
 
-	if (ret == DDI_DMA_NORESOURCES && dmareq->dmar_fp != DDI_DMA_DONTWAIT) {
+	if (ret == DDI_DMA_NORESOURCES && dmareq->dmar_fp != DDI_DMA_DONTWAIT &&
+	    dmareq->dmar_fp != DDI_DMA_SLEEP) {
 		ddi_set_callback(dmareq->dmar_fp, dmareq->dmar_arg,
 		    &rootnex_state->r_dvma_call_list_id);
 	}
@@ -1880,6 +1813,9 @@ rootnex_coredma_unbindhdl(dev_info_t *dip, dev_info_t *rdip,
 	hp = (ddi_dma_impl_t *)handle;
 	dma = (rootnex_dma_t *)hp->dmai_private;
 
+	if (!dma->dp_bound)
+		return (DDI_FAILURE);
+
 	/* make sure the buffer wasn't free'd before calling unbind */
 	if (rootnex_unbind_verify_buffer) {
 		e = rootnex_verify_buffer(dma);
@@ -1889,7 +1825,8 @@ rootnex_coredma_unbindhdl(dev_info_t *dip, dev_info_t *rdip,
 		}
 	}
 
-	rootnex_iommu_unbind(dma);
+	if (rootnex_iommu_unbind(dma) != DDI_SUCCESS)
+		return (DDI_FAILURE);
 
 	/* sync the current window before unbinding the buffer */
 	if (hp->dmai_rflags & DDI_DMA_READ) {
@@ -2054,6 +1991,10 @@ rootnex_clean_dmahdl(ddi_dma_impl_t *hp)
 	dma = (rootnex_dma_t *)hp->dmai_private;
 
 	hp->dmai_nwin = 0;
+	hp->dmai_cookie = NULL;
+	dma->dp_bound = B_FALSE;
+	dma->dp_cookies = NULL;
+	dma->dp_sglinfo.si_sgl_size = 0;
 	dma->dp_current_cookie = 0;
 	dma->dp_copybuf_size = 0;
 	dma->dp_window = NULL;
@@ -3765,6 +3706,9 @@ rootnex_coredma_sync(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle,
 	dma = (rootnex_dma_t *)hp->dmai_private;
 	sinfo = &dma->dp_sglinfo;
 
+	if (!dma->dp_bound)
+		return (DDI_FAILURE);
+
 	/*
 	 * if we don't have any windows, we don't need to sync. A copybuf
 	 * will cause us to have at least one window.
@@ -3980,12 +3924,32 @@ rootnex_coredma_win(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle,
 	dma = (rootnex_dma_t *)hp->dmai_private;
 
 	/* If we try and get a window which doesn't exist, return failure */
-	if (win >= hp->dmai_nwin) {
+	if (!dma->dp_bound || win >= hp->dmai_nwin) {
 		ROOTNEX_DPROF_INC(&rootnex_cnt[ROOTNEX_CNT_GETWIN_FAIL]);
 		return (DDI_FAILURE);
 	}
 
 	dmao = &dma->dp_dma;
+
+	/*
+	 * All the windows of a translated bind are mapped, and cache
+	 * maintenance covers the whole buffer.
+	 */
+	if (dma->dp_iommu_len != 0) {
+		if (hp->dmai_rflags & DDI_DMA_READ) {
+			(void) rootnex_coredma_sync(dip, rdip, handle, 0, 0,
+			    DDI_DMA_SYNC_FORCPU);
+		}
+		rootnex_iommu_getwin(dma, win, offp, lenp, &hp->dmai_cookie,
+		    ccountp);
+		*cookiep = hp->dmai_cookie[0];
+		hp->dmai_cookie++;
+		hp->dmai_ncookies = *ccountp;
+		hp->dmai_curcookie = 1;
+		(void) rootnex_coredma_sync(dip, rdip, handle, 0, 0,
+		    DDI_DMA_SYNC_FORDEV);
+		return (DDI_SUCCESS);
+	}
 
 	/*
 	 * if we don't have any windows, and they're asking for the first
@@ -3999,13 +3963,8 @@ rootnex_coredma_win(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle,
 			    &rootnex_cnt[ROOTNEX_CNT_GETWIN_FAIL]);
 			return (DDI_FAILURE);
 		}
-		if (dma->dp_iommu_len != 0) {
-			hp->dmai_cookie = dma->dp_iommu_cookies;
-			*ccountp = dma->dp_iommu_ncookies;
-		} else {
-			hp->dmai_cookie = dma->dp_cookies;
-			*ccountp = dma->dp_sglinfo.si_sgl_size;
-		}
+		hp->dmai_cookie = dma->dp_cookies;
+		*ccountp = dma->dp_sglinfo.si_sgl_size;
 		*offp = 0;
 		*lenp = dmao->dmao_size;
 		*cookiep = hp->dmai_cookie[0];
@@ -4152,6 +4111,16 @@ rootnex_dma_check(dev_info_t *dip, const void *handle, const void *addr,
 
 	/* Get the address that we need to search for */
 	fault_addr = *(uint64_t *)addr;
+
+	/* A translated device faults on an I/O address. */
+	if (dma->dp_iommu != NULL) {
+		if (dma->dp_iommu_len != 0 &&
+		    fault_addr >= dma->dp_iommu_iova &&
+		    fault_addr - dma->dp_iommu_iova < dma->dp_iommu_len) {
+			return (DDI_FM_NONFATAL);
+		}
+		return (DDI_FM_UNKNOWN);
+	}
 
 	/*
 	 * if we don't have any windows, we can just walk through all the

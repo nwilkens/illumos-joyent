@@ -202,8 +202,17 @@ smmu_strtab_populate(smmu_t *sc)
 
 			ste = smmu_ste(sc, sid);
 			VERIFY3P(ste, !=, NULL);
-			smmu_ste_write(sc, ste, SMMU_STREAM_BYPASS);
-			sc->smmu_nbypass++;
+
+			/*
+			 * A stream that is to be translated never has a
+			 * bypass entry: it aborts until its domain is ready.
+			 */
+			if (smmu_dev_sid_selected(sc, sid)) {
+				smmu_ste_write(sc, ste, SMMU_STREAM_ABORT);
+			} else {
+				smmu_ste_write(sc, ste, SMMU_STREAM_BYPASS);
+				sc->smmu_nbypass++;
+			}
 		}
 	}
 
@@ -212,8 +221,8 @@ smmu_strtab_populate(smmu_t *sc)
 
 /*
  * Allocate a stream table that covers the StreamIDs the IORT routes to this
- * SMMU and give each of them a bypass entry.  Every other entry is left
- * invalid.
+ * SMMU and give each of them a bypass entry, or an abort entry if it is to
+ * be translated.  Every other entry is left invalid.
  */
 int
 smmu_strtab_alloc(smmu_t *sc)
@@ -361,22 +370,30 @@ smmu_attach_find(smmu_t *sc, uint32_t sid)
 }
 
 /*
- * The attachment of a stream to a domain, or NULL.  It lasts until the
- * stream is detached.
+ * The attachment of a stream, or NULL.  Attachments are never freed.
  */
 smmu_attach_t *
 smmu_stream_attached(smmu_t *sc, uint32_t sid)
 {
 	smmu_attach_t *sa;
 
-	if (!(sc->smmu_flags & SMMU_F_ENABLED))
-		return (NULL);
-
 	mutex_enter(&sc->smmu_strtab_lock);
 	sa = smmu_attach_find(sc, sid);
 	mutex_exit(&sc->smmu_strtab_lock);
 
 	return (sa);
+}
+
+/*
+ * Have the SMMU reload a stream table entry.  If this fails the SMMU may
+ * be using the old entry or the new one.
+ */
+static int
+smmu_ste_sync(smmu_t *sc, uint32_t sid)
+{
+	return (smmu_cmdq_issue(sc,
+	    SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
+	    SMMU_CMD_CFGI_1_LEAF) != 0 ? EIO : 0);
 }
 
 /*
@@ -409,17 +426,14 @@ smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 		mutex_exit(&sc->smmu_strtab_lock);
 		return (EINVAL);
 	}
-	if (smmu_attach_find(sc, sid) != NULL) {
+	if (smmu_attach_find(sc, sid) != NULL ||
+	    smmu_dev_sid_selected(sc, sid)) {
 		mutex_exit(&sc->smmu_strtab_lock);
 		return (EBUSY);
 	}
 
 	smmu_ste_write(sc, ste, state);
-	if (smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
-	    SMMU_CMD_CFGI_1_LEAF) != 0) {
-		smmu_set_failed(sc);
-		err = EIO;
-	}
+	err = smmu_ste_sync(sc, sid);
 	mutex_exit(&sc->smmu_strtab_lock);
 
 	if (err == 0) {
@@ -430,11 +444,10 @@ smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 	return (err);
 }
 
+
 /*
  * Make the stream abort, which is one store to a valid entry, and have the
- * SMMU reload the entry.  Every change to a translated stream goes through
- * this state, so the SMMU never sees an entry that mixes two
- * configurations.
+ * SMMU reload the entry.
  */
 static int
 smmu_ste_abort(smmu_t *sc, uint32_t sid, volatile uint64_t *ste)
@@ -442,13 +455,76 @@ smmu_ste_abort(smmu_t *sc, uint32_t sid, volatile uint64_t *ste)
 	ste[0] = SMMU_STE0_VALID | SMMU_STE0_CONFIG_ABORT;
 	smmu_sync_stores();
 
-	if (smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
-	    SMMU_CMD_CFGI_1_LEAF) != 0) {
-		smmu_set_failed(sc);
-		return (EIO);
-	}
+	return (smmu_ste_sync(sc, sid));
+}
 
-	return (0);
+/*
+ * Record that a stream which was to be translated cannot be.  It has an
+ * abort entry, from smmu_strtab_populate() or from here, and nothing ever
+ * changes that: the record makes every later request for the stream fail.
+ */
+void
+smmu_stream_fail(smmu_t *sc, uint32_t sid)
+{
+	volatile uint64_t *ste;
+	smmu_attach_t *sa;
+
+	sa = kmem_zalloc(sizeof (*sa), KM_SLEEP);
+	sa->sa_sc = sc;
+	sa->sa_sid = sid;
+	sa->sa_quarantined = B_TRUE;
+
+	mutex_enter(&sc->smmu_strtab_lock);
+	if (smmu_attach_find(sc, sid) != NULL) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		kmem_free(sa, sizeof (*sa));
+		return;
+	}
+	if ((sc->smmu_flags & SMMU_F_ENABLED) && !smmu_has_failed(sc) &&
+	    (ste = smmu_ste(sc, sid)) != NULL) {
+		(void) smmu_ste_abort(sc, sid, ste);
+	}
+	avl_add(&sc->smmu_attached, sa);
+	mutex_exit(&sc->smmu_strtab_lock);
+
+	dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: not translated; it "
+	    "aborts and its DMA handles cannot be allocated", sid);
+}
+
+/*
+ * Stop a translated stream for good: no further binds, and an abort entry
+ * if the SMMU still takes commands.  The attachment, its domain and
+ * everything mapped in it are kept, because the device or the SMMU may
+ * still hold translations.
+ */
+void
+smmu_stream_quarantine(smmu_attach_t *sa)
+{
+	smmu_t *sc = sa->sa_sc;
+	volatile uint64_t *ste;
+	boolean_t first;
+	int err = EIO;
+
+	mutex_enter(&sc->smmu_strtab_lock);
+	first = !sa->sa_quarantined;
+	sa->sa_quarantined = B_TRUE;
+	if (first && (ste = smmu_ste(sc, sa->sa_sid)) != NULL)
+		err = smmu_ste_abort(sc, sa->sa_sid, ste);
+	mutex_exit(&sc->smmu_strtab_lock);
+
+	if (first) {
+		uint64_t nmaps = 0;
+
+		if (sa->sa_dom != NULL) {
+			mutex_enter(&sa->sa_dom->sd_lock);
+			nmaps = sa->sa_dom->sd_nmaps;
+			mutex_exit(&sa->sa_dom->sd_lock);
+		}
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: stopped with %"
+		    PRIu64 " binds still mapped, whose handles stay bound%s",
+		    sa->sa_sid, nmaps, err == 0 ? "; it aborts" :
+		    "; the SMMU could not be told to abort it");
+	}
 }
 
 /*
@@ -456,12 +532,21 @@ smmu_ste_abort(smmu_t *sc, uint32_t sid, volatile uint64_t *ste)
  * domain's one context descriptor and faults terminated.  With ats the
  * SMMU answers the device's ATS translation requests and accepts its
  * translated transactions; turning ATS on in the device is the caller's
- * job, after this returns.  The stream aborts while it changes over.  On
- * failure it is left aborting.
+ * job, after this returns.
+ *
+ * The entry says abort, as it has since the SMMU was enabled, and in that
+ * configuration the SMMU uses none of the other fields.  Those are written
+ * and the SMMU made to reload the entry, and only then is word 0 stored, so
+ * the SMMU never combines the new word 0 with old fields (IHI 0070,
+ * 3.21.3).
+ *
+ * The attachment is permanent.  If the switch fails part way the stream is
+ * quarantined, *sap is still set, and the domain has to be kept, since the
+ * SMMU may already use it.
  */
 int
 smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom,
-    boolean_t ats)
+    boolean_t ats, smmu_attach_t **sap)
 {
 	const smmu_cmd_t cmds[] = {
 		{ { SMMU_CMD_CFGI_CD | SMMU_CMD_0_SID(sid),
@@ -487,7 +572,9 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom,
 	if (SMMU_IDR0_STALL_MODEL(sc->smmu_idr0) == 0)
 		w1 |= SMMU_STE1_S1STALLD;
 
+	*sap = NULL;
 	sa = kmem_zalloc(sizeof (*sa), KM_SLEEP);
+	sa->sa_sc = sc;
 	sa->sa_sid = sid;
 	sa->sa_ats = ats;
 	sa->sa_dom = dom;
@@ -497,7 +584,8 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom,
 		err = EIO;
 	} else if ((ste = smmu_ste(sc, sid)) == NULL) {
 		err = EINVAL;
-	} else if (smmu_attach_find(sc, sid) != NULL) {
+	} else if (smmu_attach_find(sc, sid) != NULL ||
+	    ste[0] != (SMMU_STE0_VALID | SMMU_STE0_CONFIG_ABORT)) {
 		err = EBUSY;
 	} else {
 		err = smmu_dom_stream_hold(dom, sid, ats);
@@ -508,87 +596,39 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom,
 		return (err);
 	}
 
-	if ((err = smmu_ste_abort(sc, sid, ste)) == 0) {
-		ste[1] = w1;
-		for (uint_t i = 2; i < SMMU_STE_WORDS; i++)
-			ste[i] = 0;
-		smmu_sync_stores();
+	avl_add(&sc->smmu_attached, sa);
+	*sap = sa;
+
+	ste[1] = w1;
+	for (uint_t i = 2; i < SMMU_STE_WORDS; i++)
+		ste[i] = 0;
+	smmu_sync_stores();
+
+	if ((err = smmu_ste_sync(sc, sid)) == 0) {
 		ste[0] = SMMU_STE0_VALID | SMMU_STE0_CONFIG_S1_TRANS |
 		    (dom->sd_cd.sd_pa & SMMU_STE0_S1CONTEXTPTR);
 		smmu_sync_stores();
 
+		/* The SMMU may or may not have taken the new entry. */
 		if (smmu_cmdq_submit(sc, cmds, ARRAY_SIZE(cmds), 0) != 0) {
-			smmu_set_failed(sc);
+			ste[0] = SMMU_STE0_VALID | SMMU_STE0_CONFIG_ABORT;
+			smmu_sync_stores();
 			err = EIO;
 		}
 	}
-
-	if (err == 0) {
-		avl_add(&sc->smmu_attached, sa);
-		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: stage 1 "
-		    "translation, ASID %u%s", sid, dom->sd_asid,
-		    ats ? ", ATS requests answered" : "");
-	} else {
-		smmu_dom_stream_rele(dom, sid);
-		kmem_free(sa, sizeof (*sa));
-	}
+	if (err != 0)
+		sa->sa_quarantined = B_TRUE;
 	mutex_exit(&sc->smmu_strtab_lock);
 
-	return (err);
-}
-
-/*
- * Take a stream out of its domain and leave it aborting or in bypass.  If
- * it had ATS on, the caller turns ATS off in the device first; the device
- * is then told to drop every translation it holds, and a device that does
- * not answer is left aborting.
- */
-int
-smmu_stream_detach(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
-{
-	volatile uint64_t *ste;
-	smmu_attach_t *sa;
-	int err;
-
-	if (state != SMMU_STREAM_ABORT && state != SMMU_STREAM_BYPASS)
-		return (EINVAL);
-
-	mutex_enter(&sc->smmu_strtab_lock);
-	if (smmu_has_failed(sc)) {
-		mutex_exit(&sc->smmu_strtab_lock);
-		return (EIO);
-	}
-	if ((sa = smmu_attach_find(sc, sid)) == NULL ||
-	    (ste = smmu_ste(sc, sid)) == NULL) {
-		mutex_exit(&sc->smmu_strtab_lock);
-		return (EINVAL);
+	if (err != 0) {
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: the switch to "
+		    "stage 1 failed: error %d; stopped", sid, err);
+		return (err);
 	}
 
-	err = smmu_ste_abort(sc, sid, ste);
-	if (err == 0 && sa->sa_ats && smmu_atc_invalidate(sc, &sid, 1, 0, 0,
-	    0) != 0) {
-		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: ATS "
-		    "invalidation failed; left aborting", sid);
-		state = SMMU_STREAM_ABORT;
-	}
-	if (err == 0 && state == SMMU_STREAM_BYPASS) {
-		smmu_ste_write(sc, ste, state);
-		if (smmu_cmdq_issue(sc,
-		    SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
-		    SMMU_CMD_CFGI_1_LEAF) != 0) {
-			smmu_set_failed(sc);
-			err = EIO;
-		}
-	}
-
-	if (err == 0) {
-		avl_remove(&sc->smmu_attached, sa);
-		smmu_dom_stream_rele(sa->sa_dom, sid);
-		kmem_free(sa, sizeof (*sa));
-		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: %s", sid,
-		    state == SMMU_STREAM_BYPASS ? "bypass" : "abort");
-	}
-	mutex_exit(&sc->smmu_strtab_lock);
-
-	return (err);
+	dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: stage 1 translation, "
+	    "ASID %u%s", sid, dom->sd_asid,
+	    ats ? ", ATS requests answered" : "");
+	*sap = sa;
+	return (0);
 }

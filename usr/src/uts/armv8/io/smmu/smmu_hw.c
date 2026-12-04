@@ -436,9 +436,13 @@ smmu_quiesce(smmu_t *sc)
 	uint32_t cr0;
 
 	if (panicstr != NULL || !(sc->smmu_flags & SMMU_F_ENABLED) ||
-	    sc->smmu_wedged || sc->smmu_quiesced) {
+	    sc->smmu_wedged || sc->smmu_reset_done) {
 		return (DDI_SUCCESS);
 	}
+
+	/* ATS is turned off while the SMMU can still reach the devices. */
+	if (!sc->smmu_quiesced)
+		smmu_dev_ats_off(sc);
 	sc->smmu_quiesced = B_TRUE;
 
 	if (!(smmu_read32(sc, SMMU_GBPA) & SMMU_GBPA_ABORT) &&
@@ -466,6 +470,7 @@ smmu_quiesce(smmu_t *sc)
 	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, 0) != 0)
 		goto fail;
 
+	sc->smmu_reset_done = B_TRUE;
 	prom_printf("smmu%d: disabled for reset, GBPA at abort\n", inst);
 	return (DDI_SUCCESS);
 

@@ -21,8 +21,12 @@
  * PCI functions as segment/bus/device/function in hexadecimal, for example
  * "set smmu_stage1=f/1/0/0".  Each one gets a translation domain of its own
  * in which the reserved memory ranges that the IORT gives for its stream and
- * the MSI doorbell of every ITS are mapped 1:1, and nothing else is mapped.
- * A list that is not exactly of that form selects nothing.
+ * the MSI doorbell of the ITS that the IORT routes it to are mapped 1:1, and
+ * nothing else is mapped.  A function on the list never does DMA
+ * untranslated: its stream aborts from the moment its SMMU is enabled until
+ * its domain is ready, and if anything prevents that it goes on aborting and
+ * its DMA handles cannot be allocated.  If the list is not exactly of that
+ * form, or is too long, no SMMU is enabled at all.
  *
  * smmu_ats (boot property, default absent).  When "1", ATS is turned on for
  * each of those functions that has the capability, where the SMMU and the
@@ -36,6 +40,7 @@
 #include <sys/ddi_impldefs.h>
 #include <sys/ddi_implfuncs.h>
 #include <sys/gic_reg.h>
+#include <sys/kmem.h>
 #include <sys/pci.h>
 #include <sys/pci_cfgacc.h>
 #include <sys/pcie.h>
@@ -61,9 +66,22 @@ typedef struct smmu_dev_rc {
 
 typedef struct smmu_dev_walk {
 	smmu_domain_t		*sdw_dom;
+	uint32_t		sdw_trid;
 	uint_t			sdw_ndoorbells;
 	int			sdw_err;
 } smmu_dev_walk_t;
+
+/* The functions that smmu_stage1 names. */
+#define	SMMU_DEV_MAXSEL		16
+
+typedef struct smmu_dev_sel {
+	uint32_t		sds_segment;
+	uint16_t		sds_bdf;
+} smmu_dev_sel_t;
+
+static smmu_dev_sel_t smmu_dev_sel[SMMU_DEV_MAXSEL];
+static uint_t smmu_dev_nsel;
+static boolean_t smmu_dev_bad;
 
 /*
  * The ITS nodes are children of the interrupt controller, whose addresses
@@ -78,8 +96,11 @@ smmu_dev_doorbell(dev_info_t *dip, void *arg)
 	uint_t ncells;
 	int *cells, acells, err;
 
-	if (name == NULL || strcmp(name, "gicv3_its") != 0)
+	if (name == NULL || strcmp(name, "gicv3_its") != 0 ||
+	    ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "illumos,translation-id", -1) != (int)w->sdw_trid) {
 		return (DDI_WALK_CONTINUE);
+	}
 
 	acells = ddi_prop_get_int(DDI_DEV_T_ANY, ddi_get_parent(dip),
 	    DDI_PROP_DONTPASS, "#address-cells", 2);
@@ -222,8 +243,37 @@ smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
 }
 
 /*
- * Move one stream from bypass to a new domain.  The stream aborts while it
- * changes over, and stays aborting if the change fails part way.
+ * The translation ID of the ITS that the IORT routes a function's MSIs to.
+ */
+static boolean_t
+smmu_dev_its(uint32_t segment, uint16_t bdf, uint32_t *tridp)
+{
+	acpidev_iort_rc_t *rc = acpidev_iort_lookup_rc(segment);
+
+	if (rc == NULL || rc->air_v2m)
+		return (B_FALSE);
+
+	if (rc->air_simple) {
+		*tridp = rc->air_its_trid;
+		return (B_TRUE);
+	}
+
+	for (uint32_t i = 0; i < rc->air_nmaps; i++) {
+		const acpidev_iort_map_t *m = &rc->air_maps[i];
+
+		if (bdf >= m->aim_rid_base &&
+		    bdf - m->aim_rid_base < m->aim_rid_count) {
+			*tridp = m->aim_its_trid;
+			return (B_TRUE);
+		}
+	}
+
+	return (B_FALSE);
+}
+
+/*
+ * Give one stream, which has had an abort entry since its SMMU was enabled,
+ * a domain and switch it to stage 1.
  */
 static int
 smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
@@ -231,6 +281,7 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	smmu_dev_walk_t walk = { 0 };
 	const acpidev_iort_stream_t *st;
 	smmu_domain_t *dom;
+	smmu_attach_t *sa;
 	dev_info_t *rcdip = NULL;
 	uint16_t atscap = 0;
 	uint_t nrmr = 0;
@@ -260,19 +311,25 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	}
 
 	walk.sdw_dom = dom;
-	ndi_devi_enter(ddi_root_node());
-	ddi_walk_devs(ddi_get_child(ddi_root_node()), smmu_dev_doorbell,
-	    &walk);
-	ndi_devi_exit(ddi_root_node());
+	if (smmu_dev_its(segment, bdf, &walk.sdw_trid)) {
+		ndi_devi_enter(ddi_root_node());
+		ddi_walk_devs(ddi_get_child(ddi_root_node()),
+		    smmu_dev_doorbell, &walk);
+		ndi_devi_exit(ddi_root_node());
+	}
 	if ((err = walk.sdw_err) != 0) {
-		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: cannot map an "
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: cannot map its "
 		    "MSI doorbell: error %d", sid, err);
 		goto fail;
 	}
 
+	/* Once there is an attachment the domain is the stream's for good. */
 	ats = smmu_dev_ats_wanted(sc, segment, bdf, sid, &rcdip, &atscap);
-	if ((err = smmu_stream_attach(sc, sid, dom, ats)) != 0)
-		goto fail;
+	if ((err = smmu_stream_attach(sc, sid, dom, ats, &sa)) != 0) {
+		if (sa == NULL)
+			goto fail;
+		return (err);
+	}
 
 	dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: ASID %u, I/O addresses "
 	    "0x%" PRIx64 "-0x%" PRIx64 ", %u reserved memory ranges and %u "
@@ -283,20 +340,31 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	/*
 	 * The SMMU answers translation requests from here on, so the device
 	 * can be told to make them.  The smallest translation unit is 4KB.
+	 * A function that is not there reads as all ones.
 	 */
 	if (ats) {
 		uint16_t cap = pci_cfgacc_get16(rcdip, bdf,
 		    atscap + PCIE_ATS_CAP);
 		uint16_t ctl = pci_cfgacc_get16(rcdip, bdf,
 		    atscap + PCIE_ATS_CTL);
+		boolean_t on = B_FALSE;
 
-		pci_cfgacc_put16(rcdip, bdf, atscap + PCIE_ATS_CTL,
-		    (ctl & ~PCIE_ATS_CTL_STU_MASK) | PCIE_ATS_CTL_EN);
-		ctl = pci_cfgacc_get16(rcdip, bdf, atscap + PCIE_ATS_CTL);
+		if (ctl != PCI_EINVAL16) {
+			pci_cfgacc_put16(rcdip, bdf, atscap + PCIE_ATS_CTL,
+			    (ctl & ~PCIE_ATS_CTL_STU_MASK) | PCIE_ATS_CTL_EN);
+			ctl = pci_cfgacc_get16(rcdip, bdf,
+			    atscap + PCIE_ATS_CTL);
+			on = (ctl != PCI_EINVAL16 &&
+			    (ctl & PCIE_ATS_CTL_EN) != 0);
+		}
+		if (on) {
+			sa->sa_rcdip = rcdip;
+			sa->sa_bdf = bdf;
+			sa->sa_atscap = atscap;
+		}
 		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: ATS %s in the "
 		    "device (capability 0x%x, control 0x%x)", sid,
-		    (ctl & PCIE_ATS_CTL_EN) ? "on" : "did not turn on", cap,
-		    ctl);
+		    on ? "on" : "did not turn on", cap, ctl);
 	}
 
 	return (0);
@@ -304,6 +372,52 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 fail:
 	(void) smmu_dom_destroy(dom);
 	return (err);
+}
+
+/*
+ * Before the SMMU is turned off for a reset, the functions with ATS on are
+ * told to stop using it and to drop the translations they hold.
+ */
+void
+smmu_dev_ats_off(smmu_t *sc)
+{
+	uint32_t sids[SMMU_DOM_MAXATS];
+	smmu_attach_t *sa;
+	uint_t n = 0;
+	int err = 0;
+
+	mutex_enter(&sc->smmu_strtab_lock);
+	for (sa = avl_first(&sc->smmu_attached); sa != NULL;
+	    sa = AVL_NEXT(&sc->smmu_attached, sa)) {
+		uint16_t ctl;
+
+		if (sa->sa_rcdip == NULL)
+			continue;
+
+		ctl = pci_cfgacc_get16(sa->sa_rcdip, sa->sa_bdf,
+		    sa->sa_atscap + PCIE_ATS_CTL);
+		if (ctl != PCI_EINVAL16) {
+			pci_cfgacc_put16(sa->sa_rcdip, sa->sa_bdf,
+			    sa->sa_atscap + PCIE_ATS_CTL,
+			    ctl & ~PCIE_ATS_CTL_EN);
+		}
+		sa->sa_rcdip = NULL;
+
+		sids[n++] = sa->sa_sid;
+		if (n == SMMU_DOM_MAXATS) {
+			if (smmu_atc_invalidate(sc, sids, n, 0, 0, 0) != 0)
+				err = EIO;
+			n = 0;
+		}
+	}
+	if (smmu_atc_invalidate(sc, sids, n, 0, 0, 0) != 0)
+		err = EIO;
+	mutex_exit(&sc->smmu_strtab_lock);
+
+	if (err != 0) {
+		dev_err(sc->smmu_dip, CE_WARN, "a device did not drop its "
+		    "ATS translations before the reset");
+	}
 }
 
 /*
@@ -341,17 +455,13 @@ smmu_dev_field(const char **pp, char delim, uint32_t max, uint32_t *valp)
 	return (B_TRUE);
 }
 
-/*
- * Walk the list.  With sc NULL this only checks its form.
- */
 static boolean_t
-smmu_dev_list(smmu_t *sc, const char *list)
+smmu_dev_list(const char *list)
 {
 	const char *p = list;
 
 	for (;;) {
-		uint32_t seg, bus, dev, func, sid;
-		dev_info_t *dip;
+		uint32_t seg, bus, dev, func;
 		const char *end;
 		char delim;
 
@@ -359,25 +469,18 @@ smmu_dev_list(smmu_t *sc, const char *list)
 			;
 		delim = *end;
 
-		if (!smmu_dev_field(&p, '/', UINT16_MAX, &seg) ||
+		if (smmu_dev_nsel == SMMU_DEV_MAXSEL ||
+		    !smmu_dev_field(&p, '/', UINT16_MAX, &seg) ||
 		    !smmu_dev_field(&p, '/', UINT8_MAX, &bus) ||
 		    !smmu_dev_field(&p, '/', PCI_MAX_DEVICES - 1, &dev) ||
 		    !smmu_dev_field(&p, delim, PCI_MAX_FUNCTIONS - 1, &func)) {
 			return (B_FALSE);
 		}
 
-		if (sc != NULL && acpidev_iort_pci_stream(seg,
-		    bus << 8 | dev << 3 | func, &dip, &sid) &&
-		    dip == sc->smmu_dip) {
-			int err = smmu_dev_stage1(sc, seg,
-			    bus << 8 | dev << 3 | func, sid);
-
-			if (err != 0) {
-				dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: "
-				    "stage 1 setup failed: error %d", sid,
-				    err);
-			}
-		}
+		smmu_dev_sel[smmu_dev_nsel].sds_segment = seg;
+		smmu_dev_sel[smmu_dev_nsel].sds_bdf =
+		    bus << 8 | dev << 3 | func;
+		smmu_dev_nsel++;
 
 		if (delim == '\0')
 			return (B_TRUE);
@@ -385,8 +488,11 @@ smmu_dev_list(smmu_t *sc, const char *list)
 	}
 }
 
+/*
+ * Read smmu_stage1, once, when the module is loaded.
+ */
 void
-smmu_dev_init(smmu_t *sc)
+smmu_dev_parse(void)
 {
 	dev_info_t *root = ddi_root_node();
 	char *val;
@@ -398,16 +504,93 @@ smmu_dev_init(smmu_t *sc)
 
 	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
 	    "smmu_stage1", &val) != DDI_PROP_SUCCESS) {
-		dev_err(sc->smmu_dip, CE_WARN, "smmu_stage1 is not a string; "
-		    "ignored");
-		return;
+		smmu_dev_bad = B_TRUE;
+	} else {
+		smmu_dev_bad = !smmu_dev_list(val);
+		ddi_prop_free(val);
 	}
 
-	if (!smmu_dev_list(NULL, val)) {
-		dev_err(sc->smmu_dip, CE_WARN, "smmu_stage1 is not a list of "
-		    "PCI functions; ignored");
-	} else {
-		(void) smmu_dev_list(sc, val);
+	if (smmu_dev_bad) {
+		smmu_dev_nsel = 0;
+		cmn_err(CE_WARN, "smmu: smmu_stage1 is not a list of at most "
+		    "%u PCI functions; no SMMU will be enabled",
+		    SMMU_DEV_MAXSEL);
 	}
-	ddi_prop_free(val);
+}
+
+boolean_t
+smmu_dev_config_ok(void)
+{
+	return (!smmu_dev_bad);
+}
+
+boolean_t
+smmu_dev_selected(uint32_t segment, uint16_t bdf)
+{
+	for (uint_t i = 0; i < smmu_dev_nsel; i++) {
+		if (smmu_dev_sel[i].sds_segment == segment &&
+		    smmu_dev_sel[i].sds_bdf == bdf) {
+			return (B_TRUE);
+		}
+	}
+
+	return (B_FALSE);
+}
+
+/*
+ * Whether a StreamID of this SMMU is that of a function on the list.
+ */
+boolean_t
+smmu_dev_sid_selected(smmu_t *sc, uint32_t sid)
+{
+	for (uint_t i = 0; i < smmu_dev_nsel; i++) {
+		dev_info_t *dip;
+		uint32_t s;
+
+		if (acpidev_iort_pci_stream(smmu_dev_sel[i].sds_segment,
+		    smmu_dev_sel[i].sds_bdf, &dip, &s) &&
+		    dip == sc->smmu_dip && s == sid) {
+			return (B_TRUE);
+		}
+	}
+
+	return (B_FALSE);
+}
+
+/*
+ * Called when an SMMU has attached.  If it was enabled, its functions on
+ * the list are switched to stage 1; one that cannot be is recorded as
+ * failed, and keeps its abort entry.  If it was not enabled they stay as
+ * the firmware left them, and their DMA handles are refused.
+ */
+void
+smmu_dev_init(smmu_t *sc)
+{
+	for (uint_t i = 0; i < smmu_dev_nsel; i++) {
+		const smmu_dev_sel_t *sel = &smmu_dev_sel[i];
+		dev_info_t *dip;
+		uint32_t sid;
+		int err;
+
+		if (!acpidev_iort_pci_stream(sel->sds_segment, sel->sds_bdf,
+		    &dip, &sid) || dip != sc->smmu_dip) {
+			continue;
+		}
+
+		if (!(sc->smmu_flags & SMMU_F_ENABLED)) {
+			dev_err(sc->smmu_dip, CE_WARN, "smmu_stage1 names "
+			    "%x/%x/%x/%x behind this SMMU, which is not "
+			    "enabled: its DMA handles will be refused",
+			    sel->sds_segment, sel->sds_bdf >> 8,
+			    (sel->sds_bdf >> 3) & 0x1f, sel->sds_bdf & 0x7);
+			continue;
+		}
+
+		if ((err = smmu_dev_stage1(sc, sel->sds_segment, sel->sds_bdf,
+		    sid)) != 0) {
+			dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: stage 1 "
+			    "setup failed: error %d", sid, err);
+			smmu_stream_fail(sc, sid);
+		}
+	}
 }

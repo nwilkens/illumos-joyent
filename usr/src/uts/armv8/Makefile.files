@@ -162,7 +162,7 @@ PLATMOD_OBJS = platmod.o
 
 SIMPLEBUS_OBJS += simple-bus.o
 
-ROOTNEX_OBJS += rootnex.o
+ROOTNEX_OBJS += rootnex.o rootnex_iommu.o
 
 NS16550A_OBJS += ns16550a.o
 

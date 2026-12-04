@@ -206,12 +206,22 @@ typedef struct smmu_domain {
 	uint64_t		sd_maxbytes;
 } smmu_domain_t;
 
-/* A stream that is attached to a domain. */
+/*
+ * A stream that is, or was to be, translated.  sa_dom is NULL if its domain
+ * could not be set up.  A quarantined stream aborts and takes no more
+ * binds.  sa_rcdip, sa_bdf and sa_atscap locate the ATS capability of a
+ * function that has ATS on.  Attachments are never freed.
+ */
 typedef struct smmu_attach {
 	avl_node_t		sa_node;
+	smmu_t			*sa_sc;
 	uint32_t		sa_sid;
 	boolean_t		sa_ats;
+	volatile boolean_t	sa_quarantined;
 	smmu_domain_t		*sa_dom;
+	dev_info_t		*sa_rcdip;
+	uint16_t		sa_bdf;
+	uint16_t		sa_atscap;
 } smmu_attach_t;
 
 /* Event counts for the first streams that raise events. */
@@ -259,6 +269,7 @@ struct smmu {
 	uint32_t		smmu_cr0;
 	boolean_t		smmu_wedged;
 	volatile boolean_t	smmu_quiesced;
+	boolean_t		smmu_reset_done;
 	uint_t			smmu_pa_bits;
 	uint64_t		smmu_ste1;
 
@@ -349,14 +360,19 @@ extern int smmu_dom_map_cookies(smmu_domain_t *, const ddi_dma_cookie_t *,
     uint_t, uint64_t, smmu_prot_t, const smmu_iova_req_t *, uint64_t *);
 extern int smmu_dom_unmap(smmu_domain_t *, uint64_t, uint64_t, boolean_t);
 extern int smmu_dom_stream_hold(smmu_domain_t *, uint32_t, boolean_t);
-extern void smmu_dom_stream_rele(smmu_domain_t *, uint32_t);
 extern int smmu_atc_invalidate(smmu_t *, const uint32_t *, uint_t, uint64_t,
     uint64_t, smmu_cmd_flags_t);
 extern int smmu_stream_attach(smmu_t *, uint32_t, smmu_domain_t *,
-    boolean_t);
-extern int smmu_stream_detach(smmu_t *, uint32_t, smmu_stream_state_t);
+    boolean_t, smmu_attach_t **);
+extern void smmu_stream_fail(smmu_t *, uint32_t);
+extern void smmu_stream_quarantine(smmu_attach_t *);
+extern void smmu_dev_parse(void);
+extern boolean_t smmu_dev_config_ok(void);
+extern boolean_t smmu_dev_selected(uint32_t, uint16_t);
+extern boolean_t smmu_dev_sid_selected(smmu_t *, uint32_t);
 extern void smmu_strtab_init(smmu_t *);
 extern void smmu_dev_init(smmu_t *);
+extern void smmu_dev_ats_off(smmu_t *);
 extern smmu_attach_t *smmu_stream_attached(smmu_t *, uint32_t);
 extern void smmu_dma_init(void);
 

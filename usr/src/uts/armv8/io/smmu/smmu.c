@@ -37,11 +37,13 @@
 /*
  * Arm System Memory Management Unit version 3 (IHI 0070).
  *
- * One instance attaches to each SMMUv3 node of the ACPI IORT.  The driver
- * does not translate yet.  When enabled, it takes the SMMU over from the
+ * One instance attaches to each SMMUv3 node of the ACPI IORT.  When
+ * enabled, it takes the SMMU over from the
  * firmware with a stream table in which every StreamID that the IORT routes
  * to the SMMU (PCI requester IDs, named components and reserved memory
  * range nodes) bypasses translation and every other StreamID is invalid.
+ * The functions that smmu_stage1 names are the exception: they are
+ * translated (smmu_dev.c, smmu_dma.c) and never bypass.
  *
  * Tunables
  *
@@ -489,12 +491,16 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	    (sc->smmu_idr0 & SMMU_IDR0_ASID16) ? UINT16_MAX + 1 :
 	    UINT8_MAX + 1);
 
-	if (!smmu_enable_wanted(sc)) {
+	if (!smmu_dev_config_ok()) {
+		dev_err(dip, CE_WARN, "smmu_stage1 is malformed: the SMMU is "
+		    "left as the firmware configured it");
+	} else if (!smmu_enable_wanted(sc)) {
 		dev_err(dip, CE_CONT, "?not selected by smmu_enable: the "
 		    "SMMU is left as the firmware configured it\n");
-	} else if (smmu_bringup(sc) == 0) {
-		smmu_dev_init(sc);
+	} else {
+		(void) smmu_bringup(sc);
 	}
+	smmu_dev_init(sc);
 
 	ddi_set_driver_private(dip, sc);
 	(void) callb_add(smmu_mdboot, sc, CB_CL_MDBOOT, "smmu");
@@ -582,6 +588,7 @@ _init(void)
 
 	mutex_init(&smmu_list_lock, NULL, MUTEX_DRIVER, NULL);
 	list_create(&smmu_list, sizeof (smmu_t), offsetof(smmu_t, smmu_node));
+	smmu_dev_parse();
 
 	if ((err = mod_install(&smmu_modlinkage)) != 0) {
 		list_destroy(&smmu_list);

@@ -14,16 +14,26 @@
  */
 
 /*
- * DMA through the SMMU: the hooks that rootnex calls for a device whose
- * stream is attached to a translation domain.
+ * DMA through the SMMU: the hooks that rootnex calls.
  *
- * A device is translated if its stream was put behind stage 1 when its SMMU
- * was enabled (smmu_stage1, see smmu_dev.c).  A DMA handle learns that when
- * it is allocated, so the device's driver has to attach after the SMMU has.
- * Each bind maps the buffer at one run of I/O addresses in the device's
- * domain, which rootnex cuts into cookies, and each unbind unmaps it and waits for the SMMU, and a device
- * with ATS on, to forget it.  If that fails the stream is made to abort,
- * because the memory is about to be reused.
+ * rootnex probes a device when a DMA handle is allocated for it.  The
+ * answer is one of three.  The device is translated: its stream is attached
+ * to a domain, each bind maps the buffer at one run of I/O addresses in
+ * that domain, which rootnex cuts into cookies, and each unbind unmaps it
+ * and waits for the SMMU, and a device with ATS on, to forget it.  Or its
+ * DMA is not translated, and nothing here is involved again.  Or the
+ * handle is refused: the function is named in smmu_stage1 and for whatever
+ * reason is not translated, or its stream has been stopped.  A function
+ * that is named in smmu_stage1 never gets a physical address in a cookie.
+ *
+ * If an unmap fails, the SMMU or the device may still hold a translation
+ * for memory that is about to be reused.  The stream is stopped for good,
+ * the mapping stays on the domain's books, and rootnex is told, so that the
+ * handle stays bound.  None of this pins the memory: a driver that frees
+ * it regardless is not prevented.
+ *
+ * The probe can run in interrupt context, so it uses only property lookups
+ * that do not allocate.
  */
 
 #include <sys/types.h>
@@ -38,48 +48,135 @@
 /* Bound on the walk from a node up to its PCI function. */
 #define	SMMU_DMA_MAXDEPTH	16
 
+/* Refused handle allocations are logged at most this often, in seconds. */
+#define	SMMU_DMA_LOG_INTERVAL	10
+
+static volatile clock_t smmu_dma_logged;
+
+static void
+smmu_dma_denied(dev_info_t *rdip, const char *why)
+{
+	clock_t now = ddi_get_lbolt();
+	clock_t last = smmu_dma_logged;
+
+	if (last != 0 &&
+	    now - last < drv_usectohz(SMMU_DMA_LOG_INTERVAL * MICROSEC)) {
+		return;
+	}
+	smmu_dma_logged = now;
+
+	dev_err(rdip, CE_WARN, "smmu: DMA handle refused: %s", why);
+}
+
+/* Room for the "reg" property of a function with many address ranges. */
+#define	SMMU_DMA_REGINTS	(5 * 32)
+
+/*
+ * Whether a node is a PCI function: 1 with its segment and requester ID,
+ * 0 if it is not one, -1 if it is one that cannot be identified.  A PCI
+ * function has a vendor-id and inherits pci-segment from its root complex.
+ */
+static int
+smmu_dma_pci_func(dev_info_t *dip, uint32_t *segp, uint16_t *ridp)
+{
+	int reg[SMMU_DMA_REGINTS], len = sizeof (reg), seg;
+
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "vendor-id", -1) == -1) {
+		return (0);
+	}
+
+	if ((seg = ddi_prop_get_int(DDI_DEV_T_ANY, dip, 0, "pci-segment",
+	    -1)) < 0 ||
+	    ddi_prop_op(DDI_DEV_T_ANY, dip, PROP_LEN_AND_VAL_BUF,
+	    DDI_PROP_DONTPASS, "reg", (caddr_t)reg, &len) !=
+	    DDI_PROP_SUCCESS ||
+	    len < sizeof (reg[0])) {
+		return (-1);
+	}
+
+	*segp = seg;
+	*ridp = PCI_REG_BDFR_G(reg[0]) >> 8;
+	return (1);
+}
+
 /*
  * DMA handles are also allocated on behalf of children of a PCI function,
  * such as the blkdev node of a disk controller, so the function is looked
- * for among the node's ancestors.  A PCI function has a vendor-id and
- * inherits pci-segment from its root complex.
+ * for among the node's ancestors.
  */
-static void *
-smmu_dma_probe(dev_info_t *rdip)
+static int
+smmu_dma_probe(dev_info_t *rdip, void **ctxp)
 {
 	dev_info_t *dip = rdip;
-	uint_t nreg;
-	int *reg, seg, phys_hi;
-	uint32_t sid;
+	smmu_attach_t *sa;
+	boolean_t selected;
+	uint32_t seg, sid;
+	uint16_t rid;
 	smmu_t *sc;
 
-	if ((seg = ddi_prop_get_int(DDI_DEV_T_ANY, rdip, 0, "pci-segment",
-	    -1)) < 0) {
-		return (NULL);
-	}
+	*ctxp = NULL;
 
-	for (uint_t depth = 0; ddi_prop_get_int(DDI_DEV_T_ANY, dip,
-	    DDI_PROP_DONTPASS, "vendor-id", -1) == -1; depth++) {
-		if (depth == SMMU_DMA_MAXDEPTH ||
+	/* Nothing below a root complex: not a PCI device. */
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, rdip, 0, "pci-segment", -1) < 0)
+		return (0);
+
+	for (uint_t depth = 0; ; depth++) {
+		int func = smmu_dma_pci_func(dip, &seg, &rid);
+
+		if (func == 1)
+			break;
+		if (func == 0 && ddi_prop_get_int(DDI_DEV_T_ANY, dip,
+		    DDI_PROP_DONTPASS, "pci-segment", -1) >= 0) {
+			/* The root complex itself. */
+			return (0);
+		}
+		if (func == -1 || depth == SMMU_DMA_MAXDEPTH ||
 		    (dip = ddi_get_parent(dip)) == NULL) {
-			return (NULL);
+			smmu_dma_denied(rdip, "its PCI function could not "
+			    "be identified");
+			return (EIO);
 		}
 	}
 
-	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-	    "reg", &reg, &nreg) != DDI_PROP_SUCCESS) {
-		return (NULL);
-	}
-	phys_hi = (nreg >= 1) ? reg[0] : -1;
-	ddi_prop_free(reg);
+	selected = smmu_dev_selected(seg, rid);
 
-	if (nreg < 1 || smmu_pci_lookup(seg, PCI_REG_BUS_G(phys_hi),
-	    PCI_REG_DEV_G(phys_hi), PCI_REG_FUNC_G(phys_hi), &sc,
-	    &sid) != 0) {
-		return (NULL);
+	switch (smmu_pci_lookup(seg, rid >> 8, (rid >> 3) & 0x1f, rid & 0x7,
+	    &sc, &sid)) {
+	case 0:
+		break;
+	case ENOENT:
+		if (selected) {
+			smmu_dma_denied(rdip, "it is named in smmu_stage1 "
+			    "but the IORT routes it to no SMMU");
+			return (EIO);
+		}
+		return (0);
+	default:
+		if (selected) {
+			smmu_dma_denied(rdip, "it is named in smmu_stage1 "
+			    "but its SMMU has not attached");
+			return (EAGAIN);
+		}
+		return (0);
 	}
 
-	return (smmu_stream_attached(sc, sid));
+	if ((sa = smmu_stream_attached(sc, sid)) == NULL) {
+		if (selected) {
+			smmu_dma_denied(rdip, "it is named in smmu_stage1 "
+			    "but its SMMU is not enabled");
+			return (EIO);
+		}
+		return (0);
+	}
+
+	if (sa->sa_quarantined || sa->sa_dom == NULL) {
+		smmu_dma_denied(rdip, "its stream has been stopped");
+		return (EIO);
+	}
+
+	*ctxp = sa;
+	return (0);
 }
 
 /*
@@ -89,13 +186,15 @@ smmu_dma_probe(dev_info_t *rdip)
 boolean_t
 smmu_dip_translated(dev_info_t *dip)
 {
-	return (smmu_dma_probe(dip) != NULL);
+	void *ctx;
+
+	return (smmu_dma_probe(dip, &ctx) == 0 && ctx != NULL);
 }
 
 static int
 smmu_dma_map(void *ctx, const ddi_dma_cookie_t *cookies, uint_t ncookies,
-    uint64_t cpu_off, const ddi_dma_attr_t *attr, uint_t flags,
-    boolean_t sleep, uint64_t *iovap)
+    const ddi_dma_attr_t *attr, uint_t flags, boolean_t sleep,
+    uint64_t *iovap)
 {
 	smmu_attach_t *sa = ctx;
 	smmu_iova_req_t req = {
@@ -104,6 +203,10 @@ smmu_dma_map(void *ctx, const ddi_dma_cookie_t *cookies, uint_t ncookies,
 		.sir_maxaddr = attr->dma_attr_addr_hi
 	};
 	smmu_prot_t prot = sleep ? 0 : SMMU_PROT_NOSLEEP;
+	int err;
+
+	if (sa->sa_quarantined)
+		return (EIO);
 
 	/* DDI_DMA_READ is a transfer from the device into memory. */
 	if (flags & DDI_DMA_READ)
@@ -113,24 +216,28 @@ smmu_dma_map(void *ctx, const ddi_dma_cookie_t *cookies, uint_t ncookies,
 	if (!(flags & DDI_DMA_RDWR))
 		prot |= SMMU_PROT_READ | SMMU_PROT_WRITE;
 
-	return (smmu_dom_map_cookies(sa->sa_dom, cookies, ncookies, cpu_off,
-	    prot, &req, iovap));
+	err = smmu_dom_map_cookies(sa->sa_dom, cookies, ncookies, 0, prot,
+	    &req, iovap);
+
+	/* The rollback of a failed mapping could not be completed. */
+	if (err == EIO)
+		smmu_stream_quarantine(sa);
+
+	return (err);
 }
 
-static void
-smmu_dma_unmap(void *ctx, uint64_t iova, uint64_t len)
+static int
+smmu_dma_unmap(void *ctx, uint64_t iova, uint64_t len, boolean_t sleep)
 {
 	smmu_attach_t *sa = ctx;
-	smmu_t *sc = sa->sa_dom->sd_sc;
-	uint32_t sid = sa->sa_sid;
 	int err;
 
-	if ((err = smmu_dom_unmap(sa->sa_dom, iova, len, B_FALSE)) == 0)
-		return;
+	if ((err = smmu_dom_unmap(sa->sa_dom, iova, len, sleep)) != 0 &&
+	    err != EINVAL) {
+		smmu_stream_quarantine(sa);
+	}
 
-	dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: unmap of 0x%" PRIx64
-	    " failed: error %d; stopping the stream", sid, iova, err);
-	(void) smmu_stream_detach(sc, sid, SMMU_STREAM_ABORT);
+	return (err);
 }
 
 static const rootnex_iommu_ops_t smmu_dma_ops = {

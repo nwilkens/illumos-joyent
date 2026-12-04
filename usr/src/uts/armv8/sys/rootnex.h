@@ -277,21 +277,28 @@ typedef struct rootnex_dma_s {
 	/* dip of driver which "owns" handle. set to rdip in alloc_handle() */
 	dev_info_t		*dp_dip;
 
+	/* set by a bind that succeeds, cleared by the unbind */
+	boolean_t		dp_bound;
+
 	/*
-	 * dp_iommu is what the IOMMU's probe returned for the device when
-	 * the handle was allocated: NULL if its DMA is not translated.
+	 * Once dp_iommu_resolved is set, dp_iommu is what the IOMMU's probe
+	 * returned for the device: NULL if its DMA is not translated.
 	 * A bind is mapped at dp_iommu_len bytes of I/O addresses from
-	 * dp_iommu_iova; dp_iommu_len is 0 when the handle is not bound.
+	 * dp_iommu_iova; dp_iommu_len is 0 when nothing is mapped.
 	 * dp_iommu_cookies are the cookies the driver sees, which hold I/O
 	 * addresses: dp_iommu_cookie if there is only one, else an array.
+	 * dp_iommu_win is NULL if the bind has one window.
 	 * dp_cookies has the physical addresses as usual.
 	 */
+	boolean_t		dp_iommu_resolved;
 	void			*dp_iommu;
 	uint64_t		dp_iommu_iova;
 	uint64_t		dp_iommu_len;
 	ddi_dma_cookie_t	*dp_iommu_cookies;
 	uint_t			dp_iommu_ncookies;
 	ddi_dma_cookie_t	dp_iommu_cookie;
+	struct rootnex_iommu_win *dp_iommu_win;
+	uint_t			dp_iommu_nwin;
 
 	/*
 	 * dp_mutex and dp_inuse are only used to see if a driver is trying to
@@ -372,25 +379,48 @@ typedef struct rootnex_state_s {
 	uint64_t		r_counters[ROOTNEX_CNT_LAST];
 } rootnex_state_t;
 
+/* A window of a translated bind: cookies riw_first onwards. */
+typedef struct rootnex_iommu_win {
+	uint_t		riw_first;
+	uint_t		riw_count;
+	uint64_t	riw_off;
+	uint64_t	riw_size;
+} rootnex_iommu_win_t;
+
 /*
  * An IOMMU driver sets rootnex_iommu_ops to have the DMA of some devices
- * translated.  rio_probe is called when a DMA handle is allocated and
- * returns the driver's handle on the device, or NULL if its DMA is not
- * translated.  rio_map maps the memory of a bind, given as the cookies of
- * its physical addresses less the bus offset, at one run of I/O addresses
- * that satisfies the alignment and address range of the DMA attributes,
- * and returns an errno.  rio_unmap
- * undoes it.  rio_map and rio_unmap are called in the context of the bind
- * and unbind, which may be an interrupt.
+ * translated.  All three return an errno.
+ *
+ * rio_probe says what is to happen to the DMA of a device: it gives the
+ * driver's handle on the device if its DMA is translated, NULL if it is
+ * not, and fails if the device must not do DMA.  It may be called in
+ * interrupt context.
+ *
+ * rio_map maps the memory of a bind, given as the cookies of its physical
+ * addresses, at one run of I/O addresses that satisfies the alignment and
+ * address range of the DMA attributes.  ENOMEM, ENOSPC and EAGAIN mean
+ * that it may work later.  EIO means that part of the buffer was mapped
+ * for a moment and the device may still reach it.  rio_unmap undoes a
+ * mapping, and fails if the device may still reach the buffer.  Both are
+ * called in the context of the bind and unbind and block only if their
+ * boolean_t is set.
  */
 typedef struct rootnex_iommu_ops {
-	void	*(*rio_probe)(dev_info_t *);
-	int	(*rio_map)(void *, const ddi_dma_cookie_t *, uint_t, uint64_t,
+	int	(*rio_probe)(dev_info_t *, void **);
+	int	(*rio_map)(void *, const ddi_dma_cookie_t *, uint_t,
 	    const ddi_dma_attr_t *, uint_t, boolean_t, uint64_t *);
-	void	(*rio_unmap)(void *, uint64_t, uint64_t);
+	int	(*rio_unmap)(void *, uint64_t, uint64_t, boolean_t);
 } rootnex_iommu_ops_t;
 
 extern const rootnex_iommu_ops_t *rootnex_iommu_ops;
+
+#ifdef _KERNEL
+extern int rootnex_iommu_resolve(rootnex_dma_t *, const ddi_dma_attr_t *);
+extern int rootnex_iommu_bind(ddi_dma_impl_t *, struct ddi_dma_req *, int);
+extern int rootnex_iommu_unbind(rootnex_dma_t *);
+extern void rootnex_iommu_getwin(rootnex_dma_t *, uint_t, off_t *, size_t *,
+    ddi_dma_cookie_t **, uint_t *);
+#endif
 
 #ifdef	__cplusplus
 }
