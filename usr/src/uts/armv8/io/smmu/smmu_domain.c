@@ -1,0 +1,396 @@
+/*
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2019-2020 Ruslan Bukin <br@bsdpad.com>
+ *
+ * This software was developed by SRI International and the University of
+ * Cambridge Computer Laboratory (Department of Computer Science and
+ * Technology) under DARPA contract HR0011-18-C-0016 ("ECATS"), as part of the
+ * DARPA SSITH research programme.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+/*
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
+
+/*
+ * SMMUv3 translation domains: an address space for one device, made of an
+ * ASID, a context descriptor, stage 1 tables and an arena of I/O addresses.
+ *
+ * Nothing here changes a stream table entry yet, so no device uses a domain.
+ *
+ * sd_lock protects the tables, the tree of mappings and the counters.  It
+ * is not held while commands are issued.  An I/O address goes back to the
+ * arena only after the SMMU has been told to forget its translation, and
+ * every allocation is followed by a page that is never mapped.
+ */
+
+#include <sys/types.h>
+#include <sys/atomic.h>
+#include <sys/cmn_err.h>
+#include <sys/ddi.h>
+#include <sys/kmem.h>
+#include <sys/smmu_impl.h>
+#include <sys/sunddi.h>
+#include <sys/sysmacros.h>
+
+static int
+smmu_map_cmp(const void *a, const void *b)
+{
+	const smmu_map_t *ma = a, *mb = b;
+
+	if (ma->sm_iova < mb->sm_iova)
+		return (-1);
+	return (ma->sm_iova > mb->sm_iova);
+}
+
+/*
+ * The context descriptor is written before anything points at it; word 0,
+ * with the valid bit, last.  Faults terminate (S is clear) and are recorded
+ * (R); HA and HD are clear so the SMMU never writes to the tables.
+ */
+static void
+smmu_dom_cd_init(smmu_domain_t *dom)
+{
+	smmu_t *sc = dom->sd_sc;
+	volatile uint64_t *cd = (volatile uint64_t *)dom->sd_cd.sd_va;
+	uint_t ips = MIN(SMMU_IDR5_OAS(sc->smmu_idr5), 6);
+
+	cd[1] = dom->sd_pt.spt_root->spp_dma.sd_pa & SMMU_CD1_TTB0;
+	cd[2] = 0;
+	cd[3] = SMMU_MAIR;
+	membar_producer();
+	cd[0] = SMMU_CD0_T0SZ(SMMU_PT_T0SZ) | SMMU_CD0_TG0_4K |
+	    SMMU_CD0_IR0_WBWA | SMMU_CD0_OR0_WBWA | SMMU_CD0_SH0_IS |
+	    SMMU_CD0_EPD1 | SMMU_CD0_VALID | SMMU_CD0_IPS(ips) |
+	    SMMU_CD0_AA64 | SMMU_CD0_R | SMMU_CD0_A | SMMU_CD0_ASET |
+	    SMMU_CD0_ASID(dom->sd_asid);
+	membar_producer();
+}
+
+/*
+ * Create a domain whose I/O addresses are allocated from [base, base + len).
+ */
+int
+smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
+{
+	smmu_domain_t *dom;
+	char name[32];
+	id_t asid;
+	int err;
+
+	if (!(sc->smmu_flags & SMMU_F_ENABLED))
+		return (ENXIO);
+
+	if (base == 0 || len == 0 || ((base | len) & SMMU_PT_PAGEMASK) != 0 ||
+	    base >= (1ULL << SMMU_PT_IAS) ||
+	    len > (1ULL << SMMU_PT_IAS) - base) {
+		return (EINVAL);
+	}
+
+	if ((asid = id_alloc_nosleep(sc->smmu_asids)) == -1)
+		return (ENOSPC);
+
+	dom = kmem_zalloc(sizeof (*dom), KM_SLEEP);
+	dom->sd_sc = sc;
+	dom->sd_asid = (uint16_t)asid;
+	dom->sd_base = base;
+	dom->sd_len = len;
+	dom->sd_maxmaps = SMMU_DOM_MAXMAPS;
+	dom->sd_maxbytes = SMMU_DOM_MAXBYTES;
+	mutex_init(&dom->sd_lock, NULL, MUTEX_DRIVER, NULL);
+
+	if ((err = smmu_pt_init(sc, &dom->sd_pt, &dom->sd_lock)) != 0)
+		goto fail_lock;
+
+	if ((err = smmu_dma_alloc(sc, SMMU_CD_SIZE, SMMU_CD_SIZE,
+	    &dom->sd_cd)) != 0) {
+		goto fail_pt;
+	}
+	smmu_dom_cd_init(dom);
+
+	(void) snprintf(name, sizeof (name), "smmu%d_asid%d",
+	    ddi_get_instance(sc->smmu_dip), (int)asid);
+	dom->sd_arena = vmem_create(name, (void *)base, len, SMMU_PT_PAGESIZE,
+	    NULL, NULL, NULL, 0, VM_SLEEP);
+
+	avl_create(&dom->sd_maps, smmu_map_cmp, sizeof (smmu_map_t),
+	    offsetof(smmu_map_t, sm_node));
+	list_create(&dom->sd_resv, sizeof (smmu_map_t),
+	    offsetof(smmu_map_t, sm_lnode));
+
+	*domp = dom;
+	return (0);
+
+fail_pt:
+	smmu_pt_fini(&dom->sd_pt);
+fail_lock:
+	mutex_destroy(&dom->sd_lock);
+	kmem_free(dom, sizeof (*dom));
+	id_free(sc->smmu_asids, asid);
+	return (err);
+}
+
+/*
+ * Tell the SMMU to forget what it has cached for part of a domain, or for
+ * all of it if npages is 0.
+ */
+static int
+smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
+{
+	smmu_cmd_t cmds[SMMU_TLBI_MAXCMDS];
+	uint_t n;
+
+	if (npages == 0) {
+		cmds[0].scm_w[0] = SMMU_CMD_TLBI_NH_ASID |
+		    SMMU_CMD_TLBI_0_ASID(dom->sd_asid);
+		cmds[0].scm_w[1] = 0;
+		n = 1;
+	} else {
+		n = smmu_cmd_tlbi(dom->sd_sc, dom->sd_asid, iova, npages,
+		    cmds);
+	}
+
+	return (smmu_cmdq_submit(dom->sd_sc, cmds, n, SMMU_CMDF_SLEEP));
+}
+
+/*
+ * Fails with EBUSY while anything is mapped with smmu_dom_map().  If the
+ * SMMU cannot be told to forget the domain, the domain is not freed.
+ */
+int
+smmu_dom_destroy(smmu_domain_t *dom)
+{
+	smmu_t *sc = dom->sd_sc;
+	smmu_map_t *m;
+
+	mutex_enter(&dom->sd_lock);
+	if (dom->sd_nmaps != 0) {
+		mutex_exit(&dom->sd_lock);
+		return (EBUSY);
+	}
+	mutex_exit(&dom->sd_lock);
+
+	if (smmu_dom_invalidate(dom, 0, 0) != 0)
+		return (EIO);
+
+	while ((m = list_remove_head(&dom->sd_resv)) != NULL) {
+		vmem_xfree(dom->sd_arena, (void *)m->sm_iova, m->sm_len);
+		kmem_free(m, sizeof (*m));
+	}
+	list_destroy(&dom->sd_resv);
+	avl_destroy(&dom->sd_maps);
+	vmem_destroy(dom->sd_arena);
+	smmu_dma_free(&dom->sd_cd);
+	smmu_pt_fini(&dom->sd_pt);
+	mutex_destroy(&dom->sd_lock);
+	id_free(sc->smmu_asids, dom->sd_asid);
+	kmem_free(dom, sizeof (*dom));
+
+	return (0);
+}
+
+/*
+ * Keep [base, base + len) out of the I/O addresses that smmu_dom_map() hands
+ * out.  The part outside the domain's arena needs nothing done.
+ */
+int
+smmu_dom_reserve(smmu_domain_t *dom, uint64_t base, uint64_t len)
+{
+	uint64_t first, end;
+	smmu_map_t *m;
+
+	if (len == 0 || ((base | len) & SMMU_PT_PAGEMASK) != 0 ||
+	    len > UINT64_MAX - base) {
+		return (EINVAL);
+	}
+
+	first = MAX(base, dom->sd_base);
+	end = MIN(base + len, dom->sd_base + dom->sd_len);
+	if (first >= end)
+		return (0);
+
+	m = kmem_zalloc(sizeof (*m), KM_SLEEP);
+	m->sm_iova = first;
+	m->sm_len = end - first;
+
+	if (vmem_xalloc(dom->sd_arena, m->sm_len, SMMU_PT_PAGESIZE, 0, 0,
+	    (void *)first, (void *)end, VM_NOSLEEP) == NULL) {
+		kmem_free(m, sizeof (*m));
+		return (EBUSY);
+	}
+
+	mutex_enter(&dom->sd_lock);
+	list_insert_tail(&dom->sd_resv, m);
+	mutex_exit(&dom->sd_lock);
+
+	return (0);
+}
+
+/*
+ * Map memory at its own address, with 2MB blocks where it is aligned for
+ * them, and keep the range out of the arena.  The mapping lasts as long as
+ * the domain.
+ */
+int
+smmu_dom_map_identity(smmu_domain_t *dom, uint64_t pa, uint64_t len,
+    smmu_prot_t prot)
+{
+	int err;
+
+	if ((err = smmu_dom_reserve(dom, pa, len)) != 0)
+		return (err);
+
+	mutex_enter(&dom->sd_lock);
+	err = smmu_pt_map(&dom->sd_pt, pa, pa, len, prot | SMMU_PROT_BLOCK);
+	mutex_exit(&dom->sd_lock);
+
+	return (err);
+}
+
+/*
+ * Map len bytes of memory at pa, which need not be page aligned, at an I/O
+ * address that meets req.  May block.  Returns ENOSPC when the arena has no
+ * address that fits and EAGAIN when the domain is at one of its limits.
+ */
+int
+smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
+    const smmu_iova_req_t *req, uint64_t *iovap)
+{
+	uint64_t off = pa & SMMU_PT_PAGEMASK;
+	uint64_t align = SMMU_PT_PAGESIZE, nocross = 0;
+	uint64_t minaddr = 0, maxaddr = 0, size;
+	smmu_map_t *m;
+	void *va;
+	int err;
+
+	if (len == 0 || len > SMMU_DOM_MAXBYTES || len > UINT64_MAX - pa ||
+	    (prot & ~(SMMU_PROT_READ | SMMU_PROT_WRITE | SMMU_PROT_DEVICE))) {
+		return (EINVAL);
+	}
+	size = P2ROUNDUP(off + len, SMMU_PT_PAGESIZE);
+
+	if (req != NULL) {
+		if (req->sir_align != 0)
+			align = MAX(req->sir_align, SMMU_PT_PAGESIZE);
+		nocross = req->sir_nocross;
+		if (!ISP2(align) || !ISP2(nocross) ||
+		    (nocross != 0 && nocross < size + SMMU_PT_PAGESIZE) ||
+		    (req->sir_maxaddr != 0 &&
+		    req->sir_maxaddr < req->sir_minaddr)) {
+			return (EINVAL);
+		}
+		if (req->sir_minaddr != 0 || req->sir_maxaddr != 0) {
+			minaddr = MAX(req->sir_minaddr, dom->sd_base);
+			maxaddr = dom->sd_base + dom->sd_len;
+			if (req->sir_maxaddr != 0 &&
+			    req->sir_maxaddr < maxaddr - 1) {
+				maxaddr = req->sir_maxaddr + 1;
+			}
+			if (maxaddr <= minaddr ||
+			    maxaddr - minaddr < size + SMMU_PT_PAGESIZE) {
+				return (ENOSPC);
+			}
+		}
+	}
+
+	if ((m = kmem_zalloc(sizeof (*m), KM_NOSLEEP)) == NULL)
+		return (ENOMEM);
+
+	/* The extra page is the guard: it stays allocated and unmapped. */
+	va = vmem_xalloc(dom->sd_arena, size + SMMU_PT_PAGESIZE, align, 0,
+	    nocross, (void *)minaddr, (void *)maxaddr, VM_NOSLEEP);
+	if (va == NULL) {
+		kmem_free(m, sizeof (*m));
+		return (ENOSPC);
+	}
+	m->sm_iova = (uint64_t)va;
+	m->sm_len = size;
+
+	mutex_enter(&dom->sd_lock);
+	if (dom->sd_nmaps >= dom->sd_maxmaps ||
+	    dom->sd_mapped + size > dom->sd_maxbytes) {
+		err = EAGAIN;
+	} else {
+		err = smmu_pt_map(&dom->sd_pt, m->sm_iova, pa - off, size,
+		    prot);
+	}
+	if (err == 0) {
+		avl_add(&dom->sd_maps, m);
+		dom->sd_nmaps++;
+		dom->sd_mapped += size;
+	}
+	mutex_exit(&dom->sd_lock);
+
+	if (err != 0) {
+		vmem_xfree(dom->sd_arena, va, size + SMMU_PT_PAGESIZE);
+		kmem_free(m, sizeof (*m));
+		return (err);
+	}
+
+	*iovap = m->sm_iova + off;
+	return (0);
+}
+
+/*
+ * Undo one smmu_dom_map(): iova and len must be what it was given and what
+ * it returned.  May block.  If the SMMU cannot be told to forget the
+ * mapping, EIO is returned and the I/O address is never used again.
+ */
+int
+smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len)
+{
+	uint64_t off = iova & SMMU_PT_PAGEMASK;
+	smmu_map_t key, *m;
+
+	if (len == 0 || len > SMMU_DOM_MAXBYTES)
+		return (EINVAL);
+
+	key.sm_iova = iova - off;
+
+	mutex_enter(&dom->sd_lock);
+	m = avl_find(&dom->sd_maps, &key, NULL);
+	if (m == NULL ||
+	    m->sm_len != P2ROUNDUP(off + len, SMMU_PT_PAGESIZE)) {
+		mutex_exit(&dom->sd_lock);
+		return (EINVAL);
+	}
+
+	VERIFY0(smmu_pt_unmap(&dom->sd_pt, m->sm_iova, m->sm_len));
+	avl_remove(&dom->sd_maps, m);
+	dom->sd_nmaps--;
+	dom->sd_mapped -= m->sm_len;
+	mutex_exit(&dom->sd_lock);
+
+	if (smmu_dom_invalidate(dom, m->sm_iova,
+	    m->sm_len / SMMU_PT_PAGESIZE) != 0) {
+		kmem_free(m, sizeof (*m));
+		return (EIO);
+	}
+
+	vmem_xfree(dom->sd_arena, (void *)m->sm_iova,
+	    m->sm_len + SMMU_PT_PAGESIZE);
+	kmem_free(m, sizeof (*m));
+	return (0);
+}

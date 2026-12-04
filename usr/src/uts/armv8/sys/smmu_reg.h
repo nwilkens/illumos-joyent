@@ -287,6 +287,52 @@ extern "C" {
 #define	SMMU_STE1_PRIVCFG(n)		((uint64_t)(n) << 48)
 #define	SMMU_STE1_INSTCFG(n)		((uint64_t)(n) << 50)
 
+/*
+ * Context descriptor: eight 64-bit words.
+ */
+#define	SMMU_CD_WORDS			8
+#define	SMMU_CD_SIZE			(SMMU_CD_WORDS * sizeof (uint64_t))
+
+#define	SMMU_CD0_T0SZ(n)		((uint64_t)(n))
+#define	SMMU_CD0_TG0_4K			(0x0ULL << 6)
+#define	SMMU_CD0_IR0_WBWA		(0x1ULL << 8)
+#define	SMMU_CD0_OR0_WBWA		(0x1ULL << 10)
+#define	SMMU_CD0_SH0_IS			(0x3ULL << 12)
+#define	SMMU_CD0_EPD1			(1ULL << 30)
+#define	SMMU_CD0_VALID			(1ULL << 31)
+#define	SMMU_CD0_IPS(n)			((uint64_t)(n) << 32)
+#define	SMMU_CD0_AA64			(1ULL << 41)
+#define	SMMU_CD0_HD			(1ULL << 42)
+#define	SMMU_CD0_HA			(1ULL << 43)
+#define	SMMU_CD0_S			(1ULL << 44)
+#define	SMMU_CD0_R			(1ULL << 45)
+#define	SMMU_CD0_A			(1ULL << 46)
+#define	SMMU_CD0_ASET			(1ULL << 47)
+#define	SMMU_CD0_ASID(a)		((uint64_t)(a) << 48)
+#define	SMMU_CD1_TTB0			0x000ffffffffffff0ULL
+
+/*
+ * Stage 1 translation table descriptors, 4KB granule (DDI 0487, D8.3).
+ */
+#define	SMMU_PTE_VALID			(1ULL << 0)
+#define	SMMU_PTE_TABLE			(0x3ULL << 0)
+#define	SMMU_PTE_PAGE			(0x3ULL << 0)
+#define	SMMU_PTE_BLOCK			(0x1ULL << 0)
+#define	SMMU_PTE_ATTRINDX(n)		((uint64_t)(n) << 2)
+#define	SMMU_PTE_AP_UNPRIV		(1ULL << 6)
+#define	SMMU_PTE_AP_RDONLY		(1ULL << 7)
+#define	SMMU_PTE_SH_IS			(0x3ULL << 8)
+#define	SMMU_PTE_AF			(1ULL << 10)
+#define	SMMU_PTE_NG			(1ULL << 11)
+#define	SMMU_PTE_ADDR			0x0000fffffffff000ULL
+#define	SMMU_PTE_PXN			(1ULL << 53)
+#define	SMMU_PTE_UXN			(1ULL << 54)
+
+/* MAIR attribute 0 is normal write-back memory and 1 is device memory. */
+#define	SMMU_MAIR_NORMAL		0
+#define	SMMU_MAIR_DEVICE		1
+#define	SMMU_MAIR			0x04ffULL
+
 #ifdef __cplusplus
 }
 #endif

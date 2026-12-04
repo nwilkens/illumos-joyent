@@ -847,6 +847,7 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	};
 	const acpidev_iort_smmu_t *iort;
 	off_t regsize;
+	char name[32];
 	smmu_t *sc;
 
 	if (cmd != DDI_ATTACH)
@@ -878,6 +879,12 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	mutex_init(&sc->smmu_cmdq_lock, NULL, MUTEX_DRIVER, NULL);
 
 	smmu_identify(sc);
+
+	(void) snprintf(name, sizeof (name), "smmu%d_asids",
+	    ddi_get_instance(dip));
+	sc->smmu_asids = id_space_create(name, 1,
+	    (sc->smmu_idr0 & SMMU_IDR0_ASID16) ? UINT16_MAX + 1 :
+	    UINT8_MAX + 1);
 
 	if (!smmu_enable_wanted(sc)) {
 		dev_err(dip, CE_CONT, "?not selected by smmu_enable: the "

@@ -17,9 +17,12 @@
 #define	_SYS_SMMU_IMPL_H
 
 #include <sys/types.h>
+#include <sys/avl.h>
+#include <sys/id_space.h>
 #include <sys/ksynch.h>
 #include <sys/list.h>
 #include <sys/sunddi.h>
+#include <sys/vmem.h>
 #include <sys/acpidev_iort.h>
 #include <sys/smmu.h>
 #include <sys/smmu_reg.h>
@@ -99,6 +102,82 @@ typedef struct smmu_range {
 	uint32_t		sr_last;
 } smmu_range_t;
 
+/*
+ * Stage 1 translation tables: 4KB granule, TTB0 only, 39 bit input
+ * addresses (T0SZ 25), so three levels, numbered 1 to 3 as the
+ * architecture does.
+ */
+#define	SMMU_PT_T0SZ		25
+#define	SMMU_PT_IAS		39
+#define	SMMU_PT_NENT		512
+#define	SMMU_PT_PAGESIZE	0x1000ULL
+#define	SMMU_PT_PAGEMASK	(SMMU_PT_PAGESIZE - 1)
+#define	SMMU_PT_BLOCKSIZE	0x200000ULL
+
+typedef enum smmu_prot {
+	SMMU_PROT_READ		= 1 << 0,
+	SMMU_PROT_WRITE		= 1 << 1,
+	SMMU_PROT_DEVICE	= 1 << 2,	/* device memory attributes */
+	SMMU_PROT_BLOCK		= 1 << 3	/* 2MB blocks where aligned */
+} smmu_prot_t;
+
+/*
+ * One table and its software shadow.  spp_used has a bit for each entry
+ * that is in use and spp_child the table that a table entry points to, so
+ * that no walk depends on what is read back from the table.
+ */
+typedef struct smmu_ptp {
+	smmu_dma_t		spp_dma;
+	uint64_t		spp_used[SMMU_PT_NENT / 64];
+	struct smmu_ptp		**spp_child;
+} smmu_ptp_t;
+
+typedef struct smmu_pt {
+	smmu_t			*spt_sc;
+	kmutex_t		*spt_lock;
+	smmu_ptp_t		*spt_root;
+	uint_t			spt_ntables;
+} smmu_pt_t;
+
+/* Limits on one domain, unless changed before its first mapping. */
+#define	SMMU_DOM_MAXBYTES	(1ULL << 32)
+#define	SMMU_DOM_MAXMAPS	65536
+
+typedef struct smmu_map {
+	avl_node_t		sm_node;
+	list_node_t		sm_lnode;
+	uint64_t		sm_iova;
+	uint64_t		sm_len;
+} smmu_map_t;
+
+/*
+ * Constraints on an I/O address, as a DMA attribute structure has them.
+ * Zero means no constraint; sir_maxaddr is the last address allowed.
+ */
+typedef struct smmu_iova_req {
+	uint64_t		sir_align;
+	uint64_t		sir_nocross;
+	uint64_t		sir_minaddr;
+	uint64_t		sir_maxaddr;
+} smmu_iova_req_t;
+
+typedef struct smmu_domain {
+	smmu_t			*sd_sc;
+	kmutex_t		sd_lock;
+	uint16_t		sd_asid;
+	smmu_dma_t		sd_cd;
+	smmu_pt_t		sd_pt;
+	vmem_t			*sd_arena;
+	uint64_t		sd_base;
+	uint64_t		sd_len;
+	avl_tree_t		sd_maps;
+	list_t			sd_resv;
+	uint64_t		sd_nmaps;
+	uint64_t		sd_mapped;
+	uint64_t		sd_maxmaps;
+	uint64_t		sd_maxbytes;
+} smmu_domain_t;
+
 typedef struct smmu_ratelimit {
 	clock_t			srl_start;
 	uint_t			srl_logged;
@@ -149,6 +228,8 @@ struct smmu {
 	smmu_dma_t		*smmu_l2;
 	uint64_t		smmu_nbypass;
 
+	id_space_t		*smmu_asids;
+
 	kmutex_t		smmu_cmdq_lock;
 	smmu_queue_t		smmu_cmdq;
 	uint64_t		smmu_cmdq_issued;
@@ -192,6 +273,23 @@ extern uint_t smmu_gerr_intr(caddr_t, caddr_t);
 extern uint32_t smmu_gerr_clear(smmu_t *);
 extern void smmu_set_failed(smmu_t *);
 extern boolean_t smmu_has_failed(smmu_t *);
+
+extern int smmu_pt_init(smmu_t *, smmu_pt_t *, kmutex_t *);
+extern void smmu_pt_fini(smmu_pt_t *);
+extern int smmu_pt_map(smmu_pt_t *, uint64_t, uint64_t, uint64_t,
+    smmu_prot_t);
+extern int smmu_pt_unmap(smmu_pt_t *, uint64_t, uint64_t);
+extern boolean_t smmu_pt_lookup(smmu_pt_t *, uint64_t, uint64_t *,
+    smmu_prot_t *);
+
+extern int smmu_dom_create(smmu_t *, uint64_t, uint64_t, smmu_domain_t **);
+extern int smmu_dom_destroy(smmu_domain_t *);
+extern int smmu_dom_reserve(smmu_domain_t *, uint64_t, uint64_t);
+extern int smmu_dom_map_identity(smmu_domain_t *, uint64_t, uint64_t,
+    smmu_prot_t);
+extern int smmu_dom_map(smmu_domain_t *, uint64_t, uint64_t, smmu_prot_t,
+    const smmu_iova_req_t *, uint64_t *);
+extern int smmu_dom_unmap(smmu_domain_t *, uint64_t, uint64_t);
 
 extern int smmu_strtab_alloc(smmu_t *);
 extern void smmu_strtab_free(smmu_t *);
