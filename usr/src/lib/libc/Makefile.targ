@@ -337,24 +337,11 @@ pics/%.o: $(LIBCBASE)/../port/threads/%.d $(THREADSOBJS:%=pics/%)
 	$(POST_PROCESS_O)
 
 # assym rules
-
-LDFLAGS.native = $(LDASSERTS) $(BDIRECT)
-
 #
-# genassym is a funny fish: it's run on the build machine, so should use the
-# native compilers, but its job is to reflect the proto area header definitions,
-# so we need to use $(CPPFLAGS) not $(CPPFLAGS.native) to make sure we pick up
-# those headers.
+# aarch64 generates assym.h from genassym.cf in its own Makefile.
 #
-genassym: $(GENASSYM_C)
-	$(NATIVECC) $(NATIVE_CFLAGS) $(CPPFLAGS) $(LDFLAGS.native) \
-	-o $@ $(GENASSYM_C)
-
-# shared between 32- and 64-bit
-OFFSETS = $(LIBCDIR)/$(MACH)/offsets.in
-
-assym.h: $(OFFSETS) genassym
-	$(OFFSETS_CREATE) <$(OFFSETS) >$@
-	./genassym >>$@
+ASSYM_RULES =			$(LIBCDIR)/Makefile.assym
+$(AARCH64_BLD)ASSYM_RULES =	/dev/null
+include $(ASSYM_RULES)
 
 include $(SRC)/lib/Makefile.targ
