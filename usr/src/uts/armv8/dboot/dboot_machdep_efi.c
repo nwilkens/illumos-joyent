@@ -249,6 +249,12 @@ init_physmem(void)
 			addr = RNDDN(fb->fb_addr, MMU_PAGESIZE);
 			size = RNDUP(
 			    fb->fb_addr + fb->fb_size, MMU_PAGESIZE) - addr;
+			/*
+			 * Firmware may also describe the framebuffer as
+			 * reserved memory, which would map it twice with
+			 * conflicting attributes.
+			 */
+			(void) memlist_delete_span(addr, size, &prsvdlistp);
 			if (!memlist_find(pldriolistp, addr))
 				memlist_add_span(addr, size, &pldriolistp);
 		}
