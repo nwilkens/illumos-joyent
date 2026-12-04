@@ -28,11 +28,6 @@
  * each of those functions that has the capability, where the SMMU and the
  * root complex support it: the SMMU answers the device's translation
  * requests from the domain and the device may send translated transactions.
- *
- * smmu_identity_unsafe (boot property, default absent) is a temporary aid
- * for bringing up a device whose driver still hands it physical addresses.
- * When "1", all installed memory is also mapped 1:1 in each of those
- * domains, which gives the device the access it has in bypass.
  */
 
 #include <sys/types.h>
@@ -41,7 +36,6 @@
 #include <sys/ddi_impldefs.h>
 #include <sys/ddi_implfuncs.h>
 #include <sys/gic_reg.h>
-#include <sys/memlist.h>
 #include <sys/pci.h>
 #include <sys/pci_cfgacc.h>
 #include <sys/pcie.h>
@@ -49,7 +43,6 @@
 #include <sys/sunddi.h>
 #include <sys/sunndi.h>
 #include <sys/sysmacros.h>
-#include <vm/page.h>
 
 /* I/O addresses handed out to a translated stream. */
 #define	SMMU_DEV_IOVA_BASE	0x10000000ULL
@@ -229,40 +222,6 @@ smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
 }
 
 /*
- * Map installed memory 1:1.  It is done in pieces that end on 2MB
- * boundaries so that a piece already mapped for a reserved memory range
- * can be skipped.
- */
-static int
-smmu_dev_identity(smmu_domain_t *dom)
-{
-	int err = 0;
-
-	memlist_read_lock();
-	for (struct memlist *ml = phys_install; ml != NULL && err == 0;
-	    ml = ml->ml_next) {
-		uint64_t cur = P2ROUNDUP(ml->ml_address, SMMU_PT_PAGESIZE);
-		uint64_t end = P2ALIGN(ml->ml_address + ml->ml_size,
-		    SMMU_PT_PAGESIZE);
-
-		while (cur < end && err == 0) {
-			uint64_t next = MIN(end,
-			    P2ALIGN(cur, SMMU_PT_BLOCKSIZE) +
-			    SMMU_PT_BLOCKSIZE);
-
-			err = smmu_dom_map_identity(dom, cur, next - cur,
-			    SMMU_PROT_READ | SMMU_PROT_WRITE);
-			if (err == EEXIST)
-				err = 0;
-			cur = next;
-		}
-	}
-	memlist_read_unlock();
-
-	return (err);
-}
-
-/*
  * Move one stream from bypass to a new domain.  The stream aborts while it
  * changes over, and stays aborting if the change fails part way.
  */
@@ -297,17 +256,6 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 				    st->ais_rmr[i].airm_base, err);
 				goto fail;
 			}
-		}
-	}
-
-	if (smmu_dev_prop_set("smmu_identity_unsafe")) {
-		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: "
-		    "smmu_identity_unsafe is set: the device can reach all "
-		    "of memory", sid);
-		if ((err = smmu_dev_identity(dom)) != 0) {
-			dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: cannot "
-			    "map installed memory: error %d", sid, err);
-			goto fail;
 		}
 	}
 
