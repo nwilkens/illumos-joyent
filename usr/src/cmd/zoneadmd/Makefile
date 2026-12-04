@@ -41,9 +41,11 @@ SRCS = $(OBJS:.o=.c)
 
 CFLAGS += $(CCVERBOSE)
 
+i386_PPTLIB = -lppt
+
 LDLIBS += -lsocket -lzonecfg -lnsl -ldevinfo -ldevice -lnvpair \
 	-lgen -lbsm -lcontract -lzfs -luuid -lbrand -ldladm -ltsnet -ltsol \
-	-linetutil -lscf -lsysevent -lppt -lcustr
+	-linetutil -lscf -lsysevent $($(MACH)_PPTLIB) -lcustr
 XGETFLAGS += -a -x zoneadmd.xcl
 
 .KEEP_STATE:

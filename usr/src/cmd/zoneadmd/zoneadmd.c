@@ -111,7 +111,9 @@
 #include <sys/dls_mgmt.h>
 #include <libscf.h>
 #include <uuid/uuid.h>
+#if defined(__x86)
 #include <libppt.h>
+#endif
 
 #include <libzonecfg.h>
 #include <zonestat_impl.h>
@@ -925,6 +927,7 @@ resolve_device_match(zlog_t *zlogp, struct zone_devtab *dtab,
 		return (Z_INVAL);
 	}
 
+#if defined(__x86)
 	if (ppt_devpath_to_dev(dtab->zone_dev_match, path, len) != 0) {
 		zerror(zlogp, B_TRUE, "failed to resolve passthru device %s",
 		    dtab->zone_dev_match);
@@ -932,6 +935,11 @@ resolve_device_match(zlog_t *zlogp, struct zone_devtab *dtab,
 	}
 
 	return (Z_OK);
+#else
+	zerror(zlogp, B_FALSE, "passthru devices are not supported on this "
+	    "architecture");
+	return (Z_INVAL);
+#endif
 }
 
 /*
