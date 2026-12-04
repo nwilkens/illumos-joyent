@@ -54,6 +54,8 @@ CFLAGS += $(CCVERBOSE) $(C_BIGPICFLAGS)
 CFLAGS64 += $(CCVERBOSE) $(C_BIGPICFLAGS)
 
 SNMPLIBS = -lnetsnmp -lnetsnmpagent -lnetsnmphelpers
+# XXXARM: the sysroot's net-snmp does not need libnetsnmphelpers
+$(AARCH64_BLD)SNMPLIBS = -lnetsnmp -lnetsnmpagent
 ADJUNCT_LIBS += libnetsnmp.so libnetsnmpagent.so
 
 LDLIBS += $(MACH_LDLIBS)
