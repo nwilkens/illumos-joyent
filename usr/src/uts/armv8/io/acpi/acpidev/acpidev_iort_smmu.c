@@ -47,8 +47,13 @@
 
 #define	IORT_PCI_RID_MAX	0xffff
 
-/* Bounds the pairwise check of requester ID ranges. */
+/*
+ * Bounds on the work a table can ask for: the pairwise check of requester
+ * ID ranges, and the directory walk that checks an output reference.
+ */
 #define	IORT_SMMU_MAXSTREAMS	4096
+#define	IORT_SMMU_MAXNODES	4096
+#define	IORT_SMMU_MAXMAPPINGS	65536
 
 #define	IORT_NODE_HDRSIZE	offsetof(ACPI_IORT_NODE, NodeData)
 /* Flags, descriptor count and descriptor offset; 20 byte descriptors. */
@@ -59,6 +64,7 @@ typedef void (*iort_node_cb_t)(ACPI_TABLE_IORT *, ACPI_IORT_NODE *, uint32_t);
 
 static acpidev_iort_smmu_t *iort_smmu_list = NULL;
 static uint_t iort_smmu_nstreams;
+static uint_t iort_smmu_nmappings;
 
 /*
  * Set when anything that may route a stream to an SMMUv3 cannot be used.
@@ -103,6 +109,23 @@ iort_walk_nodes(ACPI_TABLE_IORT *iort, iort_node_cb_t cb)
 	}
 
 	return (B_TRUE);
+}
+
+/*
+ * Whether an output reference is the offset of a node.
+ */
+static boolean_t
+iort_is_node(ACPI_TABLE_IORT *iort, uint32_t ref)
+{
+	uint32_t offset = iort->NodeOffset;
+
+	for (uint32_t i = 0; i < iort->NodeCount && offset <= ref; i++) {
+		if (offset == ref)
+			return (B_TRUE);
+		offset += acpidev_iort_node_at(iort, offset)->Length;
+	}
+
+	return (B_FALSE);
 }
 
 static void
@@ -284,8 +307,21 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 		    (map->Flags & ACPI_IORT_ID_SINGLE_MAPPING) != 0;
 		uint32_t in_first = 0, in_count = 0, count = 0;
 
-		if ((smmu = iort_smmu_find(map->OutputReference)) == NULL)
+		if (++iort_smmu_nmappings > IORT_SMMU_MAXMAPPINGS) {
+			iort_smmu_bad = B_TRUE;
+			return;
+		}
+
+		if ((smmu = iort_smmu_find(map->OutputReference)) == NULL) {
+			if (!iort_is_node(iort, map->OutputReference)) {
+				cmn_err(CE_WARN, "acpidev: IORT node at "
+				    "offset 0x%x: ID mapping %u refers to no "
+				    "node", offset, i);
+				iort_smmu_bad = B_TRUE;
+				return;
+			}
 			continue;
+		}
 
 		/*
 		 * A single mapping has one output ID.  From a root complex
@@ -401,7 +437,8 @@ acpidev_iort_smmu_init(ACPI_TABLE_IORT *iort)
 	 * A partial walk would lose streams, and the devices behind them
 	 * would stop working once the SMMU is enabled.
 	 */
-	if (!iort_walk_nodes(iort, NULL)) {
+	if (iort->NodeCount > IORT_SMMU_MAXNODES ||
+	    !iort_walk_nodes(iort, NULL)) {
 		cmn_err(CE_WARN, "acpidev: malformed IORT; ignoring its "
 		    "SMMUv3 nodes");
 		return;
@@ -437,6 +474,8 @@ acpidev_iort_smmu_fini(void)
 		kmem_free(smmu, sizeof (*smmu));
 	}
 	iort_smmu_nstreams = 0;
+	iort_smmu_nmappings = 0;
+	iort_smmu_bad = B_FALSE;
 }
 
 const acpidev_iort_smmu_t *
