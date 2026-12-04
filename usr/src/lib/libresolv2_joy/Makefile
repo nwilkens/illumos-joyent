@@ -28,7 +28,8 @@ include		../Makefile.lib
 
 $(ROOTSVCMETHOD) :=	FILEMODE = 0555
 
-SUBDIRS=	include $(MACH)
+SUBDIRS=	include
+$(BUILD32)SUBDIRS +=	$(MACH)
 $(BUILD64)SUBDIRS +=	$(MACH64)
 
 all :=		TARGET= all

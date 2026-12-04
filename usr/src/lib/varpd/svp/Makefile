@@ -17,7 +17,7 @@ include		../../Makefile.lib
 
 HDRS =		libvarpd_svp_prot.h	# For snoop
 HDRDIR =	common
-SUBDIRS =	$(MACH)
+$(BUILD32)SUBDIRS =	$(MACH)
 $(BUILD64)SUBDIRS +=	$(MACH64)
 
 all :=		TARGET = all
