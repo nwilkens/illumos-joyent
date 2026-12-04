@@ -138,7 +138,11 @@ typedef struct smmu_ptp {
 	smmu_dma_t		spp_dma;
 	uint64_t		spp_used[SMMU_PT_NENT / 64];
 	struct smmu_ptp		**spp_child;
+	struct smmu_ptp		*spp_next;
 } smmu_ptp_t;
+
+/* Tables kept ready for mappings made by callers that cannot block. */
+#define	SMMU_PT_NSPARE		8
 
 typedef struct smmu_pt {
 	smmu_t			*spt_sc;
@@ -147,6 +151,8 @@ typedef struct smmu_pt {
 	uint_t			spt_ntables;
 	uint_t			spt_maxtables;
 	boolean_t		spt_nosleep;
+	smmu_ptp_t		*spt_spare;
+	uint_t			spt_nspare;
 } smmu_pt_t;
 
 /* Limits on one domain, unless changed before its first mapping. */
@@ -325,6 +331,7 @@ extern boolean_t smmu_has_failed(smmu_t *);
 
 extern int smmu_pt_init(smmu_t *, smmu_pt_t *, kmutex_t *);
 extern void smmu_pt_fini(smmu_pt_t *);
+extern void smmu_pt_reserve(smmu_pt_t *);
 extern int smmu_pt_map(smmu_pt_t *, uint64_t, uint64_t, uint64_t,
     smmu_prot_t);
 extern int smmu_pt_unmap(smmu_pt_t *, uint64_t, uint64_t);

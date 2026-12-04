@@ -86,31 +86,90 @@ smmu_ptp_store(smmu_ptp_t *ptp, uint_t idx, uint64_t pte)
 		ptp->spp_used[idx / 64] &= ~(1ULL << (idx % 64));
 }
 
+/*
+ * Make a table that is not part of the tree yet.  Every table gets the
+ * array for its children, so that a spare can be used at any level.
+ */
 static smmu_ptp_t *
-smmu_ptp_alloc(smmu_pt_t *pt, boolean_t leaf)
+smmu_ptp_new(smmu_t *sc, boolean_t sleep)
 {
-	int kmflag = pt->spt_nosleep ? KM_NOSLEEP : KM_SLEEP;
+	int kmflag = sleep ? KM_SLEEP : KM_NOSLEEP;
 	smmu_ptp_t *ptp;
-
-	if (pt->spt_ntables >= pt->spt_maxtables)
-		return (NULL);
 
 	if ((ptp = kmem_zalloc(sizeof (*ptp), kmflag)) == NULL)
 		return (NULL);
 
-	if (!leaf && (ptp->spp_child = kmem_zalloc(
+	if ((ptp->spp_child = kmem_zalloc(
 	    SMMU_PT_NENT * sizeof (smmu_ptp_t *), kmflag)) == NULL) {
 		kmem_free(ptp, sizeof (*ptp));
 		return (NULL);
 	}
 
-	if (smmu_dma_alloc_flags(pt->spt_sc, SMMU_PT_PAGESIZE,
-	    SMMU_PT_PAGESIZE, &ptp->spp_dma, !pt->spt_nosleep) != 0) {
-		if (ptp->spp_child != NULL) {
-			kmem_free(ptp->spp_child,
-			    SMMU_PT_NENT * sizeof (smmu_ptp_t *));
-		}
+	if (smmu_dma_alloc_flags(sc, SMMU_PT_PAGESIZE, SMMU_PT_PAGESIZE,
+	    &ptp->spp_dma, sleep) != 0) {
+		kmem_free(ptp->spp_child,
+		    SMMU_PT_NENT * sizeof (smmu_ptp_t *));
 		kmem_free(ptp, sizeof (*ptp));
+		return (NULL);
+	}
+
+	return (ptp);
+}
+
+static void
+smmu_ptp_destroy(smmu_ptp_t *ptp)
+{
+	smmu_dma_free(&ptp->spp_dma);
+	kmem_free(ptp->spp_child, SMMU_PT_NENT * sizeof (smmu_ptp_t *));
+	kmem_free(ptp, sizeof (*ptp));
+}
+
+/*
+ * Top up the spare tables.  The caller can block and does not hold the
+ * lock; the tables are made outside it.
+ */
+void
+smmu_pt_reserve(smmu_pt_t *pt)
+{
+	for (;;) {
+		smmu_ptp_t *ptp;
+
+		mutex_enter(pt->spt_lock);
+		if (pt->spt_nspare >= SMMU_PT_NSPARE) {
+			mutex_exit(pt->spt_lock);
+			return;
+		}
+		mutex_exit(pt->spt_lock);
+
+		if ((ptp = smmu_ptp_new(pt->spt_sc, B_TRUE)) == NULL)
+			return;
+
+		mutex_enter(pt->spt_lock);
+		ptp->spp_next = pt->spt_spare;
+		pt->spt_spare = ptp;
+		pt->spt_nspare++;
+		mutex_exit(pt->spt_lock);
+	}
+}
+
+/*
+ * A mapping made by a caller that cannot block takes its tables from the
+ * spares first.
+ */
+static smmu_ptp_t *
+smmu_ptp_alloc(smmu_pt_t *pt)
+{
+	smmu_ptp_t *ptp;
+
+	if (pt->spt_ntables >= pt->spt_maxtables)
+		return (NULL);
+
+	if (pt->spt_nosleep && (ptp = pt->spt_spare) != NULL) {
+		pt->spt_spare = ptp->spp_next;
+		pt->spt_nspare--;
+		ptp->spp_next = NULL;
+	} else if ((ptp = smmu_ptp_new(pt->spt_sc, !pt->spt_nosleep)) ==
+	    NULL) {
 		return (NULL);
 	}
 
@@ -121,17 +180,12 @@ smmu_ptp_alloc(smmu_pt_t *pt, boolean_t leaf)
 static void
 smmu_ptp_free(smmu_pt_t *pt, smmu_ptp_t *ptp)
 {
-	if (ptp->spp_child != NULL) {
-		for (uint_t i = 0; i < SMMU_PT_NENT; i++) {
-			if (ptp->spp_child[i] != NULL)
-				smmu_ptp_free(pt, ptp->spp_child[i]);
-		}
-		kmem_free(ptp->spp_child,
-		    SMMU_PT_NENT * sizeof (smmu_ptp_t *));
+	for (uint_t i = 0; i < SMMU_PT_NENT; i++) {
+		if (ptp->spp_child[i] != NULL)
+			smmu_ptp_free(pt, ptp->spp_child[i]);
 	}
 
-	smmu_dma_free(&ptp->spp_dma);
-	kmem_free(ptp, sizeof (*ptp));
+	smmu_ptp_destroy(ptp);
 	pt->spt_ntables--;
 }
 
@@ -158,7 +212,7 @@ smmu_ptp_child(smmu_pt_t *pt, smmu_ptp_t *ptp, uint_t idx, boolean_t leaf,
 	if (!alloc)
 		return (NULL);
 
-	if ((child = smmu_ptp_alloc(pt, leaf)) == NULL) {
+	if ((child = smmu_ptp_alloc(pt)) == NULL) {
 		*errp = ENOMEM;
 		return (NULL);
 	}
@@ -363,7 +417,7 @@ smmu_pt_init(smmu_t *sc, smmu_pt_t *pt, kmutex_t *lock)
 	pt->spt_lock = lock;
 	pt->spt_maxtables = SMMU_DOM_MAXTABLES;
 
-	if ((pt->spt_root = smmu_ptp_alloc(pt, B_FALSE)) == NULL)
+	if ((pt->spt_root = smmu_ptp_alloc(pt)) == NULL)
 		return (ENOMEM);
 
 	return (0);
@@ -372,6 +426,14 @@ smmu_pt_init(smmu_t *sc, smmu_pt_t *pt, kmutex_t *lock)
 void
 smmu_pt_fini(smmu_pt_t *pt)
 {
+	smmu_ptp_t *ptp;
+
+	while ((ptp = pt->spt_spare) != NULL) {
+		pt->spt_spare = ptp->spp_next;
+		smmu_ptp_destroy(ptp);
+	}
+	pt->spt_nspare = 0;
+
 	if (pt->spt_root != NULL) {
 		smmu_ptp_free(pt, pt->spt_root);
 		pt->spt_root = NULL;

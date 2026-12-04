@@ -149,6 +149,7 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 	    &dom->sd_cd)) != 0) {
 		goto fail_pt;
 	}
+	smmu_pt_reserve(&dom->sd_pt);
 	smmu_dom_cd_init(dom);
 
 	(void) snprintf(name, sizeof (name), "smmu%d_asid%d",
@@ -509,6 +510,9 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 	if ((err = smmu_dom_hold(dom)) != 0)
 		return (err);
 
+	if (!(prot & SMMU_PROT_NOSLEEP))
+		smmu_pt_reserve(&dom->sd_pt);
+
 	if ((m = kmem_zalloc(sizeof (*m), KM_NOSLEEP)) == NULL) {
 		smmu_dom_rele(dom);
 		return (ENOMEM);
@@ -616,6 +620,9 @@ smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len,
 
 	if ((err = smmu_dom_hold(dom)) != 0)
 		return (err);
+
+	if (sleep)
+		smmu_pt_reserve(&dom->sd_pt);
 
 	mutex_enter(&dom->sd_lock);
 	m = avl_find(&dom->sd_maps, &key, NULL);
