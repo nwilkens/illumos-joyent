@@ -28,7 +28,6 @@
 #include <sys/ddi_subrdefs.h>
 #include <sys/ddi_impldefs.h>
 #include <sys/kmem.h>
-#include <sys/machparam.h>
 #include <sys/cmn_err.h>
 #include <sys/stddef.h>
 #include <sys/obpdefs.h>
@@ -61,6 +60,9 @@
 #define	IORT_RMR_SIZE		(3 * sizeof (uint32_t))
 #define	IORT_RMR_DESC_SIZE	20
 #define	IORT_RMR_MAXDESC	64
+/* Remapping permitted, access privileged and eight bits of attributes. */
+#define	IORT_RMR_FLAGS		0x3ffU
+#define	IORT_RMR_ALIGN		0x10000ULL
 
 typedef void (*iort_node_cb_t)(ACPI_TABLE_IORT *, ACPI_IORT_NODE *, uint32_t);
 
@@ -165,6 +167,7 @@ iort_smmu_add(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node, uint32_t offset)
 		cmn_err(CE_WARN, "acpidev: IORT SMMUv3 node at offset 0x%x "
 		    "has invalid base address 0x%" PRIx64, offset,
 		    v3->BaseAddress);
+		iort_smmu_bad = B_TRUE;
 		return;
 	}
 
@@ -174,6 +177,7 @@ iort_smmu_add(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node, uint32_t offset)
 			cmn_err(CE_WARN, "acpidev: IORT SMMUv3 node at offset "
 			    "0x%x overlaps the SMMUv3 at 0x%" PRIx64, offset,
 			    smmu->aiu_base);
+			iort_smmu_bad = B_TRUE;
 			return;
 		}
 	}
@@ -266,9 +270,10 @@ iort_payload_ok(ACPI_IORT_NODE *node)
 
 /*
  * Copy the memory ranges of a reserved memory range node, which
- * iort_payload_ok() has checked, sorted by address with adjacent and
- * overlapping ranges merged.  Returns B_FALSE if a range is not page
- * aligned, is empty or wraps.
+ * iort_payload_ok() has checked, sorted by address with adjacent ranges
+ * merged.  Returns B_FALSE if the node has reserved flags set or no
+ * ranges, or if a range is not 64KB aligned, is empty, wraps or overlaps
+ * another.
  */
 static boolean_t
 iort_rmr_ranges(ACPI_IORT_NODE *node, acpidev_iort_stream_t *st)
@@ -278,21 +283,24 @@ iort_rmr_ranges(ACPI_IORT_NODE *node, acpidev_iort_stream_t *st)
 	uint_t n = 0, m = 0;
 
 	bcopy(node->NodeData, rmr, sizeof (rmr));
+	if ((rmr[0] & ~IORT_RMR_FLAGS) != 0 || rmr[1] == 0)
+		return (B_FALSE);
 	st->ais_rmr_flags = rmr[0];
-	if (rmr[1] == 0)
-		return (B_TRUE);
 
 	r = kmem_zalloc(rmr[1] * sizeof (*r), KM_SLEEP);
 	for (uint32_t d = 0; d < rmr[1]; d++) {
 		uint64_t desc[2];
+		uint32_t resv;
 		uint_t i;
 
 		bcopy((char *)node + rmr[2] + d * IORT_RMR_DESC_SIZE, desc,
 		    sizeof (desc));
-		if (desc[1] == 0 || ((desc[0] | desc[1]) & MMU_PAGEOFFSET) ||
+		bcopy((char *)node + rmr[2] + d * IORT_RMR_DESC_SIZE +
+		    sizeof (desc), &resv, sizeof (resv));
+		if (resv != 0 || desc[1] == 0 ||
+		    ((desc[0] | desc[1]) & (IORT_RMR_ALIGN - 1)) != 0 ||
 		    desc[1] > UINT64_MAX - desc[0]) {
-			kmem_free(r, rmr[1] * sizeof (*r));
-			return (B_FALSE);
+			goto bad;
 		}
 
 		for (i = n; i > 0 && r[i - 1].airm_base > desc[0]; i--)
@@ -305,12 +313,12 @@ iort_rmr_ranges(ACPI_IORT_NODE *node, acpidev_iort_stream_t *st)
 	for (uint_t i = 1; i < n; i++) {
 		uint64_t end = r[m].airm_base + r[m].airm_len;
 
-		if (r[i].airm_base <= end) {
-			end = MAX(end, r[i].airm_base + r[i].airm_len);
-			r[m].airm_len = end - r[m].airm_base;
-		} else {
+		if (r[i].airm_base < end)
+			goto bad;
+		if (r[i].airm_base == end)
+			r[m].airm_len += r[i].airm_len;
+		else
 			r[++m] = r[i];
-		}
 	}
 
 	st->ais_nrmr = m + 1;
@@ -318,6 +326,10 @@ iort_rmr_ranges(ACPI_IORT_NODE *node, acpidev_iort_stream_t *st)
 	bcopy(r, st->ais_rmr, st->ais_nrmr * sizeof (*r));
 	kmem_free(r, rmr[1] * sizeof (*r));
 	return (B_TRUE);
+
+bad:
+	kmem_free(r, rmr[1] * sizeof (*r));
+	return (B_FALSE);
 }
 
 static void
