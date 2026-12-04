@@ -850,6 +850,20 @@ CCEXTNEEDED	= $(CCNEEDED64)
 # than our own proto area.
 ADJUNCT_LIBS=
 
+#
+# illumos-extra supplies OpenSSL to illumos-joyent with a sunw_ prefix on the
+# library names.
+#
+# XXXARM: illumos-extra is not cross-built yet, so aarch64 links the
+# unprefixed OpenSSL from the sysroot.
+#
+OPENSSL_LIBSSL=		sunw_ssl
+OPENSSL_LIBCRYPTO=	sunw_crypto
+OPENSSL_ADJUNCT_LIBS=
+$(AARCH64_BLD)OPENSSL_LIBSSL=		ssl
+$(AARCH64_BLD)OPENSSL_LIBCRYPTO=	crypto
+$(AARCH64_BLD)OPENSSL_ADJUNCT_LIBS=	libssl.so libcrypto.so
+
 LDCHECKS		= $(ZASSERTDEFLIB) $(ZGUIDANCE) $(ZFATALWARNINGS)
 LDCHECKS		+= $(ADJUNCT_LIBS:%=$(ZASSERTDEFLIB)=%)
 

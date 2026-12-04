@@ -49,7 +49,8 @@ LDFLAGS +=	$(MAPFILES:%=-Wl,-M%)
 
 LDLIBS +=	../libsmutil/libsmutil.a ../libsm/libsm.a -lresolv -lsocket \
 		-lnsl ../db/libdb.a -lldap -lsldap -lwrap -lumem \
-		-lsunw_ssl -lsunw_crypto -lsasl
+		-l$(OPENSSL_LIBSSL) -l$(OPENSSL_LIBCRYPTO) -lsasl
+ADJUNCT_LIBS +=	$(OPENSSL_ADJUNCT_LIBS)
 
 INCPATH=	-I. -I../include -I../db
 
