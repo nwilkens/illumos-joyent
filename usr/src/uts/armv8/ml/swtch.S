@@ -310,3 +310,27 @@
 	b	spl0
 	SET_SIZE(resume_from_intr)
 
+	/*
+	 * void thread_splitstack_run(caddr_t stk, void (*func)(void *),
+	 *     void *arg)
+	 *
+	 * Call func(arg) on the stack whose top is stk.
+	 */
+	ENTRY(thread_splitstack_run)
+	stp	x29, x30, [sp, #-16]!
+	mov	x29, sp
+	mov	sp, x0
+	mov	x0, x2
+	blr	x1
+	mov	sp, x29
+	ldp	x29, x30, [sp], #16
+	ret
+	SET_SIZE(thread_splitstack_run)
+
+	/*
+	 * Nothing per-CPU records the kernel stack of the running thread, so
+	 * there is no state to repair after leaving a split stack.
+	 */
+	ENTRY(thread_splitstack_cleanup)
+	ret
+	SET_SIZE(thread_splitstack_cleanup)
