@@ -94,12 +94,13 @@
  *   two-level table with an 8 bit split when that is more than 8 bits and
  *   the SMMU has two-level tables, a linear table otherwise.
  * - An enabled SMMU is never detached.  On an orderly reboot, halt or
- *   power off (devo_reset, from mdboot(); devo_quiesce does the same) it is
- *   disabled and GBPA is put back to the value the firmware handed over,
- *   because the firmware that runs next expects its devices to work as it
- *   left them.  On the Spark that value is bypass, so from then until the
- *   reset every device has the access it had before the driver attached.
- *   Nothing is done in the panic path: the SMMU stays enabled.
+ *   power off (a CB_CL_MDBOOT callback, which mdboot() runs before it
+ *   resets the system; devo_quiesce does the same) it is disabled and GBPA
+ *   is put back to the value the firmware handed over, because the firmware
+ *   that runs next expects its devices to work as it left them.  On the
+ *   Spark that value is bypass, so from then until the reset every device
+ *   has the access it had before the driver attached.  Nothing is done in
+ *   the panic path: the SMMU stays enabled.
  *
  * Locking
  *
@@ -114,6 +115,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/callb.h>
 #include <sys/cmn_err.h>
 #include <sys/conf.h>
 #include <sys/ddi.h>
@@ -784,6 +786,57 @@ fail_intr:
 	return (err);
 }
 
+/*
+ * Return an SMMU that this driver enabled to the firmware: disabled, with
+ * the GBPA value it was handed over with.  This runs with the system
+ * shutting down, so it takes no locks and gives up at the first register
+ * update that is not acknowledged, which leaves GBPA at abort.
+ */
+static int
+smmu_quiesce(dev_info_t *dip)
+{
+	smmu_t *sc = ddi_get_driver_private(dip);
+	uint32_t cr0;
+
+	if (sc == NULL || !(sc->smmu_flags & SMMU_F_ENABLED) ||
+	    sc->smmu_wedged) {
+		return (DDI_SUCCESS);
+	}
+
+	smmu_write32(sc, SMMU_IRQ_CTRL, 0);
+	if (smmu_wait32(sc, SMMU_IRQ_CTRLACK, UINT32_MAX, 0) != 0)
+		return (DDI_FAILURE);
+
+	cr0 = sc->smmu_cr0 & ~SMMU_CR0_SMMUEN;
+	smmu_write32(sc, SMMU_CR0, cr0);
+	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
+		return (DDI_FAILURE);
+
+	cr0 &= SMMU_CR0_ATSCHK;
+	smmu_write32(sc, SMMU_CR0, cr0);
+	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
+		return (DDI_FAILURE);
+
+	smmu_write32(sc, SMMU_CR0, 0);
+	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, 0) != 0 ||
+	    smmu_gbpa_update(sc, sc->smmu_fw_gbpa) != 0) {
+		return (DDI_FAILURE);
+	}
+
+	return (DDI_SUCCESS);
+}
+
+static boolean_t
+smmu_mdboot(void *arg, int code __unused)
+{
+	smmu_t *sc = arg;
+
+	if (panicstr == NULL)
+		(void) smmu_quiesce(sc->smmu_dip);
+
+	return (B_TRUE);
+}
+
 static int
 smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 {
@@ -834,6 +887,7 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	}
 
 	ddi_set_driver_private(dip, sc);
+	(void) callb_add(smmu_mdboot, sc, CB_CL_MDBOOT, "smmu");
 	mutex_enter(&smmu_list_lock);
 	list_insert_tail(&smmu_list, sc);
 	mutex_exit(&smmu_list_lock);
@@ -846,55 +900,6 @@ static int
 smmu_detach(dev_info_t *dip __unused, ddi_detach_cmd_t cmd __unused)
 {
 	return (DDI_FAILURE);
-}
-
-/*
- * Return an SMMU that this driver enabled to the firmware: disabled, with
- * the GBPA value it was handed over with.  This runs with the system
- * shutting down, so it takes no locks and gives up at the first register
- * update that is not acknowledged, which leaves GBPA at abort.
- */
-static int
-smmu_quiesce(dev_info_t *dip)
-{
-	smmu_t *sc = ddi_get_driver_private(dip);
-	uint32_t cr0;
-
-	if (sc == NULL || !(sc->smmu_flags & SMMU_F_ENABLED) ||
-	    sc->smmu_wedged) {
-		return (DDI_SUCCESS);
-	}
-
-	smmu_write32(sc, SMMU_IRQ_CTRL, 0);
-	if (smmu_wait32(sc, SMMU_IRQ_CTRLACK, UINT32_MAX, 0) != 0)
-		return (DDI_FAILURE);
-
-	cr0 = sc->smmu_cr0 & ~SMMU_CR0_SMMUEN;
-	smmu_write32(sc, SMMU_CR0, cr0);
-	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
-		return (DDI_FAILURE);
-
-	cr0 &= SMMU_CR0_ATSCHK;
-	smmu_write32(sc, SMMU_CR0, cr0);
-	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
-		return (DDI_FAILURE);
-
-	smmu_write32(sc, SMMU_CR0, 0);
-	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, 0) != 0 ||
-	    smmu_gbpa_update(sc, sc->smmu_fw_gbpa) != 0) {
-		return (DDI_FAILURE);
-	}
-
-	return (DDI_SUCCESS);
-}
-
-static int
-smmu_reset(dev_info_t *dip, ddi_reset_cmd_t cmd __unused)
-{
-	if (panicstr != NULL)
-		return (DDI_FAILURE);
-
-	return (smmu_quiesce(dip));
 }
 
 /*
@@ -942,7 +947,7 @@ static struct dev_ops smmu_dev_ops = {
 	.devo_probe = nulldev,
 	.devo_attach = smmu_attach,
 	.devo_detach = smmu_detach,
-	.devo_reset = smmu_reset,
+	.devo_reset = nodev,
 	.devo_cb_ops = NULL,
 	.devo_bus_ops = NULL,
 	.devo_power = NULL,
