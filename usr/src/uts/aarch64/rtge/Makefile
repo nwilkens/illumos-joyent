@@ -10,7 +10,7 @@
 #
 
 #
-# Copyright 2026 Nick Wilkens
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 UTSBASE = ../..

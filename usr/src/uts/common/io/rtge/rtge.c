@@ -3,7 +3,7 @@
  *
  * Copyright (c) 2019, 2020, 2023-2025 Kevin Lo <kevlo@openbsd.org>
  * Copyright (c) 2025 Adrian Chadd <adrian@FreeBSD.org>
- * Copyright 2026 Nick Wilkens
+ * Copyright 2026 Edgecast Cloud LLC.
  *
  * Hardware programming portions from Realtek Semiconductor.
  *
