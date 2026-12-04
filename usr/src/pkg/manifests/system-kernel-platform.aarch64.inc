@@ -57,7 +57,9 @@ file path=platform/armv8/kernel/drv/$(ARCH)/gicv3_its
 file path=platform/armv8/kernel/drv/$(ARCH)/ns16550a
 file path=platform/armv8/kernel/drv/$(ARCH)/rootnex
 file path=platform/armv8/kernel/drv/$(ARCH)/simple-bus
+file path=platform/armv8/kernel/drv/$(ARCH)/smmu
 file path=platform/armv8/kernel/drv/acpiged.conf
+file path=platform/armv8/kernel/drv/smmu.conf
 file path=platform/armv8/kernel/drv/acpipwrbtn.conf
 file path=platform/armv8/kernel/drv/cpudrv.conf
 file path=platform/armv8/kernel/drv/ns16550a.conf
@@ -144,3 +146,4 @@ driver name=ns16550a \
     alias=arm,pl011 perms="* 0666 root sys" perms="*,cu 0600 uucp uucp"
 driver name=rootnex
 driver name=simple-bus
+driver name=smmu alias=arm,smmu-v3

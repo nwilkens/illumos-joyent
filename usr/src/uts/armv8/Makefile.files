@@ -220,6 +220,11 @@ ACPIDEV_OBJS +=			\
 
 ACPIGED_OBJS +=	acpiged.o
 
+SMMU_OBJS +=			\
+	smmu.o			\
+	smmu_queue.o		\
+	smmu_strtab.o
+
 ACPINEX_OBJS +=			\
 	acpinex_drv.o		\
 	acpinex_event.o
