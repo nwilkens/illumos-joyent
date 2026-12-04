@@ -200,6 +200,14 @@ typedef struct gicits_dev_state {
 /*
  * Soft state for each ITS instance.
  */
+/* One level 2 page of a two-level device table. */
+typedef struct gicits_l2_page {
+	caddr_t			l2_va;
+	uint64_t		l2_pa;
+	ddi_dma_handle_t	l2_dmah;
+	ddi_acc_handle_t	l2_acch;
+} gicits_l2_page_t;
+
 typedef struct gicv3_its_state {
 	dev_info_t		*its_dip;
 	dev_info_t		*its_gic_dip;		/* parent GICv3 */
@@ -230,12 +238,22 @@ typedef struct gicv3_its_state {
 	/* stall recoveries (its_cmd_lock) */
 	uint32_t		its_stall_count;
 
-	/* Device table (flat, 2^Devbits entries) */
+	/*
+	 * Device table.  Flat with 2^Devbits entries where that fits in a
+	 * BASERn, otherwise two-level with level 2 pages allocated as
+	 * DeviceIDs are first mapped.
+	 */
 	caddr_t			its_devtab;
 	uint64_t		its_devtab_pa;
 	size_t			its_devtab_sz;
 	ddi_dma_handle_t	its_devtab_dmah;
 	ddi_acc_handle_t	its_devtab_acch;
+	boolean_t		its_devtab_indirect;
+	size_t			its_devtab_l2_pgsz;	/* bytes */
+	size_t			its_devtab_l2_nent;	/* devices per page */
+	size_t			its_devtab_l1_nent;
+	gicits_l2_page_t	*its_devtab_l2;		/* l1_nent of these */
+	kmutex_t		its_devtab_lock;
 
 	/* Collection table (external, only if HCC == 0) */
 	caddr_t			its_colltab;
@@ -735,6 +753,54 @@ gicv3_its_do_movi(gicv3_its_state_t *sc, uint32_t devid,
  * bus_intr_op handlers
  */
 
+
+/*
+ * With a two-level device table the ITS reads the level 2 page covering a
+ * DeviceID when it processes MAPD, so that page has to be in place first.
+ */
+static int
+gicv3_its_devtab_ensure(gicv3_its_state_t *sc, uint32_t devid)
+{
+	size_t idx;
+	gicits_l2_page_t *l2;
+	uint64_t *l1;
+
+	if (!sc->its_devtab_indirect)
+		return (0);
+
+	idx = devid / sc->its_devtab_l2_nent;
+	if (idx >= sc->its_devtab_l1_nent)
+		return (-1);
+
+	mutex_enter(&sc->its_devtab_lock);
+	l2 = &sc->its_devtab_l2[idx];
+	if (l2->l2_va != NULL) {
+		mutex_exit(&sc->its_devtab_lock);
+		return (0);
+	}
+
+	if (gicv3_contig_alloc(sc->its_dip, sc->its_devtab_l2_pgsz,
+	    sc->its_devtab_l2_pgsz, &l2->l2_va, &l2->l2_pa,
+	    &l2->l2_dmah, &l2->l2_acch) != DDI_SUCCESS) {
+		l2->l2_va = NULL;
+		mutex_exit(&sc->its_devtab_lock);
+		dev_err(sc->its_dip, CE_WARN,
+		    "failed to allocate device table page for DeviceID 0x%x",
+		    devid);
+		return (-1);
+	}
+	(void) ddi_dma_sync(l2->l2_dmah, 0, 0, DDI_DMA_SYNC_FORDEV);
+
+	l1 = (uint64_t *)(uintptr_t)sc->its_devtab;
+	ddi_put64(sc->its_devtab_acch, &l1[idx],
+	    GITS_BASERn_Valid | (l2->l2_pa & GITS_BASERn_Physical_Address));
+	(void) ddi_dma_sync(sc->its_devtab_dmah, idx * sizeof (uint64_t),
+	    sizeof (uint64_t), DDI_DMA_SYNC_FORDEV);
+	mutex_exit(&sc->its_devtab_lock);
+
+	return (0);
+}
+
 /*
  * ALLOC: allocate LPIs and ITT for a PCI device.
  *
@@ -831,7 +897,8 @@ gicv3_its_alloc(gicv3_its_state_t *sc, dev_info_t *rdip,
 	}
 
 	/* Tell the ITS about this device */
-	if (gicv3_its_do_mapd(sc, devid, ds->ds_itt_bits - 1,
+	if (gicv3_its_devtab_ensure(sc, devid) != 0 ||
+	    gicv3_its_do_mapd(sc, devid, ds->ds_itt_bits - 1,
 	    ds->ds_itt_pa, B_TRUE) != 0) {
 		gicv3_contig_free(&ds->ds_itt_dmah, &ds->ds_itt_acch);
 		for (i = 0; i < actual; i++)
@@ -1525,6 +1592,89 @@ gicv3_its_alloc_table(gicv3_its_state_t *sc, uint32_t baser_idx,
 }
 
 /*
+ * Allocate a two-level device table: BASERn points at a level 1 table of
+ * 64-bit entries, each naming a level 2 page of device table entries.
+ * Used when 2^Devbits flat entries exceed what BASERn.Size can describe.
+ * Returns 0 on success, -1 if the ITS has no indirect support or on failure.
+ */
+static int
+gicv3_its_alloc_devtab_indirect(gicv3_its_state_t *sc, uint32_t baser_idx,
+    size_t num_entries)
+{
+	uint64_t hw, baser_val, readback;
+	size_t entry_sz;
+	int pgsz_idx;
+
+	hw = its_read64(sc, GITS_BASERn(baser_idx));
+	entry_sz = GITS_BASERn_ENTRY_SZ_VAL(hw);
+
+	for (pgsz_idx = GITS_BASER_PGSZ_64K; pgsz_idx >= GITS_BASER_PGSZ_4K;
+	    pgsz_idx--) {
+		size_t page_sz = gicv3_its_pgsz_to_bytes(pgsz_idx);
+		size_t l2_nent = page_sz / entry_sz;
+		size_t l1_nent = howmany(num_entries, l2_nent);
+		size_t table_sz = P2ROUNDUP(l1_nent * sizeof (uint64_t),
+		    page_sz);
+		size_t num_pages = table_sz / page_sz;
+
+		if (num_pages > 256)
+			continue;
+
+		if (gicv3_contig_alloc(sc->its_dip, table_sz, page_sz,
+		    &sc->its_devtab, &sc->its_devtab_pa,
+		    &sc->its_devtab_dmah, &sc->its_devtab_acch) !=
+		    DDI_SUCCESS) {
+			sc->its_devtab = NULL;
+			return (-1);
+		}
+
+		baser_val = GITS_BASERn_Valid | GITS_BASERn_Indirect |
+		    GITS_BASERn_IC(GIC_CACHE_RaWaWb) |
+		    GITS_BASERn_OC(GIC_CACHE_RaWaWb) |
+		    GITS_BASERn_SHARE(GIC_SHARE_IS) |
+		    (sc->its_devtab_pa & GITS_BASERn_Physical_Address) |
+		    GITS_BASERn_PGSZ(pgsz_idx) |
+		    (uint64_t)(num_pages - 1) |
+		    (hw & (GITS_BASERn_Type | GITS_BASERn_Entry_Size));
+
+		its_write64(sc, GITS_BASERn(baser_idx), baser_val);
+		readback = its_read64(sc, GITS_BASERn(baser_idx));
+
+		if ((readback & GITS_BASERn_Indirect) == 0 ||
+		    GITS_BASERn_PGSZ_VAL(readback) != pgsz_idx) {
+			its_write64(sc, GITS_BASERn(baser_idx), 0);
+			gicv3_contig_free(&sc->its_devtab_dmah,
+			    &sc->its_devtab_acch);
+			sc->its_devtab = NULL;
+			if ((readback & GITS_BASERn_Indirect) == 0)
+				return (-1);
+			continue;
+		}
+
+		if (GITS_BASERn_SHARE_VAL(readback) == GIC_SHARE_NS) {
+			baser_val &= ~GITS_BASERn_InnerCache;
+			baser_val &= ~GITS_BASERn_OuterCache;
+			baser_val &= ~GITS_BASERn_Shareability;
+			baser_val |= GITS_BASERn_IC(GIC_CACHE_nC);
+			baser_val |= GITS_BASERn_OC(GIC_CACHE_nC);
+			baser_val |= GITS_BASERn_SHARE(GIC_SHARE_NS);
+			its_write64(sc, GITS_BASERn(baser_idx), baser_val);
+		}
+
+		sc->its_devtab_sz = table_sz;
+		sc->its_devtab_indirect = B_TRUE;
+		sc->its_devtab_l2_pgsz = page_sz;
+		sc->its_devtab_l2_nent = l2_nent;
+		sc->its_devtab_l1_nent = l1_nent;
+		sc->its_devtab_l2 = kmem_zalloc(
+		    l1_nent * sizeof (gicits_l2_page_t), KM_SLEEP);
+		return (0);
+	}
+
+	return (-1);
+}
+
+/*
  * Scan all 8 BASERn registers and allocate the Device and Collection
  * tables.
  */
@@ -1546,12 +1696,24 @@ gicv3_its_init_tables(gicv3_its_state_t *sc)
 
 		if (type == GITS_BASER_TYPE_DEVICES && !have_devtab) {
 			size_t ndev = 1ULL << sc->its_devbits;
+			size_t flat_sz = ndev *
+			    GITS_BASERn_ENTRY_SZ_VAL(baser_val);
 
-			if (gicv3_its_alloc_table(sc, i, ndev,
+			if (flat_sz > 256 * 65536UL) {
+				if (gicv3_its_alloc_devtab_indirect(sc, i,
+				    ndev) != 0) {
+					dev_err(sc->its_dip, CE_WARN,
+					    "BASERn[%d]: device table needs "
+					    "%zu bytes and the ITS has no "
+					    "two-level support", i, flat_sz);
+					return (DDI_FAILURE);
+				}
+			} else if (gicv3_its_alloc_table(sc, i, ndev,
 			    &sc->its_devtab, &sc->its_devtab_pa,
 			    &sc->its_devtab_sz, &sc->its_devtab_dmah,
-			    &sc->its_devtab_acch) != 0)
+			    &sc->its_devtab_acch) != 0) {
 				return (DDI_FAILURE);
+			}
 			have_devtab = B_TRUE;
 
 		} else if (type == GITS_BASER_TYPE_COLLECTION &&
@@ -1729,6 +1891,7 @@ gicv3_its_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	/* Initialise locks */
 	mutex_init(&sc->its_cmd_lock, NULL, MUTEX_DRIVER, NULL);
 	mutex_init(&sc->its_dev_lock, NULL, MUTEX_DRIVER, NULL);
+	mutex_init(&sc->its_devtab_lock, NULL, MUTEX_DRIVER, NULL);
 
 	/* Initialise per-device state list */
 	list_create(&sc->its_devs, sizeof (gicits_dev_state_t),
@@ -1866,6 +2029,16 @@ gicv3_its_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	return (DDI_SUCCESS);
 
 fail_tables:
+	if (sc->its_devtab_l2 != NULL) {
+		for (size_t l = 0; l < sc->its_devtab_l1_nent; l++) {
+			gicits_l2_page_t *l2 = &sc->its_devtab_l2[l];
+
+			if (l2->l2_va != NULL)
+				gicv3_contig_free(&l2->l2_dmah, &l2->l2_acch);
+		}
+		kmem_free(sc->its_devtab_l2,
+		    sc->its_devtab_l1_nent * sizeof (gicits_l2_page_t));
+	}
 	if (sc->its_devtab != NULL)
 		gicv3_contig_free(&sc->its_devtab_dmah,
 		    &sc->its_devtab_acch);
@@ -1877,6 +2050,7 @@ fail_regs:
 	ddi_regs_map_free(&sc->its_regh);
 fail_list:
 	list_destroy(&sc->its_devs);
+	mutex_destroy(&sc->its_devtab_lock);
 	mutex_destroy(&sc->its_dev_lock);
 	mutex_destroy(&sc->its_cmd_lock);
 	ddi_soft_state_free(gicv3_its_soft_state, instance);
