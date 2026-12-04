@@ -38,6 +38,8 @@
 #include <sys/types.h>
 #include <sys/cmn_err.h>
 #include <sys/ddi.h>
+#include <sys/ddi_impldefs.h>
+#include <sys/ddi_implfuncs.h>
 #include <sys/gic_reg.h>
 #include <sys/memlist.h>
 #include <sys/pci.h>
@@ -135,8 +137,7 @@ smmu_dev_find_rc(dev_info_t *dip, void *arg)
 	smmu_dev_rc_t *rc = arg;
 
 	if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-	    "pci-segment", -1) != (int)rc->sdr_segment ||
-	    !i_ddi_devi_attached(dip)) {
+	    "pci-segment", -1) != (int)rc->sdr_segment) {
 		return (DDI_WALK_CONTINUE);
 	}
 
@@ -206,10 +207,19 @@ smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
 	ddi_walk_devs(ddi_get_child(ddi_root_node()), smmu_dev_find_rc, &rc);
 	ndi_devi_exit(ddi_root_node());
 
+	/*
+	 * Configuration space is reached through the root complex, which
+	 * may not have attached yet.
+	 */
+	if (rc.sdr_dip != NULL && !i_ddi_devi_attached(rc.sdr_dip) &&
+	    i_ddi_attach_node_hierarchy(rc.sdr_dip) != DDI_SUCCESS) {
+		rc.sdr_dip = NULL;
+	}
+
 	if (rc.sdr_dip == NULL ||
 	    (*capp = smmu_dev_ats_cap(rc.sdr_dip, bdf)) == 0) {
 		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: no ATS: %s", sid,
-		    rc.sdr_dip == NULL ? "its root complex is not attached" :
+		    rc.sdr_dip == NULL ? "its root complex did not attach" :
 		    "the device has no ATS capability");
 		return (B_FALSE);
 	}
