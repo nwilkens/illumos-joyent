@@ -24,7 +24,7 @@ dir  path=usr/ccs/bin
 link path=usr/ccs/bin/make target=../../bin/make
 dir  path=usr/ccs/lib
 link path=usr/ccs/lib/svr4.make target=../../bin/make
-$(MULTILIB_ONLY)dir  path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
 $(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libmakestate.so.1
 file path=usr/lib/libmakestate.so.1
 link path=usr/lib/svr4.make target=../bin/make
