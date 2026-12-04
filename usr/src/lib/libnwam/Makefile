@@ -32,8 +32,9 @@ SRCS =		libnwam_audit.c libnwam_backend.c libnwam_enm.c \
 		libnwam_object.c libnwam_util.c libnwam_values.c \
 		libnwam_wlan.c
 HDRDIR =	common
-SUBDIRS=	$(MACH)
-$(BUILD64)SUBDIRS += $(MACH64)
+
+$(BUILD32)SUBDIRS=	$(MACH)
+SUBDIRS += $(MACH64)
 POFILE =	libnwam.po
 MSGFILES =	common/*.c
 

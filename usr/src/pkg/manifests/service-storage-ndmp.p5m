@@ -35,7 +35,6 @@ set name=pkg.summary value="Network Data Management Protocol Service (User)"
 set name=pkg.description \
     value="Network Data Management Protocol Service (user components)"
 set name=info.classification value=org.opensolaris.category.2008:System/Services
-set name=variant.arch value=$(ARCH)
 dir  path=lib
 dir  path=lib/svc
 dir  path=lib/svc/manifest group=sys
@@ -47,9 +46,9 @@ dir  path=usr group=sys
 dir  path=usr/include
 file path=usr/include/libndmp.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libndmp.so target=libndmp.so.1
-file path=usr/lib/$(ARCH64)/libndmp.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libndmp.so target=libndmp.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libndmp.so.1
 link path=usr/lib/libndmp.so target=libndmp.so.1
 file path=usr/lib/libndmp.so.1
 dir  path=usr/lib/ndmp

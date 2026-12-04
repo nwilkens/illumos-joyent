@@ -21,9 +21,11 @@
 
 #
 # Copyright (c) 1990, 2010, Oracle and/or its affiliates. All rights reserved.
-# Copyright 2022 Garrett D'Amore <garrett@damore.org>
 # Copyright 2019, Joyent, Inc.
+# Copyright 2022 Garrett D'Amore <garrett@damore.org>
 #
+
+include $(SRC)/Makefile.master
 
 SYNCPROG=	syncinit syncloop syncstat
 
@@ -62,10 +64,26 @@ K5RSHDOBJS=	in.rshd.o
 K5TELNETOBJS=	in.telnetd.o
 SRCS=		$(PROGSRCS) $(OTHERSRC)
 
-SUBDIRS=	ifconfig ilbadm in.rdisc in.routed \
-		in.talkd inetadm inetconv ipadm ipmpstat ipqosconf ipsecutils \
-		nwamadm nwamcfg ping routeadm \
-		snoop sppptun traceroute wificonfig
+SUBDIRS=		\
+	ifconfig	\
+	ilbadm		\
+	in.rdisc	\
+	in.routed	\
+	in.talkd	\
+	inetadm		\
+	inetconv	\
+	ipadm		\
+	ipmpstat	\
+	ipqosconf	\
+	ipsecutils	\
+	nwamadm		\
+	nwamcfg		\
+	ping		\
+	routeadm	\
+	snoop		\
+	sppptun		\
+	traceroute	\
+	wificonfig
 
 MSGSUBDIRS=	ifconfig ilbadm in.routed in.talkd \
 		inetadm inetconv ipadm ipmpstat ipqosconf ipsecutils \

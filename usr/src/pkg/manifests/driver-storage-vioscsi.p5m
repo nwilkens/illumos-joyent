@@ -12,7 +12,7 @@
 #
 # Copyright 2019 Nexenta by DDN, Inc. All rights reserved.
 # Copyright 2022 RackTop Systems, Inc.
-# Copyright 2025 Oxide Computer Company
+# Copyright 2024 Michael van der Westhuizen
 #
 
 #
@@ -25,7 +25,7 @@ set name=pkg.fmri value=pkg:/driver/storage/vioscsi@$(PKGVERS)
 set name=pkg.summary value="Virtio SCSI"
 set name=pkg.description value="Virtio SCSI driver"
 set name=info.classification value=org.opensolaris.category.2008:Drivers/Storage
-set name=variant.arch value=$(ARCH)
+set name=org.illumos.for-arch value=i386
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
@@ -35,5 +35,5 @@ dir  path=usr/share/man/man4d
 file path=usr/share/man/man4d/vioscsi.4d
 driver name=vioscsi class=scsi-self-identifying \
     alias=pci1af4,1004 \
-    alias=pci1af4,1048,p
+    alias=virtio-mmio,1,scsi
 license lic_CDDL license=lic_CDDL

@@ -27,12 +27,12 @@
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
 /*	  All Rights Reserved  	*/
 
-/* EMACS_MODES: !fill, lnumb, !overwrite, !nodelete, !picture */
 
-#include "stdio.h"
-#include "string.h"
-#include "errno.h"
-#include "sys/types.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <sys/types.h>
 #include <syslog.h>
 
 #include "lp.h"
@@ -84,7 +84,7 @@ getclass(char *name)
 	}
 	Free (file);
 
-	clsp = (CLASS *)calloc(sizeof (*clsp), 1);
+	clsp = calloc(sizeof (*clsp), 1);
 
 	if (!(clsp->name = Strdup(name))) {
 		Free (clsp);

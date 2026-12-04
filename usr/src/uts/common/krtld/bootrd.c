@@ -174,6 +174,7 @@ kobj_boot_mountroot()
 		kobj_printf("failed to get ramdisk from boot\n");
 		return (-1);
 	}
+
 #ifdef KOBJ_DEBUG
 	kobj_printf("ramdisk range: 0x%llx-%llx\n", rd_start, rd_end);
 #endif

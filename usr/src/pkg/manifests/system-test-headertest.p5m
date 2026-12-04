@@ -22,7 +22,6 @@ set name=pkg.summary value="Header File Symbols Test Suite"
 set name=pkg.description value="Header File Symbols Test Suite"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=opt/header-tests
 file path=opt/header-tests/README mode=0444
 dir  path=opt/header-tests/bin

@@ -174,7 +174,7 @@ $(MODFILE): dmod .WAIT $(MODOBJS) $$(MAPFILE-EXT)
 #
 LINKTESTOBJ = $(KMDBDIR)/kmdb_modlinktest.o
 
-KMDB_LINKTEST = \
+$(NOT_AARCH64_BLD)KMDB_LINKTEST = \
 	$(LD) $(ZDEFS) -ztype=kmod -o $@.linktest $(KMODOBJS) \
 	$(STANDOBJS) $(LINKTESTOBJ) && \
 	$(RM) $@.linktest

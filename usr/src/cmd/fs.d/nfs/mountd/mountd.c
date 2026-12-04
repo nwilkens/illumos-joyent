@@ -1157,7 +1157,6 @@ enqueue_logging_data(char *host, SVCXPRT *transp, char *path,
 			DTRACE_PROBE(mountd, e__nb__enqueue);
 			goto cleanup;
 		}
-
 		DTRACE_PROBE(mountd, nb_set_enqueue);
 
 		lq->ld_nb->maxlen = nb->maxlen;
@@ -1381,6 +1380,7 @@ mount(struct svc_req *rqstp)
 	 */
 	if (verbose) {
 		DTRACE_PROBE(mountd, name_by_verbose);
+
 		if ((host = cln_gethost(&cln)) == NULL) {
 			/*
 			 * We failed to get a name for the client, even
@@ -1617,6 +1617,7 @@ reply:
 		}
 
 		DTRACE_PROBE(mountd, logged_in_thread);
+
 		audit_mountd_mount(host, path, audit_status); /* BSM */
 		if (!error)
 			mntlist_new(host, rpath); /* add entry to mount list */

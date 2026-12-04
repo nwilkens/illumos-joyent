@@ -23,8 +23,10 @@
 # Copyright (c) 2010, Oracle and/or its affiliates. All rights reserved.
 #
 
-SUBDIRS = \
-	smtp-notify \
+include $(SRC)/Makefile.master
+
+SUBDIRS =		\
+	smtp-notify	\
 	snmp-notify
 
 include ./Makefile.subdirs

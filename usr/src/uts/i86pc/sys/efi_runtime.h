@@ -59,22 +59,6 @@ typedef uint16_t	CHAR16;
 typedef uint64_t	UINTN;
 typedef struct uuid	EFI_GUID;
 
-#define	EFI_ERROR(s)		(((EFI_STATUS)(s) >> 63) != 0)
-#define	EFI_SUCCESS		((EFI_STATUS)0)
-
-/*
- * Status codes used by Variable Services.  Numeric values come from
- * Appendix D of the UEFI 2.10 specification (high bit set marks
- * errors).
- */
-#define	EFI_INVALID_PARAMETER	(((EFI_STATUS)1 << 63) | 2)
-#define	EFI_BUFFER_TOO_SMALL	(((EFI_STATUS)1 << 63) | 5)
-#define	EFI_DEVICE_ERROR	(((EFI_STATUS)1 << 63) | 7)
-#define	EFI_WRITE_PROTECTED	(((EFI_STATUS)1 << 63) | 8)
-#define	EFI_OUT_OF_RESOURCES	(((EFI_STATUS)1 << 63) | 9)
-#define	EFI_NOT_FOUND		(((EFI_STATUS)1 << 63) | 14)
-#define	EFI_SECURITY_VIOLATION	(((EFI_STATUS)1 << 63) | 26)
-
 /* BEGIN CSTYLED */
 typedef EFI_STATUS (EFIAPI *EFI_GET_VARIABLE)(CHAR16 *, EFI_GUID *,
     uint32_t *, UINTN *, void *);

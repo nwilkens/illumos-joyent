@@ -95,13 +95,15 @@
 #define	TEXT_DOMAIN	"SYS_TEST"
 #endif
 
-#if defined(__sparc)
+#if defined(_BIG_ENDIAN)
 #define	CUR_ELFDATA	ELFDATA2MSB
-#elif defined(__x86)
+#elif defined(_LITTLE_ENDIAN)
 #define	CUR_ELFDATA	ELFDATA2LSB
 #endif
 
+#ifndef __aarch64__		/* No fastreboot */
 static libzfs_handle_t *g_zfs;
+#endif
 
 extern int audit_halt_setup(int, char **);
 extern int audit_halt_success(void);
@@ -144,8 +146,10 @@ static char *fbarg_used;
 static int fbarg_entnum = BE_ENTRY_DEFAULT;
 #endif	/* __x86 */
 
+#ifndef __aarch64__		/* No fastreboot */
 static int validate_ufs_disk(char *, char *);
 static int validate_zfs_pool(char *, char *);
+#endif	/* __aarch64__ */
 
 static pid_t
 get_initpid()
@@ -475,7 +479,7 @@ halt_zones()
 {
 	pid_t pid;
 	zoneid_t *zones;
-	size_t nz = 0, old_nz;
+	uint32_t nz = 0, old_nz;
 	int i;
 	char zname[ZONENAME_MAX];
 
@@ -561,7 +565,7 @@ static void
 check_zones_haltedness()
 {
 	int t = 0, t_prog = 0;
-	size_t nz = 0, last_nz;
+	uint32_t nz = 0, last_nz;
 
 	do {
 		last_nz = nz;
@@ -594,7 +598,7 @@ check_zones_haltedness()
 	} while ((t < 30) && (t_prog < 5));
 }
 
-
+#ifndef __aarch64__		/* No fast boot */
 /*
  * Validate that this is a root disk or dataset
  * Returns 0 if it is a root disk or dataset;
@@ -918,6 +922,7 @@ err_out:
 	}
 	return (-1);
 }
+#endif
 
 static int
 halt_exec(const char *path, ...)
@@ -962,6 +967,7 @@ halt_exec(const char *path, ...)
 	return (st);
 }
 
+#ifndef __aarch64__ // No fastreboot
 /*
  * Mount the specified BE.
  *
@@ -1240,6 +1246,7 @@ parse_fastboot_args(char *bootargs_buf, size_t buf_size,
 
 	return (rc);
 }
+#endif	/* __aarch64__ */
 
 #define	MAXARGS		5
 
@@ -1440,6 +1447,17 @@ main(int argc, char *argv[])
 	}
 #endif
 
+/*
+ * XXXARM: Note that parse_fastboot_args, validate_disk, etc, are all also
+ * entirely platform specific
+ */
+#if defined(__aarch64__)
+	if (fast_reboot != 0) {
+		(void) fprintf(stderr, gettext("%s: -f not supported on aarch64\n"),
+		    cmdname);
+		return (EINVAL);
+	}
+#else
 	/*
 	 * If fast reboot, do some sanity check on the argument
 	 */
@@ -1475,6 +1493,7 @@ main(int argc, char *argv[])
 		if (strlen(bootargs_buf) != 0)
 			mdep = (uintptr_t)bootargs_buf;
 	}
+#endif	/* __aarch64__ */
 
 #if 0	/* For debugging */
 	if (mdep != NULL)

@@ -37,6 +37,7 @@ OBJS=	smbadm.o smbinfo.o
 
 LDLIBS += -L$(ROOT)/usr/lib/smbsrv -lsmb -lsmbns \
 		 -lsecdb -lofmt -lcmdutils -lumem
+LDLIBS += -L$(ADJUNCT_PROTO)/usr/lib/mps
 LDFLAGS += -R/usr/lib/smbsrv
 
 .KEEP_STATE:

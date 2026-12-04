@@ -24,6 +24,7 @@
  */
 /*
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Michael van der Westhuizen
  */
 
 /*
@@ -75,10 +76,36 @@ major_t	nulldriver_major;
 static void impl_create_root_class(void);
 static void create_devinfo_tree(void);
 
-#if defined(__x86)
+#if defined(__x86) || defined(__aarch64__)
 char *bootpath_prop = NULL;
 char *fstype_prop = NULL;
 #endif
+
+static void
+check_driver_disable(void)
+{
+	for (major_t major = 0; major < devcnt; major++) {
+		char prop_name[MAXMODCONFNAME + 9]; /* strlen("disable-") */
+		char *drv_name = ddi_major_to_name(major);
+		char *propval;
+
+		if (drv_name == NULL)
+			continue;
+
+		(void) snprintf(prop_name, sizeof(prop_name),
+		    "disable-%s", drv_name);
+
+		if (ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
+		    DDI_PROP_DONTPASS, prop_name, &propval) == DDI_SUCCESS) {
+			if (strcmp(propval, "true") == 0) {
+				devnamesp[major].dn_flags |= DN_DRIVER_REMOVED;
+				cmn_err(CE_NOTE, "driver %s disabled",
+				    drv_name);
+			}
+			ddi_prop_free(propval);
+		}
+	}
+}
 
 /*
  * Setup the DDI but don't necessarily init the DDI.  This will happen
@@ -90,6 +117,7 @@ setup_ddi(void)
 	impl_ddi_init_nodeid();
 	impl_create_root_class();
 	create_devinfo_tree();
+	check_driver_disable();
 	e_ddi_instance_init();
 	impl_ddi_callback_init();
 	log_event_init();
@@ -197,7 +225,7 @@ impl_create_root_class(void)
 	 */
 	(void) BOP_GETPROP(bootops, "impl-arch-name", platform);
 
-#if defined(__x86)
+#if defined(__x86) || defined(__aarch64__)
 	/*
 	 * Retrieve and honor the bootpath and optional fstype properties
 	 */
@@ -375,6 +403,17 @@ create_devinfo_tree(void)
 	i_ddi_node_cache_init();
 #if defined(__sparc)
 	nodeid = prom_nextnode(0);
+#elif defined(__aarch64__)
+	/*
+	 * On ACPI systems we have an entirely software-defined tree like we
+	 * do on i86pc. When we're not using ACPI we assume FDT, which means
+	 * that we are PROM-backed like we would be on SPARC.
+	 */
+	if (BOP_GETPROPLEN(bootops, "acpi-root-tab") != -1) {
+		nodeid = DEVI_SID_NODEID;
+	} else {
+		nodeid = prom_nextnode(0);
+	}
 #else /* x86 */
 	nodeid = DEVI_SID_NODEID;
 #endif
@@ -405,13 +444,17 @@ create_devinfo_tree(void)
 #if !defined(__sparc)
 	/*
 	 * On x86, there is no prom. Create device tree by
-	 * probing pci config space
+	 * probing pci config space.
+	 *
+	 * On aarch64 the is no prom, but there may be
+	 * prom-like tables, and there may be ACPI, in
+	 * which case an x86-like path is needed.
 	 */
 	{
 		extern void impl_setup_ddi(void);
 		impl_setup_ddi();
 	}
-#endif /* x86 */
+#endif /* !__sparc */
 }
 
 /*

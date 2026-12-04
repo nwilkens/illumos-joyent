@@ -27,9 +27,9 @@ include		$(SRC)/cmd/sgs/ld/Makefile.com
 include		../Makefile.com
 
 LDLIBS =	-lumem -L../libconv -L$(ROOTONBLDLIBMACH64) -lld -lelf -lconv
-NATIVE_LIBS +=	libc.so libumem.so
+ADJUNCT_LIBS +=	libc.so libumem.so
 MAPFILES =	$(SRCDIR)/common/mapfile-intf
-RPATH =		'-R$$ORIGIN/../../lib/$(MACH)/64'
+RPATH =		'-R$$ORIGIN/../../lib/$(NATIVE_MACH)/64'
 
 include		$(SRC)/Makefile.master.64
 include		$(SRC)/Makefile.native

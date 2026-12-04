@@ -24,6 +24,8 @@
  * Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2016 Joyent, Inc.
+ * Copyright 2017 Hayashi Naoyuki
+ * Copyright 2022 Michael van der Westhuizen
  */
 
 #ifndef	_SYS_ISA_DEFS_H
@@ -81,7 +83,7 @@
  *	Equal to the maximum of all the above _XXX_ALIGNMENT values.
  *
  * _MAX_ALIGNMENT_TYPE:
- *	The name of the C type that has the value descried in _MAX_ALIGNMENT.
+ *	The name of the C type that has the value described in _MAX_ALIGNMENT.
  *
  * _ALIGNMENT_REQUIRED:
  *	True or false (1 or 0) whether or not the hardware requires the ABI
@@ -221,6 +223,12 @@
  * _SOFT_HOSTID
  *	This indicates that the implementation obtains the hostid
  *	from the file /etc/hostid, rather than from hardware.
+ *
+ * _TLS_VARIANT
+ *      Indicates the thread-local storage variant used by the platform.
+ *      Value either 1 or 2.
+ *
+ *      See Drepper "ELF Handling For Thread-Local Storage".
  */
 
 #ifdef	__cplusplus
@@ -290,6 +298,7 @@ extern "C" {
 #define	_SOFT_HOSTID
 #define	_DONT_USE_1275_GENERIC_NAMES
 #define	_HAVE_CPUID_INSN
+#define	_TLS_VARIANT 2
 
 /*
  * The feature test macro __i386 is generic for all processors implementing
@@ -350,6 +359,7 @@ extern "C" {
 #define	_SOFT_HOSTID
 #define	_DONT_USE_1275_GENERIC_NAMES
 #define	_HAVE_CPUID_INSN
+#define	_TLS_VARIANT 2
 
 /*
  * The following set of definitions characterize the Solaris on SPARC systems.
@@ -422,6 +432,7 @@ extern "C" {
 #define	_NO_FDISK_PRESENT
 #define	_HAVE_TEM_FIRMWARE
 #define	_OBP
+#define	_TLS_VARIANT 2
 
 /*
  * The following set of definitions characterize the implementation of
@@ -479,6 +490,64 @@ extern "C" {
 #endif
 
 /*
+ * The following set of definitions characterize illumos on ARM's
+ * 64-bit systems.
+ */
+#elif defined(__aarch64__)
+
+/*
+ * Define the appropriate "processor characteristics"
+ */
+#define	_LITTLE_ENDIAN
+#define	_STACK_GROWS_DOWNWARD
+#define	_LONG_LONG_LTOH
+#define	_BIT_FIELDS_LTOH
+#define	_IEEE_754
+
+/*
+ * See the Procedure Call Standard for the Arm 64-bit Architecture.
+ *
+ * We're missing quad support here.
+ */
+#define	_CHAR_IS_UNSIGNED
+#define	_BOOL_ALIGNMENT			1
+#define	_CHAR_ALIGNMENT			1
+#define	_SHORT_ALIGNMENT		2
+#define	_INT_ALIGNMENT			4
+#define	_FLOAT_ALIGNMENT		4
+#define	_FLOAT_COMPLEX_ALIGNMENT	4
+#define	_LONG_ALIGNMENT			8
+#define	_LONG_LONG_ALIGNMENT		8
+#define	_DOUBLE_ALIGNMENT		8
+#define	_DOUBLE_COMPLEX_ALIGNMENT	8
+#define	_LONG_DOUBLE_ALIGNMENT		16
+#define	_LONG_DOUBLE_COMPLEX_ALIGNMENT	16
+#define	_POINTER_ALIGNMENT		8
+#define	_MAX_ALIGNMENT			16
+#define	_ALIGNMENT_REQUIRED		1
+#define	_MAX_ALIGNMENT_TYPE		long double
+
+#define	_CACHE_LINE_SHIFT		7
+#define	_CACHE_LINE_SIZE		(1 << _CACHE_LINE_SHIFT)
+
+#define	_LONG_LONG_ALIGNMENT_32		_LONG_LONG_ALIGNMENT
+
+/*
+ * Define the appropriate "implementation choices".
+ */
+#if !defined(_LP64)
+#define	_LP64
+#endif
+
+#define	_SUNOS_VTOC_16
+#define	_DMA_USES_PHYSADDR
+#define	_FIRMWARE_NEEDS_FDISK
+#define	_PSM_MODULES
+#define	_RTC_CONFIG
+#define	_SOFT_HOSTID
+#define	_TLS_VARIANT 1
+
+/*
  * #error is strictly ansi-C, but works as well as anything for K&R systems.
  */
 #else
@@ -487,6 +556,10 @@ extern "C" {
 
 #if defined(_ILP32) && defined(_LP64)
 #error "Both _ILP32 and _LP64 are defined"
+#endif
+
+#if defined(_CHAR_IS_SIGNED) && defined(_CHAR_IS_UNSIGNED)
+#error "Both _CHAR_IS_SIGNED and _CHAR_IS_UNSIGNED are defined"
 #endif
 
 #ifdef	__cplusplus

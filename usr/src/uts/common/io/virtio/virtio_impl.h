@@ -12,6 +12,7 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2024 Michael van der Westhuizen
  * Copyright 2026 Oxide Computer Company
  */
 
@@ -91,9 +92,11 @@ typedef enum virtio_mode {
 	VIRTIO_MODE_LEGACY		= 1,	/* A pure "legacy" device */
 	VIRTIO_MODE_TRANSITIONAL	= 2,	/* A "transitional" device */
 	VIRTIO_MODE_MODERN		= 3,	/* A pure "modern" device */
+	VIRTIO_MODE_MMIO		= 4,	/* MMIO transport (v1) */
 } virtio_mode_t;
 
 typedef struct virtio_ops {
+	bool		(*vop_postinit)(virtio_t *);
 	uint64_t	(*vop_device_get_features)(virtio_t *);
 	bool		(*vop_device_set_features)(virtio_t *, uint64_t);
 	void		(*vop_set_status_locked)(virtio_t *, uint8_t);
@@ -127,7 +130,7 @@ typedef struct virtio_ops {
 			    uint32_t);
 } virtio_ops_t;
 
-extern virtio_ops_t virtio_legacy_ops, virtio_modern_ops;
+extern virtio_ops_t virtio_legacy_ops, virtio_modern_ops, virtio_mmio_ops;
 
 struct virtio {
 	dev_info_t			*vio_dip;

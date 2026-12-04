@@ -30,18 +30,17 @@ set name=pkg.summary value="Sun Common Multiprotocol SCSI Target"
 set name=pkg.description \
     value="Sun Common Multiprotocol SCSI Target device drivers"
 set name=info.classification value=org.opensolaris.category.2008:System/Hardware
-set name=variant.arch value=$(ARCH)
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
-file path=kernel/drv/$(ARCH64)/fct group=sys
+$(not_aarch64)file path=kernel/drv/$(ARCH64)/fct group=sys
 file path=kernel/drv/$(ARCH64)/pppt group=sys
-file path=kernel/drv/$(ARCH64)/qlt group=sys
+$(not_aarch64)file path=kernel/drv/$(ARCH64)/qlt group=sys
 file path=kernel/drv/$(ARCH64)/stmf group=sys
 file path=kernel/drv/$(ARCH64)/stmf_sbd group=sys
-file path=kernel/drv/fct.conf group=sys
+$(not_aarch64)file path=kernel/drv/fct.conf group=sys
 file path=kernel/drv/pppt.conf group=sys
-file path=kernel/drv/qlt.conf group=sys
+$(not_aarch64)file path=kernel/drv/qlt.conf group=sys
 file path=kernel/drv/stmf.conf group=sys
 file path=kernel/drv/stmf_sbd.conf group=sys
 dir  path=kernel/kmdb group=sys
@@ -76,11 +75,12 @@ file path=usr/include/sys/stmf.h
 file path=usr/include/sys/stmf_defines.h
 file path=usr/include/sys/stmf_ioctl.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libstmf.so target=libstmf.so.1
-file path=usr/lib/$(ARCH64)/libstmf.so.1
-link path=usr/lib/$(ARCH64)/libstmfproxy.so target=libstmfproxy.so.1
-file path=usr/lib/$(ARCH64)/libstmfproxy.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libstmf.so target=libstmf.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libstmf.so.1
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libstmfproxy.so \
+    target=libstmfproxy.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libstmfproxy.so.1
 link path=usr/lib/libstmf.so target=libstmf.so.1
 file path=usr/lib/libstmf.so.1
 link path=usr/lib/libstmfproxy.so target=libstmfproxy.so.1

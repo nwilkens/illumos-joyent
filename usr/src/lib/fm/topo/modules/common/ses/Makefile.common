@@ -35,7 +35,8 @@ include ../../../Makefile.plugin
 CPPFLAGS += -I../../disk
 
 LDLIBS_ELF32 += -L$(ROOTLIBDIR)/scsi
-LDLIBS_ELF64 += -L$(ROOTLIBDIR)/scsi/$(MACH64)
+LDLIBS_ELF64 += -L$(ROOTLIBDIR)/scsi/64
 LDFLAGS_ELF32 += -R/usr/lib/scsi
-LDFLAGS_ELF64 += -R/usr/lib/scsi/$(MACH64)
+LDFLAGS_ELF64 += -R/usr/lib/scsi/64
+
 LDLIBS += -lses -ldevinfo -ldevid -ldiskstatus -lcontract -lsysevent -ldiskmgt

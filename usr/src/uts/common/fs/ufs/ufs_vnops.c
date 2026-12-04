@@ -5262,7 +5262,20 @@ ufs_putapage(struct vnode *vp, page_t *pp, u_offset_t *offp, size_t *lenp,
 	}
 
 	fs = ip->i_fs;
-	ASSERT(fs->fs_ronly == 0);
+
+	/*
+	 * XXX SPARK: hat_aarch64 counts any accessed writable mapping as
+	 * modified, so the page flusher gets here for a root file system
+	 * that is still mounted read-only.  There is nothing to write.
+	 */
+	if (fs->fs_ronly != 0) {
+		pp = pvn_write_kluster(vp, pp, &io_off, &io_len,
+		    pp->p_offset, PAGESIZE, flags);
+		pvn_write_done(pp, B_WRITE | flags);
+		err = 0;
+		pp = NULL;
+		goto out;
+	}
 
 	/*
 	 * If the modified time on the inode has not already been

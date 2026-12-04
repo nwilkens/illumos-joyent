@@ -191,14 +191,14 @@ static int
 skeqn(void)
 {
 	while ((c = getc(infile)) != rdelim) {
-		if (c == EOF) {
+		if (c == (char)EOF) {
 			c = eof();
 		} else if (c == '"') {
 			while ((c = getc(infile)) != '"') {
-				if (c == EOF) {
+				if (c == (char)EOF) {
 					c = eof();
 				} else if (c == '\\') {
-					if ((c = getc(infile)) == EOF) {
+					if ((c = getc(infile)) == (char)EOF) {
 						c = eof();
 					}
 				}

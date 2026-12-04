@@ -26,11 +26,11 @@
 
 include ../Makefile.lib
 
-SUBDIRS = \
-	libfksmbsrv \
-	libmlsvc \
-	libsmb \
-	libsmbns \
+SUBDIRS =		\
+	libfksmbsrv	\
+	libmlsvc	\
+	libsmb		\
+	libsmbns	\
 	libsmbrp
 
 include ./Makefile.subdirs

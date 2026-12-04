@@ -29,7 +29,6 @@ set name=pkg.fmri value=pkg:/network/iscsi/target@$(PKGVERS)
 set name=pkg.summary value="Sun iSCSI COMSTAR Port Provider"
 set name=pkg.description value="Sun iSCSI COMSTAR Port Provider"
 set name=info.classification value=org.opensolaris.category.2008:System/Hardware
-set name=variant.arch value=$(ARCH)
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
@@ -52,9 +51,9 @@ dir  path=usr/include/sys
 dir  path=usr/include/sys/iscsit
 file path=usr/include/sys/iscsit/iscsit_common.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libiscsit.so target=libiscsit.so.1
-file path=usr/lib/$(ARCH64)/libiscsit.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libiscsit.so target=libiscsit.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libiscsit.so.1
 link path=usr/lib/libiscsit.so target=libiscsit.so.1
 file path=usr/lib/libiscsit.so.1
 dir  path=usr/sbin

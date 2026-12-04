@@ -22,7 +22,10 @@
 /*
  * Copyright 2004 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
  */
+
 
 #ifndef	_PISADEP_H
 #define	_PISADEP_H
@@ -37,9 +40,9 @@ extern "C" {
  * Note that some ISA-dependent functions are exposed to applications, and found
  * in libproc.h:
  *
- * 	Ppltdest()
- * 	Pissyscall_prev()
- * 	Pstack_iter()
+ *	Ppltdest()
+ *	Pissyscall_prev()
+ *	Pstack_iter()
  */
 
 /*
@@ -53,8 +56,15 @@ extern int Pissyscall(struct ps_prochandle *, uintptr_t);
 /*
  * Works the same way as Pissyscall(), except operates on an in-memory buffer.
  */
-extern int Pissyscall_text(struct ps_prochandle *, const void *buf,
-    size_t buflen);
+extern int Pissyscall_text(struct ps_prochandle *, const void *, size_t);
+
+/*
+ * These mirror the Pissyscall and Pissyscall_prev but explicitly check for
+ * indirect system calls, usable for Psyscall()
+ */
+extern int Pissyscall_indirect(struct ps_prochandle *, uintptr_t);
+extern int Pissyscall_prev_indirect(struct ps_prochandle *, uintptr_t,
+    uintptr_t *);
 
 #if defined(__amd64)
 /* amd64 stack doubleword aligned, unaligned in 32-bit mode  */
@@ -67,6 +77,9 @@ extern int Pissyscall_text(struct ps_prochandle *, const void *buf,
 #elif defined(__sparc)
 /* sparc stack is doubleword aligned for 64-bit values */
 #define	PSTACK_ALIGN32(sp)	((sp) & ~(2 * sizeof (int32_t) - 1))
+#define	PSTACK_ALIGN64(sp)	((sp) & ~(2 * sizeof (int64_t) - 1))
+#elif defined(__aarch64__)
+#define	PSTACK_ALIGN32(sp)	((sp) & ~(2 * sizeof (int64_t) - 1))
 #define	PSTACK_ALIGN64(sp)	((sp) & ~(2 * sizeof (int64_t) - 1))
 #else
 #error	Unknown ISA

@@ -30,8 +30,6 @@ SUBDIRS = mdb_kb \
 	generic_cpu \
 	amd_opteron \
 	sata \
-	smbios \
-	vmm \
-	xhci
+	vmm
 
 include ../../Makefile.subdirs

@@ -19,7 +19,6 @@ set name=pkg.summary \
 set name=pkg.description value="SMB Client Test Suite"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=opt/smbclient-tests
 file path=opt/smbclient-tests/README mode=0444
 dir  path=opt/smbclient-tests/bin
@@ -194,5 +193,5 @@ file path=opt/smbclient-tests/tests/smbutil/tp_smbutil_015 mode=0555
 file path=opt/smbclient-tests/tests/smbutil/tp_smbutil_016 mode=0555
 license cr_Sun license=cr_Sun
 license lic_CDDL license=lic_CDDL
-depend type=require fmri=shell/expect
+$(not_aarch64)depend type=require fmri=shell/expect
 depend type=require fmri=system/test/testrunner

@@ -13,4 +13,4 @@
 # Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
 #
 
-file path=usr/has/man/man1has/csh.1has
+$(not_aarch64)file path=usr/has/man/man1has/csh.1has

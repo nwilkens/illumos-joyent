@@ -645,7 +645,7 @@ old_driver(dev_info_t *dip)
 	if (ndi_dev_is_persistent_node(dip)) {
 		if (ignore_hardware_nodes)
 			return (1);
-		if (ddi_getprop(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+		if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
 		    "ignore-hardware-nodes", -1) != -1)
 			return (1);
 	}
@@ -1066,10 +1066,10 @@ isa_name_child(dev_info_t *child, char *name, int namelen)
 		 * For .conf nodes, generate name from parent private data
 		 */
 		name[0] = '\0';
-		if (sparc_pd_getnreg(child) > 0) {
+		if (i_ddi_pd_getnreg(child) > 0) {
 			(void) snprintf(name, namelen, "%x,%x",
-			    (uint_t)sparc_pd_getreg(child, 0)->regspec_bustype,
-			    (uint_t)sparc_pd_getreg(child, 0)->regspec_addr);
+			    (uint_t)i_ddi_pd_getreg(child, 0)->regspec_bustype,
+			    (uint_t)i_ddi_pd_getreg(child, 0)->regspec_addr);
 		}
 		return (DDI_SUCCESS);
 	}

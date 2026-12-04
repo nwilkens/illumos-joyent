@@ -27,12 +27,11 @@ set name=pkg.fmri value=pkg:/system/library/security/gss/spnego@$(PKGVERS)
 set name=pkg.summary value="SPNEGO GSS-API Mechanism"
 set name=pkg.description value="SPNEGO GSS-API Mechanism"
 set name=info.classification value=org.opensolaris.category.2008:System/Security
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-dir  path=usr/lib/$(ARCH64)/gss
-file path=usr/lib/$(ARCH64)/gss/mech_spnego.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)/gss
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/gss/mech_spnego.so.1
 dir  path=usr/lib/gss
 file path=usr/lib/gss/mech_spnego.so.1
 dir  path=usr/share/man

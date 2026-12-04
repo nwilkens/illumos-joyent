@@ -33,7 +33,6 @@ set name=pkg.fmri value=pkg:/system/flash/fwflash@$(PKGVERS)
 set name=pkg.summary value="Sun Firmware Flash Update Tool (fwflash)"
 set name=pkg.description value="Sun Firmware Flash Update Tool (fwflash)"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/include
 dir  path=usr/include/fwflash
@@ -50,10 +49,11 @@ file path=usr/lib/fwflash/identify/ufm.so
 dir  path=usr/lib/fwflash/verify
 file path=usr/lib/fwflash/verify/hermon-MELLANOX.so
 file path=usr/lib/fwflash/verify/sd-GENERIC.so
-link path=usr/lib/fwflash/verify/ses-LSILOGIC.so target=ses-SUN.so
-file path=usr/lib/fwflash/verify/ses-SUN.so
-link path=usr/lib/fwflash/verify/sgen-LSILOGIC.so target=ses-SUN.so
-link path=usr/lib/fwflash/verify/sgen-SUN.so target=ses-SUN.so
+$(CLOSED_ONLY)link path=usr/lib/fwflash/verify/ses-LSILOGIC.so target=ses-SUN.so
+$(CLOSED_ONLY)file path=usr/lib/fwflash/verify/ses-SUN.so
+$(CLOSED_ONLY)link path=usr/lib/fwflash/verify/sgen-LSILOGIC.so \
+    target=ses-SUN.so
+$(CLOSED_ONLY)link path=usr/lib/fwflash/verify/sgen-SUN.so target=ses-SUN.so
 file path=usr/lib/fwflash/verify/tavor-MELLANOX.so
 dir  path=usr/sbin
 file path=usr/sbin/fwflash mode=0555

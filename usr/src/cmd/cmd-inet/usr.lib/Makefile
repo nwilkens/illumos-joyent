@@ -24,6 +24,8 @@
 # Copyright 2022 Garrett D'Amore
 #
 
+include $(SRC)/Makefile.master
+
 SUBDIRS=	bridged ilbd in.chargend in.daytimed \
 		in.discardd in.echod in.mpathd in.ndpd \
 		in.ripngd in.timed inetd mdnsd pppoe \
@@ -49,9 +51,14 @@ _msg:=		TARGET= _msg
 all clean clobber lint: $(SUBDIRS)
 
 install: $(SUBDIRS)
-	-$(RM) $(ROOTLIBINET)/in.iked
-	-$(LN) $(ISAEXEC) $(ROOTLIBINET)/in.iked
 
+# in.iked is closed, but the link to isaexec was historically installed from
+# here not usr/closed, only do it if we have closed-bins.
+$(HAVE_CLOSED_BINS)install: $(ROOTLIBINET)/in.iked
+
+$(ROOTLIBINET)/in.iked:
+	$(RM) $(ROOTLIBINET)/in.iked
+	$(LN) $(ISAEXEC) $(ROOTLIBINET)/in.iked
 
 _msg: $(MSGSUBDIRS)
 

@@ -28,6 +28,7 @@
 #define	_SYS_SDT_H
 
 #include <sys/stdint.h>
+
 #include <fksmb_dt.h>
 
 #ifdef	__cplusplus

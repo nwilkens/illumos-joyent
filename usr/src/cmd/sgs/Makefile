@@ -50,12 +50,9 @@ SUBDIRS=	 libconv	\
 		0@0		\
 		ld		\
 		ldd		\
-		lddstub		\
 		rtld		\
-		link_audit	\
 		.WAIT		\
 		librtld_db	\
-		ldprof		\
 		pvs		\
 		crle		\
 		ar		\
@@ -67,6 +64,7 @@ SUBDIRS=	 libconv	\
 		error		\
 		gprof		\
 		lari		\
+		lddstub		\
 		lex		\
 		lorder		\
 		m4		\
@@ -76,23 +74,38 @@ SUBDIRS=	 libconv	\
 		ranlib		\
 		size		\
 		symorder	\
-		tsort		\
 		unifdef		\
-		yacc		\
-		.WAIT		\
-		demo_rdb
+		tsort		\
+		yacc
+
+
+# XXXARM: Not built on aarch64 yet
+# link_audit - needs port
+# ldprof - not ported
+# demo_rdb - not ported
+$(NOT_AARCH64_BLD)SUBDIRS +=	\
+	link_audit	\
+	ldprof		\
+	.WAIT		\
+	demo_rdb
 
 # Messaging support
-#
-POSUBDIRS=	m4		nm	tsort		yacc
+POSUBDIRS=	\
+	m4	\
+	nm	\
+	tsort	\
+	yacc
+
 POFILE=		sgs.po
 POFILES=	$(POSUBDIRS:%=%/%.po)
 
 MSGSUBDIRS=	ld		ldd		libld		liblddbg \
 		libldstab	librtld		rtld		libelf \
-		ldprof		libcrle		pvs		elfdump	\
+				libcrle		pvs		elfdump	\
 		elfedit		crle		moe		lari \
 		librtld_db	elfwrap		ar
+# XXXARM: Matching SUBDIRS
+$(NOT_AARCH64_BLD)MSGSUBDIRS += ldprof
 
 CHKSUBDIRS=	elfcap.chk
 

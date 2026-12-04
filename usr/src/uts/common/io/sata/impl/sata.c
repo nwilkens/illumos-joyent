@@ -2257,7 +2257,7 @@ sata_scsi_tgt_init(dev_info_t *hba_dip, dev_info_t *tgt_dip,
 	 * attach(9E) function.
 	 */
 	if ((sdinfo->satadrv_type == SATA_DTYPE_ATADISK) &&
-	    (ddi_getprop(DDI_DEV_T_ANY, hba_dip, DDI_PROP_DONTPASS,
+	    (ddi_prop_get_int(DDI_DEV_T_ANY, hba_dip, DDI_PROP_DONTPASS,
 	    "use-cmdk-devid-format", 0) == 1)) {
 		/* register a legacy devid for this target node */
 		sata_target_devid_register(tgt_dip, sdinfo);
@@ -2385,7 +2385,7 @@ sata_scsi_tgt_free(dev_info_t *hba_dip, dev_info_t *tgt_dip,
 	 * sd(4D) driver (i.e during detach(9E)) then do it here.
 	 */
 	if ((sdinfo->satadrv_type == SATA_DTYPE_ATADISK) &&
-	    (ddi_getprop(DDI_DEV_T_ANY, hba_dip, DDI_PROP_DONTPASS,
+	    (ddi_prop_get_int(DDI_DEV_T_ANY, hba_dip, DDI_PROP_DONTPASS,
 	    "use-cmdk-devid-format", 0) == 1) &&
 	    (ddi_devid_get(tgt_dip, &devid) == DDI_SUCCESS)) {
 		ddi_devid_unregister(tgt_dip);
@@ -19384,7 +19384,7 @@ sata_process_device_reset(sata_hba_inst_t *sata_hba_inst,
 	sata_drive_info_t *sdinfo;
 	sata_cport_info_t *cportinfo;
 	sata_device_t sata_device;
-	int rval_probe, rval_set;
+	int rval_probe, rval_set = 0;
 
 	/* We only care about host sata cport for now */
 	cportinfo = SATA_CPORT_INFO(sata_hba_inst, saddr->cport);

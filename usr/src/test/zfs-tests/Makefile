@@ -13,6 +13,8 @@
 # Copyright (c) 2012, 2017 by Delphix. All rights reserved.
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS:sh = find ./* -maxdepth 0 -type d

@@ -18,11 +18,11 @@ include ../../Makefile.ctf
 CSTD = $(CSTD_GNU99)
 CFLAGS += $(CCVERBOSE)
 LDLIBS += -lctf
-NATIVE_LIBS += libctf.so libc.so
+ADJUNCT_LIBS += libctf.so libc.so
 
 LDFLAGS = \
 	-L$(ROOTONBLDLIBMACH) \
-	'-R$$ORIGIN/../../lib/$(MACH)' \
+	'-R$$ORIGIN/../../lib/$(NATIVE_MACH)' \
 	$(BDIRECT)
 
 CPPFLAGS += -include ../../common/ctf_headers.h

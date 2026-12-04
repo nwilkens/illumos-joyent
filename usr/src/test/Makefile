@@ -17,10 +17,11 @@
 # Copyright 2025 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS = \
-	bhyve-tests \
 	crypto-tests \
 	elf-tests \
 	header-tests \
@@ -34,11 +35,14 @@ SUBDIRS = \
 	os-tests \
 	smartos-test \
 	smbclient-tests \
-	smbsrv-tests \
-	test-runner \
-	tz-tests \
-	util-tests \
+	smbsrv-tests	\
+	test-runner	\
+	tz-tests	\
+	util-tests	\
 	zfs-tests
+
+SUBDIRS_i386 = bhyve-tests
+SUBDIRS += $(SUBDIRS_$(MACH))
 
 CHKSUBDIRS = $(SUBDIRS)
 

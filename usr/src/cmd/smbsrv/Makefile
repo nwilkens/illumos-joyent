@@ -25,9 +25,23 @@
 # Copyright 2013-2021 Tintri by DDN, Inc. All rights reserved.
 #
 
-SUBDIRS = smbadm smbd smbstat dtrace fksmbd bind-helper \
-	nvlprint testoplock test-crypt test-msgbuf
+include $(SRC)/Makefile.master
+
+SUBDIRS =		\
+	bind-helper	\
+	dtrace		\
+	fksmbd		\
+	nvlprint	\
+	smbadm		\
+	smbd		\
+	smbstat		\
+	test-crypt	\
+	test-msgbuf	\
+	testoplock
+
 MSGSUBDIRS = smbadm smbstat
+
+
 
 include ../Makefile.cmd
 include ./Makefile.subdirs

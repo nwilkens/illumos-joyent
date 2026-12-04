@@ -28,10 +28,9 @@ set name=pkg.summary value="LatencyTOP tool"
 set name=pkg.description value="LatencyTOP tool"
 set name=info.classification \
     value="org.opensolaris.category.2008:Applications/System Utilities"
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/bin
-file path=usr/bin/latencytop mode=0555
+$(not_aarch64)file path=usr/bin/latencytop mode=0555
 dir  path=usr/share/man/man8
 file path=usr/share/man/man8/latencytop.8
 legacy pkg=SUNWlatencytop desc="LatencyTOP tool" name="LatencyTOP tool"

@@ -167,6 +167,7 @@
 #include <sys/disp.h>
 #include <sys/pcie_pwr.h>
 #include <sys/hotplug/pci/pcie_hp.h>
+#include <sys/plat/pci_prd.h>
 #include "pcieb.h"
 #include "pcieb_ioctl.h"
 #ifdef PX_PLX
@@ -693,7 +694,7 @@ pcieb_ctlops(dev_info_t *dip, dev_info_t *rdip, ddi_ctl_enum_t ctlop,
     void *arg, void *result)
 {
 	pci_regspec_t *drv_regp;
-	int	reglen;
+	uint_t	reglen;
 	int	rn;
 	int	totreg;
 	pcieb_devstate_t *pcieb = ddi_get_soft_state(pcieb_state,
@@ -821,10 +822,13 @@ pcieb_ctlops(dev_info_t *dip, dev_info_t *rdip, ddi_ctl_enum_t ctlop,
 	}
 
 	*(int *)result = 0;
-	if (ddi_getlongprop(DDI_DEV_T_ANY, rdip,
-	    DDI_PROP_DONTPASS | DDI_PROP_CANSLEEP, "reg", (caddr_t)&drv_regp,
+
+	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, rdip,
+	    DDI_PROP_DONTPASS, "reg", (int **)&drv_regp,
 	    &reglen) != DDI_SUCCESS)
 		return (DDI_FAILURE);
+
+	reglen = CELLS_1275_TO_BYTES(reglen);
 
 	totreg = reglen / sizeof (pci_regspec_t);
 	if (ctlop == DDI_CTLOPS_NREGS)
@@ -832,7 +836,7 @@ pcieb_ctlops(dev_info_t *dip, dev_info_t *rdip, ddi_ctl_enum_t ctlop,
 	else if (ctlop == DDI_CTLOPS_REGSIZE) {
 		rn = *(int *)arg;
 		if (rn >= totreg) {
-			kmem_free(drv_regp, reglen);
+			ddi_prop_free(drv_regp);
 			return (DDI_FAILURE);
 		}
 
@@ -840,7 +844,7 @@ pcieb_ctlops(dev_info_t *dip, dev_info_t *rdip, ddi_ctl_enum_t ctlop,
 		    ((uint64_t)drv_regp[rn].pci_size_hi << 32);
 	}
 
-	kmem_free(drv_regp, reglen);
+	ddi_prop_free(drv_regp);
 	return (DDI_SUCCESS);
 }
 
@@ -859,6 +863,7 @@ pcieb_name_child(dev_info_t *child, char *name, int namelen)
 	uint_t device, func;
 	char **unit_addr;
 	uint_t n;
+	pci_prd_compat_flags_t flags = pci_prd_compat_flags();
 
 	/*
 	 * For .conf nodes, use unit-address property as name
@@ -902,7 +907,7 @@ pcieb_name_child(dev_info_t *child, char *name, int namelen)
 		device = 0;
 	}
 
-	if (func != 0)
+	if ((func != 0) || (flags & PCI_PRD_COMPAT_1275))
 		(void) snprintf(name, namelen, "%x,%x", device, func);
 	else
 		(void) snprintf(name, namelen, "%x", device);
@@ -2165,7 +2170,7 @@ pcieb_set_pci_perf_parameters(dev_info_t *dip, ddi_acc_handle_t cfg_hdl)
 	uint_t	n;
 
 	/* Initialize cache-line-size configuration register if needed */
-	if (ddi_getprop(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
 	    "cache-line-size", 0) == 0) {
 		pci_config_put8(cfg_hdl, PCI_CONF_CACHE_LINESZ,
 		    PCIEB_CACHE_LINE_SIZE);
@@ -2177,7 +2182,7 @@ pcieb_set_pci_perf_parameters(dev_info_t *dip, ddi_acc_handle_t cfg_hdl)
 	}
 
 	/* Initialize latency timer configuration registers if needed */
-	if (ddi_getprop(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
 	    "latency-timer", 0) == 0) {
 		uchar_t	min_gnt, latency_timer;
 		uchar_t header_type;

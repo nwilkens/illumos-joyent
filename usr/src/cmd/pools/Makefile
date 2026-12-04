@@ -29,7 +29,8 @@ SVCMETHOD=	svc-pools
 
 include ../Makefile.cmd
 
-SUBDIRS=	pooladm poolbind poolcfg poolstat poold
+SUBDIRS=	pooladm poolbind poolcfg poolstat
+$(ENABLE_JAVA)SUBDIRS += poold
 
 ROOTMANIFESTDIR=	$(ROOTSVCSYSTEM)
 

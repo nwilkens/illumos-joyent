@@ -37,6 +37,7 @@
 
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <sys/param.h>
@@ -97,7 +98,6 @@ int	re_read;	/* zero means first time	*/
 	unsigned scan_dbf();
 	extern dbf_t *Dbfhead;		/* Dbfentries (when allocated)	*/
 	extern dbf_t *Newdbf;		/* Dbfentries (on re-read)	*/
-	extern char *calloc();
 
 	DEBUG((9,"in read_dbf"));
 
@@ -725,7 +725,7 @@ check_version(void)
 		logmessage(dbfopenmsg);
 		error(E_DBF_IO, EXIT | NOCORE | NO_MSG);
 	}
-	if ((line = (char *) malloc(DBFLINESZ)) == NULL)
+	if ((line = malloc(DBFLINESZ)) == NULL)
 		error(E_DBF_ALLOC, EXIT | NOCORE);
 	p = line;
 	while (fgets(p, DBFLINESZ, fp)) {

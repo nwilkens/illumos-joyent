@@ -24,8 +24,6 @@
 # Use is subject to license terms.
 #
 
-.KEEP_STATE:
-
 PROG = prstat
 OBJS = prstat.o prfile.o prtable.o prsort.o prutil.o
 
@@ -36,7 +34,7 @@ XGETFLAGS = -a -x prstat.xcl
 POFILE = pprstat.po
 POFILES = $(OBJS:.o=.po)
 
-ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
+$(NOT_AARCH64_BLD)ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
 
 CLOBBERFILES += $(POFILE) $(POFILES)
 

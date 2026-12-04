@@ -17,10 +17,11 @@
 # Copyright 2026 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 SUBDIRS_i386 =		\
 	i386		\
 	imc		\
-	saveargs	\
 	xsave		\
 	zen_umc
 
@@ -48,6 +49,7 @@ SUBDIRS =       \
 		poll \
 		portfs \
 		regression \
+		saveargs \
 		sdevfs \
 		secflags \
 		secure_getenv \
@@ -75,17 +77,17 @@ PROGS = \
 	fifo-tvnsec \
 	odirectory \
 	OS-6097 \
-	ucontext \
 	getcontext_extd \
+	ucontext \
 	writev
 
 CPPFLAGS += -D_REENTRANT
-PROGS32 = $(PROGS:%=%.32)
+$(BUILD32)PROGS32 = $(PROGS:%=%.32)
 PROGS64 = $(PROGS:%=%.64)
 
 ROOTOPTDIR = $(ROOT)/opt/os-tests/tests
-ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTDIR)/%) \
-	$(PROGS64:%=$(ROOTOPTDIR)/%) \
+ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTDIR)/32/%) \
+	$(PROGS64:%=$(ROOTOPTDIR)/64/%) \
 	$(SCRIPTS:%=$(ROOTOPTDIR)/%)
 
 odirectory.32 :=	LDLIBS += -lsocket
@@ -131,6 +133,18 @@ $(ROOTOPTPROGS): $(PROGS32) $(PROGS64) $(ROOTOPTDIR)
 
 $(ROOTOPTDIR):
 	$(INS.dir)
+
+$(ROOTOPTDIR)/32:
+	$(INS.dir)
+
+$(ROOTOPTDIR)/64:
+	$(INS.dir)
+
+$(ROOTOPTDIR)/32/%: % $(ROOTOPTDIR)/32
+	$(INS.file)
+
+$(ROOTOPTDIR)/64/%: % $(ROOTOPTDIR)/64
+	$(INS.file)
 
 $(ROOTOPTDIR)/%: %
 	$(INS.file)

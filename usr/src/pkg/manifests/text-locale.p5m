@@ -30,7 +30,6 @@ set name=pkg.description \
     value="localization utilities and C locale (POSIX default) definitions"
 set name=info.classification \
     value=org.opensolaris.category.2008:System/Localizations
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/bin
 file path=usr/bin/gencat mode=0555
@@ -40,13 +39,13 @@ file path=usr/bin/locale mode=0555
 file path=usr/bin/localedef mode=0555
 file path=usr/bin/mkmsgs group=root mode=0555
 file path=usr/bin/msgfmt mode=0555
-file path=usr/bin/srchtxt mode=0555
+$(not_aarch64)file path=usr/bin/srchtxt mode=0555
 file path=usr/bin/xgettext mode=0555
 dir  path=usr/lib
 file path=usr/lib/gmsgfmt mode=0555
 dir  path=usr/lib/iconv
-dir  path=usr/lib/iconv/$(ARCH64)
-file path=usr/lib/iconv/$(ARCH64)/geniconvtbl.so mode=0555
+$(MULTILIB_ONLY)dir path=usr/lib/iconv/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/iconv/$(ARCH64)/geniconvtbl.so mode=0555
 dir  path=usr/lib/iconv/geniconvtbl
 file path=usr/lib/iconv/geniconvtbl.so mode=0555
 dir  path=usr/lib/iconv/geniconvtbl/binarytables

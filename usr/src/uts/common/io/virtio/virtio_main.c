@@ -213,10 +213,10 @@ virtio_fini(virtio_t *vio, boolean_t failed)
 }
 
 /*
- * Early device initialisation for virtio devices.
+ * Early device initialisation for PCI virtio devices.
  */
-virtio_t *
-virtio_init(dev_info_t *dip)
+static virtio_t *
+virtio_pci_init(dev_info_t *dip)
 {
 	/*
 	 * First, let's see what kind of device this is.
@@ -251,7 +251,7 @@ virtio_init(dev_info_t *dip)
 	 * In order to operate over the modern interface we must have found a
 	 * minimum set of capabiities.
 	 */
-	boolean_t found_modern_caps =
+	const boolean_t found_modern_caps =
 	    (vio->vio_cap_common.vpc_type != 0 &&
 	    vio->vio_cap_notify.vpc_type != 0 &&
 	    vio->vio_cap_isr.vpc_type != 0 &&
@@ -333,6 +333,64 @@ virtio_init(dev_info_t *dip)
 		}
 	}
 	vio->vio_initlevel |= VIRTIO_INITLEVEL_REGS;
+
+	return (vio);
+}
+
+/*
+ * Early device initialisation for MMIO virtio devices.
+ */
+static virtio_t *
+virtio_mmio_init(dev_info_t *dip)
+{
+	virtio_t *vio;
+	int r;
+
+	vio = kmem_zalloc(sizeof (*vio), KM_SLEEP);
+	vio->vio_dip = dip;
+	vio->vio_mode = VIRTIO_MODE_MMIO;
+	vio->vio_ops = &virtio_mmio_ops;
+
+	/*
+	 * Map register access.
+	 */
+	if ((r = ddi_regs_map_setup(dip, 0,
+	    (caddr_t *)&vio->vio_bar, 0, 0, &virtio_acc_attr,
+	    &vio->vio_barh)) != DDI_SUCCESS) {
+		dev_err(dip, CE_WARN, "ddi_regs_map_setup failure (%d)", r);
+		kmem_free(vio, sizeof (*vio));
+		return (NULL);
+	}
+	vio->vio_initlevel |= VIRTIO_INITLEVEL_REGS;
+
+	return (vio);
+}
+
+/*
+ * Early device initialisation for virtio devices.
+ */
+virtio_t *
+virtio_init(dev_info_t *dip)
+{
+	virtio_t *vio;
+
+	/*
+	 * Check for MMIO transport before trying PCI.
+	 */
+	if (ddi_prop_exists(DDI_DEV_T_ANY, dip, 0, VIRTIO_MMIO_PROPERTY_NAME))
+		vio = virtio_mmio_init(dip);
+	else
+		vio = virtio_pci_init(dip);
+
+	if (vio == NULL)
+		return (vio);
+
+	if (vio->vio_ops->vop_postinit != NULL) {
+		if (!vio->vio_ops->vop_postinit(vio)) {
+			virtio_fini(vio, B_TRUE);
+			return (NULL);
+		}
+	}
 
 	/*
 	 * We initialise the mutex without an interrupt priority to ease the
@@ -488,7 +546,8 @@ virtio_features(virtio_t *vio)
 boolean_t
 virtio_modern(virtio_t *vio)
 {
-	return (vio->vio_mode != VIRTIO_MODE_LEGACY);
+	return (vio->vio_mode == VIRTIO_MODE_MODERN ||
+	    vio->vio_mode == VIRTIO_MODE_TRANSITIONAL);
 }
 
 void
@@ -921,7 +980,8 @@ virtio_queue_alloc(virtio_t *vio, uint16_t qidx, const char *name,
 	 * a result.
 	 */
 	const uint_t align = virtio_modern(vio) ? MODERN_VQ_ALIGN :
-	    VIRTIO_PAGE_SIZE;
+	    (vio->vio_mode == VIRTIO_MODE_MMIO ? MMIO_VQ_ALIGN :
+	    VIRTIO_PAGE_SIZE);
 
 	/*
 	 * The driver and device areas are each followed by a single 16-bit

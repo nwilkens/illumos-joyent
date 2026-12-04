@@ -27,7 +27,7 @@ intel/opteron_pcbe/*.[ch]
 common/os/priv_const.c
 common/sys/priv_const.h
 common/sys/priv_names.h
-intel/os/priv_names
+*/os/priv_names
 
 common/rpcsvc/*.h
 common/gssapi/gssd_prot.c
@@ -62,6 +62,6 @@ common/io/fibre-channel/fca/qlc/ql_fw_table.c
 
 common/sys/usb/usbdevs.h
 
-intel/mwlfw/mw88W8363fw
-intel/mwlfw/mwlboot
-intel/uathfw/uathbin
+*/mwlfw/mw88W8363fw
+*/mwlfw/mwlboot
+*/uathfw/uathbin

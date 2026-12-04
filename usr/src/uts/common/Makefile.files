@@ -42,6 +42,12 @@ i386_CORE_OBJS += \
 		atomic.o	\
 		avintr.o
 
+aarch64_CORE_OBJS += \
+		atomic.o	\
+		avintr.o
+
+sparc_CORE_OBJS +=
+
 COMMON_CORE_OBJS +=			\
 		beep.o			\
 		bitset.o		\
@@ -1700,10 +1706,12 @@ TEM_OBJS += tem.o tem_safe.o
 #
 #	Font data for generated console fonts
 #
-i386_FONT	= 8x16
-i386_FONT_SRC= ter-u16b
-sparc_FONT	= 12x22
-sparc_FONT_SRC= Gallant19
+i386_FONT		= 8x16
+i386_FONT_SRC		= ter-u16b
+sparc_FONT		= 12x22
+sparc_FONT_SRC		= Gallant19
+aarch64_FONT		= 0x16
+aarch64_FONT_SRC	= ter-u16b
 FONT=$($(MACH)_FONT)
 FONT_SRC=$($(MACH)_FONT_SRC)
 FONT_DIR= $(SRC)/data/consfonts
@@ -1899,6 +1907,8 @@ NGE_OBJS += nge_main.o nge_atomic.o nge_chip.o nge_ndd.o nge_kstats.o \
 PCN_OBJS += pcn.o
 
 RGE_OBJS += rge_main.o rge_chip.o rge_ndd.o rge_kstats.o rge_log.o rge_rxtx.o
+
+RTGE_OBJS += rtge.o if_rge_hw.o
 
 URTW_OBJS += urtw.o
 
@@ -2151,7 +2161,11 @@ NXGE_HCALL_OBJS =	\
 #
 
 # Virtio core
-VIRTIO_OBJS = virtio_main.o virtio_legacy.o virtio_modern.o virtio_dma.o
+VIRTIO_OBJS =	virtio_main.o virtio_dma.o \
+		virtio_legacy.o virtio_modern.o virtio_mmio.o
+
+# Virtio MMIO nexus
+VIOMMIONEX_OBJS = viommionex.o
 
 # Virtio block driver
 VIOBLK_OBJS = vioblk.o

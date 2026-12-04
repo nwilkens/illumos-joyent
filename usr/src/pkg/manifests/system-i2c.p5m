@@ -18,7 +18,6 @@ set name=pkg.fmri value=pkg:/system/i2c@$(PKGVERS)
 set name=pkg.summary value="I2C Framework and Utilities"
 set name=pkg.description value="I2C, I3C, SMBus Framework and Utilities"
 set name=info.classification value=org.opensolaris.category.2008:System/Hardware
-set name=variant.arch value=$(ARCH)
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
 file path=kernel/drv/$(ARCH64)/at24c
@@ -45,9 +44,9 @@ file path=usr/include/sys/i2c/i2c.h mode=0644
 file path=usr/include/sys/i2c/ioctl.h mode=0644
 file path=usr/include/sys/i2c/mux.h mode=0644
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libi2c.so target=./libi2c.so.1
-file path=usr/lib/$(ARCH64)/libi2c.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libi2c.so target=./libi2c.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libi2c.so.1
 link path=usr/lib/libi2c.so target=./libi2c.so.1
 file path=usr/lib/libi2c.so.1
 dir  path=usr/sbin
@@ -56,10 +55,10 @@ dir  path=usr/share/man
 dir  path=usr/share/man/man4d
 file path=usr/share/man/man4d/at24c.4d
 file path=usr/share/man/man4d/ee100x.4d
-file path=usr/share/man/man4d/ismt.4d
+$(i386_ONLY)file path=usr/share/man/man4d/ismt.4d
 file path=usr/share/man/man4d/lm7x.4d
 file path=usr/share/man/man4d/pca954x.4d
-file path=usr/share/man/man4d/pchsmbus.4d
+$(i386_ONLY)file path=usr/share/man/man4d/pchsmbus.4d
 file path=usr/share/man/man4d/spd511x.4d
 file path=usr/share/man/man4d/tmp43x.4d
 file path=usr/share/man/man4d/ts511x.4d
@@ -90,7 +89,7 @@ driver name=at24c \
     alias=atmel,at24c64
 driver name=ee100x alias=ee1004
 driver name=i2cnex
-driver name=ismt \
+$(i386_ONLY)driver name=ismt \
     alias=pci8086,c59 \
     alias=pci8086,c5a \
     alias=pci8086,18ac \
@@ -141,7 +140,7 @@ driver name=pca954x \
     alias=pca9548 \
     alias=pca9846 \
     alias=pca9848
-driver name=pchsmbus \
+$(i386_ONLY)driver name=pchsmbus \
     alias=pci8086,2a3 \
     alias=pci8086,6a3 \
     alias=pci8086,f12 \

@@ -52,6 +52,7 @@ SECTION_RE = re.compile(r'^\s*\[(.+?)\]\s*$')
 MACH_ARCHITECTURES = {
     'i386':  {'i86pc', 'i86xpv', 'intel'},
     'sparc': {'sun4v', 'sun4u', 'sparc'},
+    'aarch64': {'armv8', 'aarch64'},
 }
 
 

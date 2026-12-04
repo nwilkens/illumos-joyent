@@ -1996,7 +1996,9 @@ stk_copyout(uarg_t *args, char *usrstack, void **auxvpp, user_t *up)
 				ADDAUX(*a,
 				    AT_SUN_BRAND_NROOT, (long)&ustrp[*--offp])
 			}
-		} else {
+		}
+#ifdef _SYSCALL32_IMPL
+		else {
 			auxv32_t **a = (auxv32_t **)auxvpp;
 			ADDAUX(*a,
 			    AT_SUN_PLATFORM, (int)(uintptr_t)&ustrp[*--offp])
@@ -2014,6 +2016,7 @@ stk_copyout(uarg_t *args, char *usrstack, void **auxvpp, user_t *up)
 				    (int)(uintptr_t)&ustrp[*--offp])
 			}
 		}
+#endif	/* _SYSCALL32_IMPL */
 	}
 
 	return (0);
@@ -2156,12 +2159,15 @@ exec_args(execa_t *uap, uarg_t *args, intpdata_t *intp, void **auxvpp)
 			usrstack = (char *)USRSTACK64_32;
 		else
 			usrstack = (char *)USRSTACK;
-	} else {
+	}
+#ifdef _MULTI_DATAMODEL
+	else {
 		args->to_ptrsize = sizeof (int32_t);
 		args->ncargs = NCARGS32;
 		args->stk_align = STACK_ALIGN32;
 		usrstack = (char *)USRSTACK32;
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	if (args->maxstack != 0 && (uintptr_t)usrstack > args->maxstack)
 		usrstack = (char *)args->maxstack;

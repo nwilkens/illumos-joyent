@@ -30,8 +30,8 @@
 #include "lint.h"
 #include "thr_uberdata.h"
 #include <sys/rtpriocntl.h>
-#include <sys/sdt.h>
 #include <atomic.h>
+#include <sys/sdt.h>
 
 #if defined(DEBUG)
 #define	INCR32(x)	(((x) != UINT32_MAX)? (x)++ : 0)

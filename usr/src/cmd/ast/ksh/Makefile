@@ -32,13 +32,15 @@ USRKSH_ALIAS_LIST=ksh ksh93 rksh rksh93
 
 include ../../Makefile.cmd
 
-SUBDIRS= $(MACH)
+$(BUILD32)SUBDIRS= $(MACH)
 $(BUILD64)SUBDIRS += $(MACH64)
 
 SUBDIRS += builtins
 
 ARCH32_i386= i86
 ARCH32_sparc= sparcv7
+# XXXARM: Not multilib, this should be tidied up
+ARCH32_aarch64= aarch64
 ARCH32= $(ARCH32_$(MACH))
 
 all		:=	TARGET = all

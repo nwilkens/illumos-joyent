@@ -51,11 +51,11 @@ include	../../../Makefile.cmd
 include ../../../Makefile.ctf
 
 CPPFLAGS += -I. -I$(SRC)/common/net/dhcp \
-	-D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64
+	-D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64 -D_SYSCALL32
 LDLIBS += -ldhcputil -ldlpi -lresolv -lsocket -lnsl -ltsol -luuid
 LDFLAGS += $(MAPFILE.NGB:%=-Wl,-M%)
+
 CERRWARN += -_gcc=-Wno-switch
-CERRWARN += -_gcc=-Wno-implicit-function-declaration
 CERRWARN += $(CNOWARN_UNINIT)
 CERRWARN += -_gcc=-Wno-clobbered
 CERRWARN += -_gcc=-Wno-unused-value

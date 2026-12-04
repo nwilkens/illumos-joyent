@@ -53,7 +53,8 @@ ZGUIDANCE=	-Wl,-zguidance=noasserts
 
 all: $(LIBS)
 
-install: $(ROOTLIBDIR) $(ROOTLIBDIR64) all
+install: $(ROOTLIBDIR) all
+$(NOT_AARCH64_BLD)install: $(ROOTLIBDIR64)
 
 pics/ref_subr.o:     ../../lib/ref_subr.c
 	$(COMPILE.c) -o pics/ref_subr.o ../../lib/ref_subr.c

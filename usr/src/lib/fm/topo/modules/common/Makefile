@@ -25,6 +25,8 @@
 # Copyright (c) 2018, Joyent, Inc.
 #
 
+include $(SRC)/Makefile.master
+
 SUBDIRS =		\
 	dimm		\
 	disk		\

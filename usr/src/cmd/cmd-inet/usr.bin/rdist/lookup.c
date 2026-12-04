@@ -16,6 +16,7 @@
  */
 
 #include "defs.h"
+#include <stdlib.h>
 
 	/* symbol types */
 #define VAR	1

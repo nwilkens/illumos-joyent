@@ -25,7 +25,6 @@ set name=pkg.summary value="ZFS Functional and Stress Tests"
 set name=pkg.description value="ZFS Test Suite"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=opt/zfs-tests
 file path=opt/zfs-tests/README mode=0444
 dir  path=opt/zfs-tests/bin
@@ -552,6 +551,8 @@ file \
     path=opt/zfs-tests/tests/functional/channel_program/synctask_core/tst.terminate_by_signal \
     mode=0555
 dir  path=opt/zfs-tests/tests/functional/checksum
+$(aarch64_ONLY)file \
+    path=opt/zfs-tests/tests/functional/checksum/edonr_test.aarch64 mode=0555
 $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/edonr_test.amd64 \
     mode=0555
 $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/edonr_test.i386 \
@@ -559,10 +560,14 @@ $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/edonr_test.i386 \
 file path=opt/zfs-tests/tests/functional/checksum/run_edonr_test mode=0555
 file path=opt/zfs-tests/tests/functional/checksum/run_sha2_test mode=0555
 file path=opt/zfs-tests/tests/functional/checksum/run_skein_test mode=0555
+$(aarch64_ONLY)file \
+    path=opt/zfs-tests/tests/functional/checksum/sha2_test.aarch64 mode=0555
 $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/sha2_test.amd64 \
     mode=0555
 $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/sha2_test.i386 \
     mode=0555
+$(aarch64_ONLY)file \
+    path=opt/zfs-tests/tests/functional/checksum/skein_test.aarch64 mode=0555
 $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/skein_test.amd64 \
     mode=0555
 $(i386_ONLY)file path=opt/zfs-tests/tests/functional/checksum/skein_test.i386 \
@@ -3356,6 +3361,6 @@ file path=opt/zfs-tests/tests/stress/races/remove_file_while_remap mode=0555
 license cr_Sun license=cr_Sun
 license lic_CDDL license=lic_CDDL
 depend type=require fmri=system/file-system/zfs/tests
-depend type=require fmri=system/test/fio
+$(not_aarch64)depend type=require fmri=system/test/fio
 depend type=require fmri=system/test/testrunner
 depend type=require fmri=system/xopen/xcu4

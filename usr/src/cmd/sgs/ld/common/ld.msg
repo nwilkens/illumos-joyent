@@ -38,6 +38,7 @@
 @ MSG_SYS_ALLOC		"alloc failed: %s"
 
 @ MSG_ERR_BADTARG	"unknown target platform: %s"
+@ MSG_ERR_TARGNO32	"target platform '%s' has no 32-bit support"
 @ MSG_ERR_BADARG	"unknown argument: %c%s"
 
 # Generic error diagnostic labels
@@ -70,3 +71,4 @@
 
 @ MSG_TARG_SPARC	"sparc"
 @ MSG_TARG_X86		"x86"
+@ MSG_TARG_AARCH64	"aarch64"

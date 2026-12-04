@@ -37,32 +37,22 @@
 
 include ../Makefile.master
 
-#
-#	Note that if the 'lp' command were built, it would be first in
-#	the list, violating alphabetical order.  This is because it is very
-#	long-running and should be given the most wall-clock time for a
-#	parallel build.
-#
 #	Commands in the FIRST_SUBDIRS list are built before starting the build
 #	of other commands.  Currently this includes only 'isaexec' and
 #	'platexec'.  This is necessary because $(ROOT)/usr/lib/isaexec or
 #	$(ROOT)/usr/lib/platexec must exist when some other commands are built
 #	because their 'make install' creates a hard link to one of them.
 #
-#	Commands are listed one per line so that TeamWare can auto-merge most
-#	changes.
+#	Commands are listed one per line so that most changes can be auto-merged.
 #
 
 FIRST_SUBDIRS=		\
 	isaexec		\
 	platexec
 
-COMMON_SUBDIRS=		\
+COMMON_SUBDIRS=	\
 	allocate	\
-	availdevs	\
-	perl		\
 	Adm		\
-	abi		\
 	adbgen		\
 	acct		\
 	acctadm		\
@@ -82,7 +72,6 @@ COMMON_SUBDIRS=		\
 	bc		\
 	bdiff		\
 	beadm		\
-	bnu		\
 	boot		\
 	busstat		\
 	cal		\
@@ -108,7 +97,6 @@ COMMON_SUBDIRS=		\
 	consadm		\
 	coreadm		\
 	cpio		\
-	cpc		\
 	cron		\
 	crypt		\
 	csplit		\
@@ -156,7 +144,6 @@ COMMON_SUBDIRS=		\
 	emul64ioctl	\
 	enhance		\
 	env		\
-	eqn		\
 	etdump		\
 	expand		\
 	expr		\
@@ -200,7 +187,6 @@ COMMON_SUBDIRS=		\
 	groups		\
 	growfs		\
 	grpck		\
-	gss		\
 	halt		\
 	head		\
 	hostid		\
@@ -227,7 +213,6 @@ COMMON_SUBDIRS=		\
 	iscsiadm	\
 	iscsid		\
 	iscsitsvc	\
-	isns		\
 	itadm		\
 	kbd		\
 	keyserv		\
@@ -247,22 +232,22 @@ COMMON_SUBDIRS=		\
 	loadkeys	\
 	locale		\
 	localedef	\
-	lockstat	\
 	locator		\
+	lockstat	\
 	lofiadm		\
 	logadm		\
 	logger		\
 	login		\
 	logins		\
 	logname		\
+	lp		\
 	look		\
 	ls		\
-	luxadm		\
 	mach		\
 	machid		\
 	mail		\
-	mailwrapper	\
 	mailx		\
+	mailwrapper	\
 	make		\
 	makekey		\
 	man		\
@@ -301,7 +286,6 @@ COMMON_SUBDIRS=		\
 	nsadmin		\
 	nscd		\
 	oamuser		\
-	oawk		\
 	od		\
 	pack		\
 	pagesize	\
@@ -313,19 +297,19 @@ COMMON_SUBDIRS=		\
 	pcidr		\
 	pcieadm		\
 	pcitool		\
+	perl		\
 	pfexec		\
 	pfexecd		\
+	pg		\
 	pginfo		\
 	pgstat		\
 	pgrep		\
 	picl		\
 	plimit		\
+	plockstat	\
 	policykit	\
 	power		\
-	powertop	\
 	ppgsz		\
-	pg		\
-	plockstat	\
 	pr		\
 	prctl		\
 	printf		\
@@ -335,7 +319,6 @@ COMMON_SUBDIRS=		\
 	projects	\
 	prstat		\
 	prtconf		\
-	prtdiag		\
 	prtvtoc		\
 	ps		\
 	psradm		\
@@ -351,15 +334,13 @@ COMMON_SUBDIRS=		\
 	rcap		\
 	rcm_daemon	\
 	rctladm		\
-	refer		\
 	regcmp		\
 	renice		\
 	rm		\
 	rmdir		\
-	rmformat	\
 	rmmount		\
-	rmt		\
 	rmvolmgr	\
+	rmt		\
 	roles		\
 	rpcbind		\
 	rpcgen		\
@@ -374,14 +355,12 @@ COMMON_SUBDIRS=		\
 	script		\
 	scsi		\
 	sdiff		\
-	sdpadm		\
 	sed		\
 	sendmail	\
 	setfacl		\
 	setmnt		\
 	setpgrp		\
 	sgs		\
-	sh		\
 	sleep		\
 	smbios		\
 	smbsrv		\
@@ -392,7 +371,6 @@ COMMON_SUBDIRS=		\
 	spell		\
 	split		\
 	sqlite		\
-	srchtxt		\
 	srptadm		\
 	srptsvc		\
 	stat		\
@@ -415,7 +393,6 @@ COMMON_SUBDIRS=		\
 	tabs		\
 	tail		\
 	tar		\
-	tbl		\
 	tcopy		\
 	tcpd		\
 	th_tools	\
@@ -426,10 +403,8 @@ COMMON_SUBDIRS=		\
 	tput		\
 	tr		\
 	trapstat	\
-	troff		\
 	true		\
 	truss		\
-	tsol		\
 	tty		\
 	ttymon		\
 	tzreload	\
@@ -447,7 +422,6 @@ COMMON_SUBDIRS=		\
 	valtools	\
 	varpd		\
 	vgrind		\
-	vi		\
 	vndadm		\
 	vndstat		\
 	volcheck	\
@@ -481,11 +455,66 @@ COMMON_SUBDIRS=		\
 	zoneadmd	\
 	zonecfg		\
 	zonename	\
-	zpool		\
-	zlook		\
 	zonestat	\
+	zlook		\
+	zpool		\
 	zstreamdump	\
 	ztest
+
+JAVA_SUBDIRS = availdevs	# Uses libzfs_jni, for some reason
+
+$(ENABLE_JAVA)COMMON_SUBDIRS += $(JAVA_SUBDIRS)
+
+# XXXARM: Things not built on AArch64 yet
+# abi - not interesting
+# bnu - uses FILE internals not available to LP64
+# latencytop - needs glib
+# powertop - not ported
+# rmformat - not ported (or useful?)
+#
+# cpc - not ported (nor libcpc)
+# csh - not 64bit clean
+# eqn - not 64bit clean
+# gss - not 64bit clean
+# isns - not 64bit clean
+# luxadm - super confused about platforms, and probably needs libs
+# oawk - not 64bit clean?
+# prtdiag - not ported
+# refer - not 64bit clean
+# sh - not 64bit clean
+# srchtxt - not 64bit clean
+# tbl - not 64bit clean
+# troff - not 64bit clean
+# tsol - not ported (or 64bit clean)
+# vi - not 64bit clean / not ported
+$(NOT_AARCH64_BLD)COMMON_SUBDIRS +=	\
+	abi		\
+	bnu		\
+	cpc		\
+	csh		\
+	eqn		\
+	gss		\
+	isns		\
+	latencytop	\
+	luxadm		\
+	oawk		\
+	powertop	\
+	prtdiag		\
+	refer		\
+	rmformat	\
+	sh		\
+	srchtxt		\
+	tbl		\
+	troff		\
+	tsol		\
+	vi		\
+
+$(HAVE_CLOSED_BINS)COMMON_SUBDIRS += sdpadm
+
+aarch64_SUBDIRS=	\
+	ahciem		\
+	ficl		\
+	xhci
 
 i386_SUBDIRS=		\
 	acpi		\
@@ -551,6 +580,7 @@ MSGSUBDIRS=		\
 	banner		\
 	bart		\
 	basename	\
+	bdiff		\
 	beadm		\
 	bnu		\
 	busstat		\
@@ -700,7 +730,6 @@ MSGSUBDIRS=		\
 	script		\
 	scsi		\
 	sdiff		\
-	sdpadm		\
 	sgs		\
 	sh		\
 	smbsrv		\
@@ -759,6 +788,8 @@ MSGSUBDIRS=		\
 	zpool		\
 	zonestat
 
+$(HAVE_CLOSED_BINS)MSGSUBDIRS += sdpadm
+
 sparc_MSGSUBDIRS=	\
 	fruadm		\
 	prtdscp		\
@@ -798,8 +829,10 @@ AUDITSUBDIRS=		\
 	auditrecord	\
 	auditreduce	\
 	auditset	\
-	auditstat	\
-	praudit
+	auditstat
+
+# XXXARM: not 64bit clean
+$(NOT_AARCH64_BLD)AUDITSUBDIRS += praudit
 
 all :=		TARGET = all
 install :=	TARGET = install

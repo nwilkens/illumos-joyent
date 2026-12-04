@@ -42,7 +42,7 @@
 #include <vm/seg_map.h>
 #include <vm/seg_vn.h>
 #include <vm/seg_hole.h>
-#if defined(__i386) || defined(__amd64)
+#if defined(__x86)
 #include <sys/balloon_impl.h>
 #endif
 
@@ -508,7 +508,7 @@ memstat(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 	GElf_Sym sym;
 	vn_htable_t ht;
 	uintptr_t vn_size = 0;
-#if defined(__i386) || defined(__amd64)
+#if defined(__x86)
 	bln_stats_t bln_stats;
 	ssize_t bln_size;
 #endif
@@ -631,7 +631,7 @@ memstat(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 	else
 		freemem = 0;
 
-#if defined(__i386) || defined(__amd64)
+#if defined(__x86)
 	/* Are we running under Xen?  If so, get balloon memory usage. */
 	if ((bln_size = mdb_readvar(&bln_stats, "bln_stats")) != -1) {
 		if (freemem > bln_stats.bln_hv_pages)
@@ -645,7 +645,7 @@ memstat(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 	    (uint64_t)freemem * PAGESIZE / (1024 * 1024),
 	    MS_PCT_TOTAL(freemem));
 
-#if defined(__i386) || defined(__amd64)
+#if defined(__x86)
 	if (bln_size != -1) {
 		mdb_printf("Balloon          %16lu  %16llu  %3lu%%\n",
 		    bln_stats.bln_hv_pages,
@@ -924,14 +924,16 @@ memlist(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 	}
 
 	if (DCMD_HDRSPEC(flags))
-		mdb_printf("%<u>%?s %16s %16s%</u>\n", "ADDR", "BASE", "SIZE");
+		mdb_printf("%<u>%?s %16s %16s %16s%</u>\n", "ADDR", "BASE",
+		    "LIMIT", "SIZE");
 
 	if (mdb_vread(&ml, sizeof (struct memlist), addr) == -1) {
 		mdb_warn("can't read memlist at %#lx", addr);
 		return (DCMD_ERR);
 	}
 
-	mdb_printf("%0?lx %16llx %16llx\n", addr, ml.ml_address, ml.ml_size);
+	mdb_printf("%0?lx %16llx %16llx %16llx\n", addr, ml.ml_address,
+	    ml.ml_address + ml.ml_size, ml.ml_size);
 
 	return (DCMD_OK);
 }

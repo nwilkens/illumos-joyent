@@ -32,18 +32,17 @@ set name=pkg.description \
 set name=info.classification \
     value=org.opensolaris.category.2008:Drivers/Networking \
     value=org.opensolaris.category.2008:Drivers/Storage
-set name=variant.arch value=$(ARCH)
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
-file path=kernel/drv/$(ARCH64)/emlxs group=sys
+$(not_aarch64)file path=kernel/drv/$(ARCH64)/emlxs group=sys
 file path=kernel/drv/$(ARCH64)/oce group=sys
-file path=kernel/drv/emlxs.conf group=sys \
+$(not_aarch64)file path=kernel/drv/emlxs.conf group=sys \
     original_name=SUNWemlxs:kernel/drv/emlxs.conf preserve=true
 dir  path=kernel/kmdb group=sys
 dir  path=kernel/kmdb/$(ARCH64) group=sys
 file path=kernel/kmdb/$(ARCH64)/emlxs group=sys mode=0555
-dir  path=kernel/misc group=sys
+$(not_aarch64)dir path=kernel/misc group=sys
 dir  path=kernel/misc/emlxs group=sys
 dir  path=kernel/misc/emlxs/$(ARCH64) group=sys
 file path=kernel/misc/emlxs/$(ARCH64)/emlxs_fw group=sys mode=0755

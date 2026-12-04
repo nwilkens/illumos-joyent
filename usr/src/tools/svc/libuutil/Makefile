@@ -31,7 +31,7 @@ SRCDIR = $(SRC)/lib/libuutil/common
 
 # This must be re-set to avoid proto area references
 LDLIBS =	-lc
-NATIVE_LIBS +=	libc.so
+ADJUNCT_LIBS +=	libc.so
 
 CPPFLAGS +=	-I. -DNATIVE_BUILD
 

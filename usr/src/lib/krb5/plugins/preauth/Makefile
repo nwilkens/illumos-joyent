@@ -29,8 +29,7 @@ include ../../../../Makefile.master
 # Build everything in parallel; use .WAIT for dependencies
 .PARALLEL:
 
-SUBDIRS= \
-	pkinit
+SUBDIRS= pkinit
 
 all :=		TARGET= all
 install :=	TARGET= install

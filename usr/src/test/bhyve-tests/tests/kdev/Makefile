@@ -58,7 +58,7 @@ ASFLAGS +=	-D_ASM
 ASFLAGS64 +=	-D_ASM
 
 
-CFLAGS = -m64
+CFLAGS =	-m64 -_gcc=-mtune=opteron
 $(PROG) :=	LDLIBS += -lvmmapi
 
 all: $(PROG)

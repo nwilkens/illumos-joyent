@@ -18,7 +18,6 @@ set name=pkg.summary value="Libsec Unit Test Suite"
 set name=pkg.description value="Unit Tests for libsec"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=opt/libsec-tests
 dir  path=opt/libsec-tests/bin
 file path=opt/libsec-tests/bin/acl_fromtext mode=0555

@@ -25,8 +25,10 @@
 
 include $(SRC)/Makefile.master
 
-SLP_COMPONENTS= javalib etc
-SUBDIRS =	$(SLP_COMPONENTS) $(MACH)
+SLP_COMPONENTS= etc
+$(ENABLE_JAVA)SLP_COMPONENTS += javalib
+SUBDIRS = $(SLP_COMPONENTS)
+$(BUILD32)SUBDIRS += $(MACH)
 $(BUILD64)SUBDIRS += $(MACH64)
 
 # include library definitions

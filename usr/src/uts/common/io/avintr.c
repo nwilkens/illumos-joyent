@@ -46,13 +46,18 @@
 #ifdef __xpv
 #include <sys/evtchn_impl.h>
 #endif
+#if defined(__aarch64__)
+#include <sys/ddi_intr_impl.h>
+#endif
+
+#define	NO_VECT	((uint_t)-1)
 
 typedef struct av_softinfo {
 	cpuset_t	av_pending;	/* pending bitmasks */
 } av_softinfo_t;
 
-static void insert_av(void *intr_id, struct av_head *vectp, avfunc f,
-	caddr_t arg1, caddr_t arg2, uint64_t *ticksp, int pri_level,
+static void insert_av(void *intr_id, struct av_head *vectp, uint_t vecnum,
+	avfunc f, caddr_t arg1, caddr_t arg2, uint64_t *ticksp, int pri_level,
 	dev_info_t *dip);
 static void remove_av(void *intr_id, struct av_head *vectp, avfunc f,
 	int pri_level, int vect);
@@ -74,12 +79,6 @@ static char multilevel2[] =
 	"Cannot register interrupt for '%s' device at IPL %d because it\n"
 	"conflicts with another device using the same vector %d with an IPL\n"
 	"of %d. Reconfigure the conflicting devices to use different vectors.";
-
-#ifdef __xpv
-#define	MAX_VECT	NR_IRQS
-#else
-#define	MAX_VECT	256
-#endif
 
 struct autovec *nmivect = NULL;
 struct av_head autovect[MAX_VECT];
@@ -104,6 +103,16 @@ ddi_softint_hdl_impl_t softlevel_hdl[DDI_IPL_10] = {
 };
 ddi_softint_hdl_impl_t softlevel1_hdl =
 	{0, 0, NULL, NULL, 0, NULL, NULL, NULL};
+
+static __GNU_INLINE int
+av_vector_match(struct autovec *av, uint_t vect)
+{
+#if defined(__aarch64__)
+	return (av->av_vecnum == vect);
+#else
+	return (1);
+#endif
+}
 
 /*
  * clear/check softint pending flag corresponding for
@@ -254,6 +263,40 @@ add_avintr(void *intr_id, int lvl, avfunc xxintr, char *name, int vect,
 	 */
 	hi_pri = vecp->avh_hi_pri;
 	if (vecp->avh_link && (hi_pri != 0)) {
+#if defined(__aarch64__)
+		/*
+		 * On aarch64, MAX_VECT < the INTID space (LPIs can be
+		 * >=8192), so multiple vectors hash to the same bucket.
+		 * We must only check for IPL conflicts among entries
+		 * with the same vector, not all entries in the bucket.
+		 */
+		struct autovec *p;
+		ushort_t vec_hi = 0, vec_lo = MAXIPL;
+		boolean_t found = B_FALSE;
+
+		for (p = vecp->avh_link; p != NULL; p = p->av_link) {
+			if (p->av_vector == NULL || p->av_prilevel == 0)
+				continue;
+			if (!av_vector_match(p, vect))
+				continue;
+			found = B_TRUE;
+			if (p->av_prilevel > vec_hi)
+				vec_hi = p->av_prilevel;
+			if (p->av_prilevel < vec_lo)
+				vec_lo = p->av_prilevel;
+		}
+
+		if (found) {
+			if (((vec_hi > LOCK_LEVEL) && (lvl < LOCK_LEVEL)) ||
+			    ((vec_hi < LOCK_LEVEL) && (lvl > LOCK_LEVEL))) {
+				cmn_err(CE_WARN, multilevel2, name, lvl, vect,
+				    vec_hi);
+				return (0);
+			}
+			if ((vec_lo != lvl) || (vec_hi != lvl))
+				cmn_err(CE_NOTE, multilevel, vect);
+		}
+#else
 		if (((hi_pri > LOCK_LEVEL) && (lvl < LOCK_LEVEL)) ||
 		    ((hi_pri < LOCK_LEVEL) && (lvl > LOCK_LEVEL))) {
 			cmn_err(CE_WARN, multilevel2, name, lvl, vect,
@@ -262,9 +305,10 @@ add_avintr(void *intr_id, int lvl, avfunc xxintr, char *name, int vect,
 		}
 		if ((vecp->avh_lo_pri != lvl) || (hi_pri != lvl))
 			cmn_err(CE_NOTE, multilevel, vect);
+#endif
 	}
 
-	insert_av(intr_id, vecp, f, arg1, arg2, ticksp, lvl, dip);
+	insert_av(intr_id, vecp, vect, f, arg1, arg2, ticksp, lvl, dip);
 	s = splhi();
 	/*
 	 * do what ever machine specific things are necessary
@@ -277,6 +321,128 @@ add_avintr(void *intr_id, int lvl, avfunc xxintr, char *name, int vect,
 	return (1);
 
 }
+
+int
+av_get_vec_lvl(uint_t vect, int *lvl)
+{
+	struct av_head *vecp;
+	struct autovec *p;
+	int vectindex;
+
+	vectindex = vect % MAX_VECT;
+	vecp = &autovect[vectindex];
+
+	/*
+	 * avh_hi_pri of 0 means there are no entries in this bucket
+	 */
+	if (vecp->avh_hi_pri == 0)
+		return (0);
+
+	for (p = vecp->avh_link; p != NULL; p = p->av_link) {
+		if (p->av_vector != NULL && av_vector_match(p, vect)) {
+			if (lvl != NULL)
+				*lvl = p->av_prilevel;
+			return (1);
+		}
+	}
+
+	return (0);
+}
+
+#if defined(__aarch64__)
+/*
+ * Return the number of active handlers registered for the given
+ * vector.
+ *
+ * This walks the autovect hash chain and counts entries with a
+ * matching av_vecnum and non-NULL av_vector.  Because MAX_VECT is
+ * smaller than the INTID space on aarch64, multiple vectors hash to
+ * the same bucket; av_vector_match() disambiguates.
+ *
+ * av_lock is acquired internally; callers must not already hold it.
+ */
+int
+av_get_shared(uint_t vecnum, uint_t *prip)
+{
+	struct av_head *vecp;
+	struct autovec *p;
+	int count = 0;
+
+	vecp = &autovect[vecnum % MAX_VECT];
+
+	mutex_enter(&av_lock);
+	for (p = vecp->avh_link; p != NULL; p = p->av_link) {
+		if (p->av_vector != NULL && av_vector_match(p, vecnum)) {
+			if (count == 0 && prip != NULL) {
+				*prip = p->av_prilevel;
+			}
+
+			count++;
+		}
+	}
+	mutex_exit(&av_lock);
+	return (count);
+}
+
+/*
+ * Retrieve information about all handlers registered on a given interrupt
+ * vector.  Returns the total number of active handlers (which may exceed
+ * dips_max if the caller-provided array is too small).
+ *
+ * If hdlpp is non-NULL, a representative ddi_intr_handle_impl_t pointer
+ * is stored there.  For a shared vector all handles resolve to the same
+ * underlying interrupt, so any one is suitable for GETTARGET/SETTARGET
+ * via i_ddi_intr_ops.
+ *
+ * If dips is non-NULL, up to dips_max dev_info_t pointers are copied out.
+ * The caller owns the buffer; no memory is allocated.
+ *
+ * The walk is performed under av_lock.  The returned pointers (dips and
+ * handle) remain valid as long as the interrupt has not been removed;
+ * callers that require stability across the lookup should hold the
+ * nexus devinfo tree lock (ndi_devi_enter) around the call and any
+ * subsequent use of the returned pointers.
+ */
+uint_t
+av_get_vector_info(uint_t vecnum, ddi_intr_handle_impl_t **hdlpp,
+    dev_info_t **dips, uint_t dips_max)
+{
+	struct av_head *vecp;
+	struct autovec *p;
+	uint_t count = 0;
+
+	if (hdlpp != NULL) {
+		*hdlpp = NULL;
+	}
+
+	vecp = &autovect[vecnum % MAX_VECT];
+
+	mutex_enter(&av_lock);
+	for (p = vecp->avh_link; p != NULL; p = p->av_link) {
+		if (p->av_vector == NULL || !av_vector_match(p, vecnum)) {
+			continue;
+		}
+
+		/*
+		 * Store the first valid handle as representative.
+		 * All handles on a shared vector are equivalent for
+		 * GETTARGET/SETTARGET since they resolve to the same INTID.
+		 */
+		if (count == 0 && hdlpp != NULL) {
+			*hdlpp = (ddi_intr_handle_impl_t *)p->av_intr_id;
+		}
+
+		if (dips != NULL && count < dips_max) {
+			dips[count] = p->av_dip;
+		}
+
+		count++;
+	}
+	mutex_exit(&av_lock);
+
+	return (count);
+}
+#endif /* __aarch64__ */
 
 void
 update_avsoftintr_args(void *intr_id, int lvl, caddr_t arg2)
@@ -333,7 +499,8 @@ add_avsoftintr(void *intr_id, int lvl, avfunc xxintr, char *name,
 		    kmem_zalloc(sizeof (av_softinfo_t), KM_SLEEP);
 	}
 
-	insert_av(intr_id, &softvect[lvl], xxintr, arg1, arg2, NULL, lvl, NULL);
+	insert_av(intr_id, &softvect[lvl], NO_VECT,
+	    xxintr, arg1, arg2, NULL, lvl, NULL);
 
 	return (1);
 }
@@ -343,8 +510,9 @@ add_avsoftintr(void *intr_id, int lvl, avfunc xxintr, char *name,
  * to low
  */
 static void
-insert_av(void *intr_id, struct av_head *vectp, avfunc f, caddr_t arg1,
-    caddr_t arg2, uint64_t *ticksp, int pri_level, dev_info_t *dip)
+insert_av(void *intr_id, struct av_head *vectp, uint_t vecnum, avfunc f,
+    caddr_t arg1, caddr_t arg2, uint64_t *ticksp, int pri_level,
+    dev_info_t *dip)
 {
 	/*
 	 * Protect rewrites of the list
@@ -352,6 +520,7 @@ insert_av(void *intr_id, struct av_head *vectp, avfunc f, caddr_t arg1,
 	struct autovec *p, *prep, *mem;
 
 	mem = kmem_zalloc(sizeof (struct autovec), KM_SLEEP);
+	mem->av_vecnum = vecnum;
 	mem->av_vector = f;
 	mem->av_intarg1 = arg1;
 	mem->av_intarg2 = arg2;
@@ -397,6 +566,7 @@ insert_av(void *intr_id, struct av_head *vectp, avfunc f, caddr_t arg1,
 			 * To prevent calling service routine before args
 			 * and ticksp are ready fill in vector last.
 			 */
+			p->av_vecnum = vecnum;
 			p->av_vector = f;
 			mutex_exit(&av_lock);
 			kmem_free(mem, sizeof (struct autovec));
@@ -439,7 +609,7 @@ av_rem_softintr(void *intr_id, int lvl, avfunc xxintr, boolean_t rem_softinfo)
 		return (0);
 	}
 	vecp = &softvect[lvl];
-	remove_av(intr_id, vecp, xxintr, lvl, 0);
+	remove_av(intr_id, vecp, xxintr, lvl, NO_VECT);
 
 	if (rem_softinfo) {
 		kmem_free(infop, sizeof (av_softinfo_t));
@@ -556,7 +726,8 @@ remove_av(void *intr_id, struct av_head *vectp, avfunc f, int pri_level,
 	lo_pri = MAXIPL;
 	hi_pri = 0;
 	for (p = vectp->avh_link; p; p = p->av_link) {
-		if ((p->av_vector == f) && (p->av_intr_id == intr_id)) {
+		if ((p->av_vector == f) && (p->av_intr_id == intr_id) &&
+		    av_vector_match(p, vect)) {
 			/* found the handler */
 			target = p;
 			continue;
@@ -583,6 +754,7 @@ remove_av(void *intr_id, struct av_head *vectp, avfunc f, int pri_level,
 	 * still executing.
 	 */
 	target->av_vector = NULL;
+	target->av_vecnum = NO_VECT;
 	/*
 	 * There is a race where we could be just about to pick up the ticksp
 	 * pointer to increment it after returning from the service routine
@@ -687,10 +859,14 @@ void
 av_dispatch_autovect(uint_t vec)
 {
 	struct autovec *av;
+	uint_t vectindex = vec % MAX_VECT;
+#if !defined(__aarch64__)
+	ASSERT3U(vec, <, MAX_VECT);
+#endif
 
 	ASSERT_STACK_ALIGNED();
 
-	while ((av = autovect[vec].avh_link) != NULL) {
+	while ((av = autovect[vectindex].avh_link) != NULL) {
 		uint_t numcalled = 0;
 		uint_t claimed = 0;
 
@@ -706,6 +882,13 @@ av_dispatch_autovect(uint_t vec)
 			 * may be anywhere in the chain.
 			 */
 			if (intr == NULL)
+				continue;
+
+			/*
+			 * Skip over entries that do not match the interrupting
+			 * vector. Only applies to aarch64.
+			 */
+			if (!av_vector_match(av, vec))
 				continue;
 
 			DTRACE_PROBE4(interrupt__start, dev_info_t *, dip,

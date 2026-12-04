@@ -166,13 +166,13 @@ typedef union {
  * These sizes are based on the maximum number of capabilities that exist.
  * See common/elfcap.
  */
-#define	CONV_CAP_VAL_HW1_BUFSIZE	528
+#define	CONV_CAP_VAL_HW1_BUFSIZE	588
 typedef union {
 	Conv_inv_buf_t			inv_buf;
 	char				buf[CONV_CAP_VAL_HW1_BUFSIZE];
 } Conv_cap_val_hw1_buf_t;
 
-#define	CONV_CAP_VAL_HW2_BUFSIZE	632
+#define	CONV_CAP_VAL_HW2_BUFSIZE	693
 typedef union {
 	Conv_inv_buf_t			inv_buf;
 	char				buf[CONV_CAP_VAL_HW2_BUFSIZE];
@@ -298,7 +298,7 @@ typedef union {
 } Conv_phdr_flags_buf_t;
 
 /* conv_sec_flags() */
-#define	CONV_SEC_FLAGS_BUFSIZE		190
+#define	CONV_SEC_FLAGS_BUFSIZE		211
 typedef union {
 	Conv_inv_buf_t			inv_buf;
 	char				buf[CONV_SEC_FLAGS_BUFSIZE];
@@ -928,6 +928,8 @@ extern	const char	*conv_reloc_type(Half, Word, Conv_fmt_flags_t,
 			    Conv_inv_buf_t *);
 extern	const char	*conv_reloc_type_static(Half, Word, Conv_fmt_flags_t);
 extern	const char	*conv_reloc_386_type(Word, Conv_fmt_flags_t,
+			    Conv_inv_buf_t *);
+extern	const char	*conv_reloc_aarch64_type(Word, Conv_fmt_flags_t,
 			    Conv_inv_buf_t *);
 extern	const char	*conv_reloc_amd64_type(Word, Conv_fmt_flags_t,
 			    Conv_inv_buf_t *);

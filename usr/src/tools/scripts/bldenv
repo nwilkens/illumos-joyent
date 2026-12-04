@@ -47,10 +47,9 @@ function usage
 }
 
 typeset -r USAGE=$'+
-[-?\n@(#)\$Id: bldenv (OS/Net) 2008-04-06 \$\n]
-[-author?OS/Net community <tools-discuss@opensolaris.org>]
-[+NAME?bldenv - spawn shell for interactive incremental OS-Net
-    consolidation builds]
+[-?\n@(#)\$Id: bldenv (illumos) 2012-03-23 \$\n]
+[-author?illumos community <developer@lists.illumos.org>]
+[+NAME?bldenv - spawn shell for interactive illumos builds]
 [+DESCRIPTION?bldenv is a useful companion to the nightly(1) script for
     doing interactive and incremental builds in a workspace
     already built with nightly(1). bldenv spawns a shell set up
@@ -76,6 +75,8 @@ typeset -r USAGE=$'+
     unless the -F flag is specified in the nightly file.]
 [t?set up environment to use the tools in usr/src/tools (this is the
     default, use +t to use the tools from /opt/onbld)]
+[T?perform a build targetting the specified ISA (aarch64/i386)]:[<target>]
+
 
 <env_file> [command]
 
@@ -86,7 +87,7 @@ typeset -r USAGE=$'+
             usr/src/cmd/true.]
         [+\n% rlogin wopr-2 -l gk
 {root::wopr-2::49} bldenv -d /export0/jg/on10-se.env
-Build type   is  DEBUG
+Build type   is  sparc/DEBUG
 RELEASE      is  5.10
 VERSION      is  wopr-2::on10-se::11/01/2001
 RELEASE_DATE is  May 2004
@@ -107,8 +108,8 @@ install -s -m 0555 -u root -g bin -f /export0/jg/on10-se/proto/root_sparc/usr/bi
 `install\' is up to date.]
     }
     [+?Example 2: Non-interactive use]{
-        [+?Invoke bldenv to create SUNWonbld with a single command:]
-        [+\nexample% bldenv onnv_06 \'cd $SRC/tools && make pkg\']
+        [+?Invoke bldenv to setup workspace with a single command:]
+        [+\nexample% bldenv onnv_06 \'cd $SRC && make setup\']
         }
 }
 [+SEE ALSO?\bnightly\b(1)]
@@ -125,6 +126,8 @@ typeset flags=(
 	typeset O=false
 	typeset o=false
 	typeset t=true
+	typeset T=
+	typeset T_set=false
 	typeset s=(
 		typeset e=false
 		typeset h=false
@@ -149,6 +152,7 @@ while getopts -a "${progname}" "${USAGE}" OPT ; do
 	  +d)	flags.d=false ; flags.d_set=true ;;
 	  t)	flags.t=true  ;;
 	  +t)	flags.t=false ;;
+	  T)	flags.T=${OPTARG}; flags.T_set=true ;;
 	  \?)	usage ;;
     esac
 done
@@ -198,6 +202,13 @@ unset \
 	ARCH \
 	CLASSPATH
 
+if [[ ${flags.T_set} != "false" ]]; then
+	export MACH=${flags.T}
+	export NATIVE_MACH=$(uname -p)
+else
+	export MACH="$(uname -p)"
+	export NATIVE_MACH="${MACH}"
+fi
 # set variables we want environment file to be able to override
 MAKEFLAGS=e
 
@@ -225,6 +236,10 @@ else
 	fi
 fi
 shift
+
+if [[ ${flags.T_set} != "false" && ${MACH} != ${flags.T} ]]; then
+	fatal_error "Error: -T was used, but env file changed MACH."
+fi
 
 # Check if we have sufficient data to continue...
 [[ -v CODEMGR_WS ]] || fatal_error "Error: Variable CODEMGR_WS not set."
@@ -267,9 +282,13 @@ DEV_CM_TAIL="development build: $LOGNAME $now [$basews]"
 #
 export POUND_SIGN RELEASE_DATE DEV_CM_TAIL
 
-print 'Build type   is  \c'
+print 'Build type   is \c'
 if ${flags.d} ; then
-	print 'DEBUG'
+	if [[ ${MACH} != ${NATIVE_MACH} ]]; then
+		print "${MACH}/DEBUG (cross)"
+	else
+		print "${MACH}/DEBUG"
+	fi
 	SUFFIX=""
 	unset RELEASE_BUILD
 	unset EXTRA_OPTIONS
@@ -280,7 +299,11 @@ if ${flags.d} ; then
 	fi
 else
 	# default is a non-DEBUG build
-	print 'non-DEBUG'
+	if [[ ${MACH} != ${NATIVE_MACH} ]]; then
+		print "${MACH}/non-DEBUG (cross)"
+	else
+		print "${MACH}/non-DEBUG"
+	fi
 	SUFFIX="-nd"
 	export RELEASE_BUILD=
 	unset EXTRA_OPTIONS
@@ -295,7 +318,7 @@ fi
 PKGARCHIVE="${PKGARCHIVE}${SUFFIX}"
 
 #	Set PATH for a build
-PATH="/opt/onbld/bin:/opt/onbld/bin/${MACH}:/opt/SUNWspro/bin:/usr/ccs/bin:/usr/bin:/usr/sbin:/usr/ucb:/usr/etc:/usr/openwin/bin:/usr/sfw/bin:/opt/sfw/bin:."
+PATH="/opt/onbld/bin:/opt/onbld/bin/${NATIVE_MACH}:/opt/SUNWspro/bin:/usr/ccs/bin:/usr/bin:/usr/sbin:/usr/ucb:/usr/etc:/usr/openwin/bin:/usr/sfw/bin:/opt/sfw/bin:."
 if [[ "${SUNWSPRO}" != "" ]]; then
 	export PATH="${SUNWSPRO}/bin:$PATH"
 fi
@@ -310,20 +333,22 @@ if [[ -n "${MAKE}" ]]; then
 fi
 
 TOOLS="${SRC}/tools"
-TOOLS_PROTO="${TOOLS}/proto/root_${MACH}-nd" ; export TOOLS_PROTO
+TOOLS_PROTO="${TOOLS}/proto/root_${NATIVE_MACH}-nd" ; export TOOLS_PROTO
 
 if "${flags.t}" ; then
 	export ONBLD_TOOLS="${ONBLD_TOOLS:=${TOOLS_PROTO}/opt/onbld}"
+	TPONM=${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}
 
-	export STABS="${TOOLS_PROTO}/opt/onbld/bin/${MACH}/stabs"
-	export CTFSTABS="${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ctfstabs"
+	export STABS="${TPONM}/stabs"
+	export CTFSTABS="${TPONM}/ctfstabs"
 	export GENOFFSETS="${TOOLS_PROTO}/opt/onbld/bin/genoffsets"
 
-	export CTFCONVERT="${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ctfconvert"
-	export CTFMERGE="${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ctfmerge"
-	export NDRGEN="${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ndrgen"
+	export CTFCONVERT="${TPONM}/ctfconvert"
+	export CTFMERGE="${TPONM}/ctfmerge"
+	export NDRGEN="${TPONM}/ndrgen"
 
-	PATH="${TOOLS_PROTO}/opt/onbld/bin/${MACH}:${PATH}"
+	unset TPONM
+	PATH="${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}:${PATH}"
 	PATH="${TOOLS_PROTO}/opt/onbld/bin:${PATH}"
 	export PATH
 fi

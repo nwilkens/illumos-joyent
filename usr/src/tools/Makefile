@@ -27,6 +27,7 @@
 # Copyright 2019 Joyent, Inc.
 # Copyright 2019 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2021 Jason King
+# Copyright 2025 Michael van der Westhuizen
 #
 
 include ../Makefile.master
@@ -73,20 +74,22 @@ COMMON_SUBDIRS=		\
 #
 #  special versions of commands for use only in build
 #
-UNSHIPPED_SUBDIRS = \
-	$(SGSMSG) \
-	$(SGSLIBCONV) \
-	$(SGSLIBELF) \
-	$(SGSLIBLDDBG) \
-	$(SGSLIBLD) \
-	$(SGSLD) \
-	geniconvtbl \
-	localedef \
-	man \
-	mandoc \
-	rpcgen \
-	tic \
-	vtfontcvt \
+UNSHIPPED_SUBDIRS =		\
+	$(SGSMSG)		\
+	$(SGSLIBCONV)		\
+	$(SGSLIBELF)		\
+	$(SGSLIBLDDBG)		\
+	$(SGSLIBLD)		\
+	$(SGSLD)		\
+	dtrace			\
+	geniconvtbl		\
+	localedef		\
+	libdtrace		\
+	man			\
+	mandoc			\
+	rpcgen			\
+	tic			\
+	vtfontcvt		\
 	zic
 
 i386_SUBDIRS=			\
@@ -95,22 +98,32 @@ i386_SUBDIRS=			\
 	mbh_patch		\
 	btxld
 
+aarch64_SUBDIRS=		\
+	btxld
+
 SUBDIRS=			\
 	$($(MACH)_SUBDIRS)	\
 	$(COMMON_SUBDIRS)	\
 	$(UNSHIPPED_SUBDIRS)
 
+# dtrace needs libdtrace and the elf world
+dtrace: libdtrace
+libdtrace: sgs
+
 include Makefile.tools
+
+# Only i386 has a 64bit ISA subdirectory
+ROOTDIRS_i386= \
+	$(ROOTONBLD)/bin/$(NATIVE_MACH64)
 
 ROOTDIRS=					\
 	$(ROOTOPT)				\
 	$(ROOTONBLD)				\
 	$(ROOTONBLD)/bin			\
-	$(ROOTONBLD)/bin/$(MACH)		\
-	$(ROOTONBLD)/bin/$(MACH64)		\
+	$(ROOTONBLD)/bin/$(NATIVE_MACH)		\
 	$(ROOTONBLD)/lib			\
-	$(ROOTONBLD)/lib/$(MACH)		\
-	$(ROOTONBLD)/lib/$(MACH)/64		\
+	$(ROOTONBLD)/lib/$(NATIVE_MACH)		\
+	$(ROOTONBLD)/lib/$(NATIVE_MACH)/64	\
 	$(ROOTONBLD)/lib/perl			\
 	$(ROOTONBLD)/env			\
 	$(ROOTONBLD)/etc			\
@@ -121,7 +134,7 @@ ROOTDIRS=					\
 	$(ROOTONBLD)/man			\
 	$(ROOTONBLD)/man/man1onbld
 
-ROOTDIRS +=							\
+ROOTDIRS +=									\
 	$(ROOTONBLD)/lib/python$(PYTHON3_VERSION)				\
 	$(ROOTONBLD)/lib/python$(PYTHON3_VERSION)/onbld				\
 	$(ROOTONBLD)/lib/python$(PYTHON3_VERSION)/onbld/__pycache__		\
@@ -129,6 +142,8 @@ ROOTDIRS +=							\
 	$(ROOTONBLD)/lib/python$(PYTHON3_VERSION)/onbld/Checks/__pycache__	\
 	$(ROOTONBLD)/lib/python$(PYTHON3_VERSION)/onbld/Scm			\
 	$(ROOTONBLD)/lib/python$(PYTHON3_VERSION)/onbld/Scm/__pycache__
+
+ROOTDIRS += $(ROOTDIRS_$(NATIVE_MACH))
 
 all :=		TARGET= install
 install :=	TARGET= install

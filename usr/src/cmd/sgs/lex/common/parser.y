@@ -275,7 +275,8 @@ yylex(void)
 	int  i;
 	CHR *xp;
 	int lex_startcond_lookupval;
-	CHR  *t, c;
+	CHR  *t;
+	intptr_t c;
 	int n, j = 0, k, x;
 	CHR ch;
 	static int sectbegin;
@@ -313,20 +314,15 @@ yylex(void)
 						sectbegin = TRUE;
 						i = treesize*(sizeof(*name)+sizeof(*left)+
 							sizeof(*right)+sizeof(*nullstr)+sizeof(*parent))+ALITTLEEXTRA;
-						c = (int)myalloc(i,1);
-						if(c == 0)
+						p = myalloc(i,1);
+						if (p == NULL)
 							error("Too little core for parse tree");
-						p = (CHR *)c;
 						free(p);
-						/*LINTED: E_BAD_PTR_CAST_ALIGN*/
-						name = (int *)myalloc(treesize,sizeof(*name));
-						/*LINTED: E_BAD_PTR_CAST_ALIGN*/
-						left = (int *)myalloc(treesize,sizeof(*left));
-						/*LINTED: E_BAD_PTR_CAST_ALIGN*/
-						right = (int *)myalloc(treesize,sizeof(*right));
+						name = myalloc(treesize,sizeof(*name));
+						left = myalloc(treesize,sizeof(*left));
+						right = myalloc(treesize,sizeof(*right));
 						nullstr = myalloc(treesize,sizeof(*nullstr));
-						/*LINTED: E_BAD_PTR_CAST_ALIGN*/
-						parent = (int *)myalloc(treesize,sizeof(*parent));
+						parent = myalloc(treesize,sizeof(*parent));
 						if(name == 0 || left == 0 || right == 0 || parent == 0 || nullstr == 0)
 							error("Too little core for parse tree");
 						return(freturn(DELIM));

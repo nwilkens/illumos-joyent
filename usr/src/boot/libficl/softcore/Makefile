@@ -13,12 +13,12 @@
 # Copyright 2018 Toomas Soome <tsoome@me.com>
 #
 
-include $(SRC)/Makefile.master
+include $(SRC)/boot/Makefile.master
 
 install all: softcore.c
 
 SOFTCORE=	$(SRC)/common/ficl/softcore
-PROG=		$(ONBLD_TOOLS)/bin/$(MACH)/makesoftcore
+PROG=		$(ONBLD_TOOLS)/bin/$(NATIVE_MACH)/makesoftcore
 
 #
 # not needed: file access

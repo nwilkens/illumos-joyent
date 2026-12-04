@@ -134,7 +134,7 @@ main(int argc, char **argv)
 	(void)setlocale(LC_ALL, "");
 	setbuf(stdout,obuf);
 	while((c = getopt(argc, argv,
-		"C:E:H:I:O:S:abe:fg:hikl:mn:o:qrs:tu:v")) != EOF) {
+	    "C:E:H:I:O:S:abe:fg:hikl:mn:o:qrs:tu:v")) != EOF) {
 		switch(c) {
 		case 'C':
 			sscanf(optarg,"%lf",&cpucut);
@@ -209,7 +209,7 @@ main(int argc, char **argv)
 					fprintf(stderr, "%s: Unknown user %s\n", argv[0], optarg);
 					exit(1);
 				}
- 				if ((pw = getpwuid(uidval)) == NULL) {
+				if ((pw = getpwuid(uidval)) == NULL) {
 					fprintf(stderr, "%s: Unknown user %s\n", argv[0], optarg);
 					exit(1);
 				}
@@ -556,7 +556,7 @@ println(void)
 	    a->ac_tty != 0xffff? devtolin(a->ac_tty):"?");
 #else
 	fprintf(stdout, " %-*.*s", OUTPUT_LSZ, OUTPUT_LSZ,
-	    a->ac_tty != (dev_t)-1? devtolin(a->ac_tty):"?");
+	    a->ac_tty != (dev32_t)-1 ? devtolin(a->ac_tty) : "?");
 #endif
 	t = a->ac_btime;
 	cftime(time_buf, DATE_FMT1, &t);

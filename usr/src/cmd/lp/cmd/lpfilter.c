@@ -28,6 +28,7 @@
 /*	  All Rights Reserved  	*/
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <string.h>
 #include <locale.h>
@@ -397,7 +398,7 @@ int			add_filter (filter, input)
 			return (1);
 		}
 
-		store = (FILTER *)malloc((nfilters + 1) * sizeof(FILTER));
+		store = malloc((nfilters + 1) * sizeof(FILTER));
 		if (!store) {
 			LP_ERRMSG (ERROR, E_LP_MALLOC);
 			return (1);
@@ -425,7 +426,7 @@ int			add_filter (filter, input)
 
 	} else {
 
-		store = (FILTER *)malloc(2 * sizeof(FILTER));
+		store = malloc(2 * sizeof(FILTER));
 		if (!store) {
 			LP_ERRMSG (ERROR, E_LP_MALLOC);
 			return (1);
@@ -614,7 +615,7 @@ int			reload_filter (filter)
 
 	if (STREQU(NAME_ALL, filter)) {
 
-		store = (FILTER *)malloc((nfilters + 1) * sizeof(FILTER));
+		store = malloc((nfilters + 1) * sizeof(FILTER));
 		if (!store) {
 			LP_ERRMSG (ERROR, E_LP_MALLOC);
 			return (1);
@@ -642,7 +643,7 @@ int			reload_filter (filter)
 
 	} else {
 
-		store = (FILTER *)malloc(2 * sizeof(FILTER));
+		store = malloc(2 * sizeof(FILTER));
 		if (!store) {
 			LP_ERRMSG (ERROR, E_LP_MALLOC);
 			return (1);

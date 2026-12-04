@@ -29,7 +29,6 @@ set name=pkg.fmri value=pkg:/service/resource-pools@$(PKGVERS)
 set name=pkg.summary value="Resource Pools"
 set name=pkg.description value="core software for resource pools"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=lib variant.opensolaris.zone=global
 dir  path=lib/svc variant.opensolaris.zone=global
 dir  path=lib/svc/manifest group=sys variant.opensolaris.zone=global
@@ -49,9 +48,9 @@ dir  path=usr/kernel/drv/$(ARCH64) group=sys
 file path=usr/kernel/drv/$(ARCH64)/pool group=sys
 file path=usr/kernel/drv/pool.conf group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libpool.so target=libpool.so.1
-file path=usr/lib/$(ARCH64)/libpool.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libpool.so target=libpool.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libpool.so.1
 link path=usr/lib/libpool.so target=./libpool.so.1
 file path=usr/lib/libpool.so.1
 dir  path=usr/lib/rcm

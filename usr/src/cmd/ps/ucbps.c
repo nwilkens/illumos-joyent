@@ -41,8 +41,6 @@
  * ps -- print things about processes.
  */
 
-#define	_SYSCALL32
-
 #include <stdio.h>
 #include <ctype.h>
 #include <string.h>

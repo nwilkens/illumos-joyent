@@ -15,6 +15,8 @@
 
 .PARALLEL: $(SUBDIRS)
 
+include $(SRC)/Makefile.master
+
 SUBDIRS = cmd i2csimd runfiles tests
 CHKSUBDIRS = runfiles
 

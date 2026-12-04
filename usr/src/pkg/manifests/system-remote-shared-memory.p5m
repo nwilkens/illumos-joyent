@@ -28,7 +28,6 @@ set name=pkg.fmri value=pkg:/system/remote-shared-memory@$(PKGVERS)
 set name=pkg.summary value="Remote Shared Memory"
 set name=pkg.description value="Remote Shared Memory API Library, Driver"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/kernel group=sys
 dir  path=usr/kernel/drv group=sys
@@ -36,9 +35,9 @@ dir  path=usr/kernel/drv/$(ARCH64) group=sys
 file path=usr/kernel/drv/$(ARCH64)/rsm group=sys
 file path=usr/kernel/drv/rsm.conf group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/librsm.so target=librsm.so.2
-file path=usr/lib/$(ARCH64)/librsm.so.2
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/librsm.so target=librsm.so.2
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/librsm.so.2
 link path=usr/lib/librsm.so target=librsm.so.2
 file path=usr/lib/librsm.so.2
 dir  path=usr/share/man

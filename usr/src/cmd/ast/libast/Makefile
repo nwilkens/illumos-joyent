@@ -30,7 +30,7 @@ SHELL= /usr/bin/ksh93
 
 include		$(SRC)/lib/Makefile.lib
 
-SUBDIRS= $(MACH)
+$(BUILD32)SUBDIRS = $(MACH)
 $(BUILD64)SUBDIRS += $(MACH64)
 
 all :=		TARGET= all
@@ -51,7 +51,9 @@ include Makefile.defs
 HDRS= $(HEADERINSTALL)
 HDRDIR32= $(MACH)/ast
 HDRDIR64= $(MACH64)/ast
-include ../Makefile.asthdr
+
+$(NOT_AARCH64_BLD)include ../Makefile.asthdr
+$(AARCH64_BLD)include ../Makefile.asthdr.64only
 
 install_h: $(SUBDIRS) .WAIT $(ROOTHDRS)
 install: install_h

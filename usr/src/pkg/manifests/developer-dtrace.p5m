@@ -29,12 +29,13 @@
 # Copyright (c) 2012 by Delphix. All rights reserved.
 #
 
+$(JAVA_ONLY)$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libdtrace_jni.so target=libdtrace_jni.so.1
+$(JAVA_ONLY)$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libdtrace_jni.so.1
 set name=pkg.fmri value=pkg:/developer/dtrace@$(PKGVERS)
 set name=pkg.summary value="DTrace Clients"
 set name=pkg.description value="Dynamic Tracing (DTrace) Clients"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/demo
 dir  path=usr/demo/dtrace
@@ -147,18 +148,19 @@ file path=usr/include/sys/fasttrap_isa.h
 file path=usr/include/sys/lockstat.h
 file path=usr/include/sys/sdt.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libdtrace.so target=libdtrace.so.1
-file path=usr/lib/$(ARCH64)/libdtrace.so.1
-link path=usr/lib/$(ARCH64)/libdtrace_jni.so target=libdtrace_jni.so.1
-file path=usr/lib/$(ARCH64)/libdtrace_jni.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libdtrace.so target=libdtrace.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libdtrace.so.1
 dir  path=usr/lib/devfsadm group=sys
 dir  path=usr/lib/devfsadm/linkmod group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_dtrace_link.so group=sys
 dir  path=usr/lib/dtrace
-dir  path=usr/lib/dtrace/64
-file path=usr/lib/dtrace/64/drti.o mode=0444
-file path=usr/lib/dtrace/64/libdtrace_forceload.so mode=0555
+$(MULTILIB_ONLY)dir path=usr/lib/dtrace/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/dtrace/$(ARCH64)/drti.o mode=0444
+$(MULTILIB_ONLY)file path=usr/lib/dtrace/$(ARCH64)/libdtrace_forceload.so \
+    mode=0555
+$(MULTILIB_ONLY)link path=usr/lib/dtrace/64 target=$(ARCH64)
+$(NOT_MULTILIB)link path=usr/lib/dtrace/64 target=.
 file path=usr/lib/dtrace/drti.o mode=0444
 file path=usr/lib/dtrace/errno.d mode=0444
 file path=usr/lib/dtrace/fc.d mode=0444
@@ -182,8 +184,8 @@ file path=usr/lib/dtrace/udp.d mode=0444
 file path=usr/lib/dtrace/unistd.d mode=0444
 link path=usr/lib/libdtrace.so target=libdtrace.so.1
 file path=usr/lib/libdtrace.so.1
-link path=usr/lib/libdtrace_jni.so target=libdtrace_jni.so.1
-file path=usr/lib/libdtrace_jni.so.1
+$(JAVA_ONLY)link path=usr/lib/libdtrace_jni.so target=libdtrace_jni.so.1
+$(JAVA_ONLY)file path=usr/lib/libdtrace_jni.so.1
 dir  path=usr/lib/mdb group=sys
 dir  path=usr/lib/mdb/kvm group=sys
 dir  path=usr/lib/mdb/kvm/$(ARCH64) group=sys
@@ -191,7 +193,7 @@ file path=usr/lib/mdb/kvm/$(ARCH64)/dtrace.so group=sys mode=0555
 dir  path=usr/lib/mdb/raw group=sys
 dir  path=usr/lib/mdb/raw/$(ARCH64) group=sys
 file path=usr/lib/mdb/raw/$(ARCH64)/dof.so group=sys mode=0555
-file path=usr/lib/mdb/raw/dof.so group=sys mode=0555
+$(MULTILIB_ONLY)file path=usr/lib/mdb/raw/dof.so group=sys mode=0555
 dir  path=usr/sbin
 dir  path=usr/sbin/$(ARCH64)
 link path=usr/sbin/$(ARCH64)/dtrace target=../../sbin/dtrace
@@ -204,8 +206,8 @@ file path=usr/sbin/lockstat mode=0555
 file path=usr/sbin/plockstat mode=0555
 dir  path=usr/share
 dir  path=usr/share/lib
-dir  path=usr/share/lib/java group=sys
-file path=usr/share/lib/java/dtrace.jar group=sys
+$(JAVA_ONLY)dir path=usr/share/lib/java group=sys
+$(JAVA_ONLY)file path=usr/share/lib/java/dtrace.jar group=sys
 dir  path=usr/share/man/man3lib
 file path=usr/share/man/man3lib/libdtrace.3lib
 dir  path=usr/share/man/man8

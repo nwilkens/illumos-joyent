@@ -30,18 +30,17 @@ set name=pkg.fmri value=pkg:/diagnostic/cpu-counters@$(PKGVERS)
 set name=pkg.summary value="CPU Performance Counter libraries and utilities"
 set name=pkg.description value="CPU Performance Counter libraries and utilities"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/bin
-link path=usr/bin/$(ARCH64)/cputrack target=../../bin/cputrack
-file path=usr/bin/cputrack mode=0555
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/cputrack target=../../bin/cputrack
+$(not_aarch64)file path=usr/bin/cputrack mode=0555
 dir  path=usr/include
-file path=usr/include/libcpc.h
-file path=usr/include/libpctx.h
+$(not_aarch64)file path=usr/include/libcpc.h
+$(not_aarch64)file path=usr/include/libpctx.h
 dir  path=usr/include/sys
 dir  path=usr/kernel group=sys
-dir  path=usr/kernel/pcbe group=sys
-dir  path=usr/kernel/pcbe/$(ARCH64) group=sys
+$(not_aarch64)dir path=usr/kernel/pcbe group=sys
+$(not_aarch64)dir path=usr/kernel/pcbe/$(ARCH64) group=sys
 $(i386_ONLY)file path=usr/kernel/pcbe/$(ARCH64)/pcbe.AuthenticAMD group=sys \
     mode=0755
 $(i386_ONLY)file path=usr/kernel/pcbe/$(ARCH64)/pcbe.GenuineIntel.15 group=sys \
@@ -135,17 +134,17 @@ $(i386_ONLY)link path=usr/kernel/pcbe/amd64/pcbe.GenuineIntel.6.94 \
 $(i386_ONLY)link path=usr/kernel/pcbe/amd64/pcbe.GenuineIntel.6.95 \
     target=pcbe.GenuineIntel.6.15
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libcpc.so target=./libcpc.so.1
-file path=usr/lib/$(ARCH64)/libcpc.so.1
-link path=usr/lib/$(ARCH64)/libpctx.so target=./libpctx.so.1
-file path=usr/lib/$(ARCH64)/libpctx.so.1
-link path=usr/lib/libcpc.so target=./libcpc.so.1
-file path=usr/lib/libcpc.so.1
-link path=usr/lib/libpctx.so target=./libpctx.so.1
-file path=usr/lib/libpctx.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libcpc.so target=./libcpc.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libcpc.so.1
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libpctx.so target=./libpctx.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libpctx.so.1
+$(not_aarch64)link path=usr/lib/libcpc.so target=./libcpc.so.1
+$(not_aarch64)file path=usr/lib/libcpc.so.1
+$(not_aarch64)link path=usr/lib/libpctx.so target=./libpctx.so.1
+$(not_aarch64)file path=usr/lib/libpctx.so.1
 dir  path=usr/sbin
-file path=usr/sbin/cpustat mode=0555
+$(not_aarch64)file path=usr/sbin/cpustat mode=0555
 dir  path=usr/share/man/man1
 file path=usr/share/man/man1/cputrack.1
 dir  path=usr/share/man/man3cpc

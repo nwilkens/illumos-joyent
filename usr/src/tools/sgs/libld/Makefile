@@ -37,12 +37,13 @@ include		../Makefile.com
 # that and just make sure to find everything relative to the tools proto
 # area.
 #
-LDLIBS =	-L../libconv -lconv -L$(ROOTONBLDLIBMACH64) -llddbg -lelf -lc
-NATIVE_LIBS +=	libc.so
+LDLIBS =
 
-CPPFLAGS += -DUSE_LIBLD_MALLOC -I$(SRC)/lib/libc/inc \
-	    -I$(SRC)/uts/common/krtld -I$(SRC)/uts/sparc \
-	    -I$(SRC)/uts/common
+CPPFLAGS +=  -DUSE_LIBLD_MALLOC -I$(SRC)/lib/libc/inc \
+		    -I$(SRC)/uts/common/krtld -I$(SRC)/uts/sparc \
+		    -I$(SRC)/uts/common
+LDLIBS +=	-L../libconv -lconv -L$(ROOTONBLDLIBMACH64) -llddbg -lelf -lc
+ADJUNCT_LIBS +=	libc.so
 
 DYNFLAGS +=	$(VERSREF) '-Wl,-R$$ORIGIN'
 

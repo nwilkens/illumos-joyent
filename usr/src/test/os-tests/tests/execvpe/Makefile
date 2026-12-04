@@ -13,6 +13,8 @@
 # Copyright 2025 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 PROGS = \
 	execvpe-test
 
@@ -20,13 +22,13 @@ DATA = \
 	execvpe-script \
 	execvpe-noperm
 
-PROGS32 = $(PROGS:%=%.32)
+$(BUILD32)PROGS32 = $(PROGS:%=%.32)
 PROGS64 = $(PROGS:%=%.64)
 
 ROOTOPTDIR = $(ROOT)/opt/os-tests/tests
 ROOTOPTEXECVPE = $(ROOTOPTDIR)/execvpe
-ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTEXECVPE)/%) \
-	$(PROGS64:%=$(ROOTOPTEXECVPE)/%) \
+ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTEXECVPE)/32/%) \
+	$(PROGS64:%=$(ROOTOPTEXECVPE)/64/%) \
 	$(SCRIPTS:%=$(ROOTOPTEXECVPE)/%)
 ROOTOPTDATA = $(DATA:%=$(ROOTOPTEXECVPE)/%)
 
@@ -55,6 +57,18 @@ $(ROOTOPTDIR):
 
 $(ROOTOPTEXECVPE): $(ROOTOPTDIR)
 	$(INS.dir)
+
+$(ROOTOPTEXECVPE)/32: $(ROOTOPTEXECVPE)
+	$(INS.dir)
+
+$(ROOTOPTEXECVPE)/64: $(ROOTOPTEXECVPE)
+	$(INS.dir)
+
+$(ROOTOPTEXECVPE)/32/%: % $(ROOTOPTEXECVPE)/32
+	$(INS.file)
+
+$(ROOTOPTEXECVPE)/64/%: % $(ROOTOPTEXECVPE)/64
+	$(INS.file)
 
 $(ROOTOPTEXECVPE)/%: %
 	$(INS.file)

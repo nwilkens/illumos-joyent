@@ -30,13 +30,12 @@ set name=pkg.description \
     value="SNIA iSCSI Managment API plugin library for iSCSI adapters"
 set name=info.classification \
     value="org.opensolaris.category.2008:Applications/Plug-ins and Run-times"
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys
 dir  path=usr group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libsun_ima.so target=libsun_ima.so.1
-file path=usr/lib/$(ARCH64)/libsun_ima.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libsun_ima.so target=libsun_ima.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libsun_ima.so.1
 link path=usr/lib/libsun_ima.so target=libsun_ima.so.1
 file path=usr/lib/libsun_ima.so.1
 legacy pkg=SUNWima \

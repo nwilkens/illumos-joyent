@@ -49,7 +49,7 @@ CPPFLAGS +=	-I ../common -I$(ADJUNCT_PROTO)/usr/include/libxml2
 LDFLAGS +=	$(MAPOPTS)
 
 LDLIBS += -lxml2 -lscf -ll -luutil -lumem -lmd -lnvpair -ltecla
-NATIVE_LIBS += libxml2.so
+ADJUNCT_LIBS += libxml2.so
 
 # because of labels from yacc
 svccfg_lex.o svccfg_grammar.o := CCVERBOSE =

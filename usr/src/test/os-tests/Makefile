@@ -13,6 +13,8 @@
 # Copyright (c) 2012 by Delphix. All rights reserved.
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS = cmd runfiles tests doc

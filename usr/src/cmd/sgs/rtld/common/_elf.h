@@ -67,11 +67,11 @@ extern	void	elf_plt_init(void *, caddr_t);
 extern	void	elf_plt2_init(uint_t *, Rt_map *);
 #endif
 extern	int	elf_reloc(Rt_map *, uint_t, int *, APlist **);
-extern	void	elf_reloc_bad(Rt_map *, void *, uchar_t, ulong_t,
+extern	void	elf_reloc_bad(Rt_map *, void *, Word, ulong_t,
 		    ulong_t);
 extern	int	elf_reloc_error(Rt_map *, const char *, void *, uint_t);
 extern	int	elf_rtld_load();
-extern	long	elf_static_tls(Rt_map *, Sym *, void *, uchar_t, char *,
+extern	long	elf_static_tls(Rt_map *, Sym *, void *, Word, char *,
 		    ulong_t, long);
 extern	Fct	*elf_verify(caddr_t, size_t, Fdesc *, const char *, Rej_desc *);
 extern	int	elf_verify_vers(const char *, Rt_map *, Rt_map *);
@@ -109,6 +109,7 @@ typedef struct _rt_elf_private {
 	ulong_t		e_relent;	/* size of base reloc entry */
 	ulong_t		e_movesz;	/* size of movetabs */
 	ulong_t		e_moveent;	/* size of base movetab entry */
+	Boolean		e_hasstattls;	/* Static TLS exists  */
 	ulong_t		e_tlsstatoff;	/* TLS offset into static block */
 	void		*e_movetab;	/* movetable address */
 	Phdr		*e_pttls;	/* PT_TLS */
@@ -145,6 +146,7 @@ typedef struct _rt_elf_private {
 #define	SUNWSYMSZ(X)		(((Rt_elfp *)(X)->rt_priv)->e_sunwsymsz)
 #define	PTTLS(X)		(((Rt_elfp *)(X)->rt_priv)->e_pttls)
 #define	PTUNWIND(X)		(((Rt_elfp *)(X)->rt_priv)->e_ptunwind)
+#define	HASSTATTLS(X)		(((Rt_elfp *)(X)->rt_priv)->e_hasstattls)
 #define	TLSSTATOFF(X)		(((Rt_elfp *)(X)->rt_priv)->e_tlsstatoff)
 #define	PLTRELSZ(X)		(((Rt_elfp *)(X)->rt_priv)->e_pltrelsize)
 #define	RELSZ(X)		(((Rt_elfp *)(X)->rt_priv)->e_relsz)

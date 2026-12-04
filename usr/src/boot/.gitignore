@@ -22,10 +22,12 @@
 */amd64/x86
 */i386/machine
 */i386/x86
+*/arm64/machine
 efi/*/amd64/machine
 efi/*/amd64/x86
 efi/*/i386/machine
 efi/*/i386/x86
+efi/*/arm64/machine
 i386/*/machine
 i386/*/x86
 
@@ -45,11 +47,14 @@ libsa/amd64/*.[ch]
 libsa/i386/*.[ch]
 efi/loader/amd64/*.[ch]
 efi/loader/i386/*.[ch]
+efi/loader/arm64/*.[ch]
 
 i386/loader/8x16.c
 i386/loader/vers.c
+arm64/loader/vers.c
 libficl/softcore/softcore.c
 libsa/amd64/sha1-x86_64.S
+libsa/arm64/*.[ch]
 
 userboot/.gdb_history
 userboot/libficl/amd64/machine

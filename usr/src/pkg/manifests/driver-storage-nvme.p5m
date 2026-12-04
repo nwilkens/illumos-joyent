@@ -30,7 +30,7 @@ set name=pkg.summary value="NVMe driver"
 set name=pkg.description \
     value="Driver for NVM Express compliant storage devices"
 set name=info.classification value=org.opensolaris.category.2008:System/Hardware
-set name=variant.arch value=i386
+set name=org.illumos.for-arch value=aarch64 value=i386
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
@@ -61,13 +61,13 @@ file path=usr/include/sys/nvme/wdc_sn65x.h
 file path=usr/include/sys/nvme/wdc_sn840.h
 file path=usr/include/sys/nvme/wdc_sn861.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libnvme.so target=libnvme.so.1
-file path=usr/lib/$(ARCH64)/libnvme.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libnvme.so target=libnvme.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libnvme.so.1
 link path=usr/lib/libnvme.so target=libnvme.so.1
 file path=usr/lib/libnvme.so.1
 dir  path=usr/sbin
-file path=usr/sbin/nvmeadm mode=0555
+$(not_aarch64)file path=usr/sbin/nvmeadm mode=0555
 dir  path=usr/share
 dir  path=usr/share/man
 dir  path=usr/share/man/man4d

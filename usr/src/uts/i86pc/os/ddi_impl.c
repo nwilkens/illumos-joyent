@@ -142,34 +142,6 @@ static kmutex_t		ctgmutex;
  */
 pfn_t	ddiphysmin = 2;
 
-static void
-check_driver_disable(void)
-{
-	int proplen = 128;
-	char *prop_name;
-	char *drv_name, *propval;
-	major_t major;
-
-	prop_name = kmem_alloc(proplen, KM_SLEEP);
-	for (major = 0; major < devcnt; major++) {
-		drv_name = ddi_major_to_name(major);
-		if (drv_name == NULL)
-			continue;
-		(void) snprintf(prop_name, proplen, "disable-%s", drv_name);
-		if (ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
-		    DDI_PROP_DONTPASS, prop_name, &propval) == DDI_SUCCESS) {
-			if (strcmp(propval, "true") == 0) {
-				devnamesp[major].dn_flags |= DN_DRIVER_REMOVED;
-				cmn_err(CE_NOTE, "driver %s disabled",
-				    drv_name);
-			}
-			ddi_prop_free(propval);
-		}
-	}
-	kmem_free(prop_name, proplen);
-}
-
-
 /*
  * Configure the hardware on the system.
  * Called before the rootfs is mounted
@@ -462,7 +434,7 @@ impl_xlate_intrs(dev_info_t *child, int *in,
 	 * "interrupts" property.
 	 */
 	inpri = NULL;
-	if ((ddi_getprop(DDI_DEV_T_ANY, child, DDI_PROP_DONTPASS,
+	if ((ddi_prop_get_int(DDI_DEV_T_ANY, child, DDI_PROP_DONTPASS,
 	    "ignore-hardware-nodes", -1) != -1) || ignore_hardware_nodes) {
 		/* the old style "interrupts" property... */
 
@@ -727,10 +699,10 @@ impl_sunbus_name_child(dev_info_t *child, char *name, int namelen)
 	}
 
 	name[0] = '\0';
-	if (sparc_pd_getnreg(child) > 0) {
+	if (i_ddi_pd_getnreg(child) > 0) {
 		(void) snprintf(name, namelen, "%x,%x",
-		    (uint_t)sparc_pd_getreg(child, 0)->regspec_bustype,
-		    (uint_t)sparc_pd_getreg(child, 0)->regspec_addr);
+		    (uint_t)i_ddi_pd_getreg(child, 0)->regspec_bustype,
+		    (uint_t)i_ddi_pd_getreg(child, 0)->regspec_addr);
 	}
 
 	return (DDI_SUCCESS);
@@ -2131,7 +2103,7 @@ x86_old_bootpath_name_addr_match(dev_info_t *cdip, char *caddr, char *naddr)
 
 	if ((ddi_getlongprop(DDI_DEV_T_ANY, cdip, DDI_PROP_DONTPASS,
 	    "devconf-addr", (caddr_t)&daddr, &dlen) == DDI_PROP_SUCCESS) &&
-	    (ddi_getprop(DDI_DEV_T_ANY, cdip, DDI_PROP_DONTPASS,
+	    (ddi_prop_get_int(DDI_DEV_T_ANY, cdip, DDI_PROP_DONTPASS,
 	    "ignore-hardware-nodes", -1) != -1)) {
 		if (strcmp(daddr, caddr) == 0) {
 			return (DDI_SUCCESS);
@@ -2253,7 +2225,7 @@ x86_old_bootpath_name_addr_match(dev_info_t *cdip, char *caddr, char *naddr)
 	if (((lkupname = ddi_get_name(cdip)) != NULL) &&
 	    (strcmp(bootdev_module, lkupname) == 0 ||
 	    strcmp(bootdev_oldmod, lkupname) == 0) &&
-	    ((ddi_getprop(DDI_DEV_T_ANY, cdip, DDI_PROP_DONTPASS,
+	    ((ddi_prop_get_int(DDI_DEV_T_ANY, cdip, DDI_PROP_DONTPASS,
 	    "ignore-hardware-nodes", -1) != -1) ||
 	    ignore_hardware_nodes) &&
 	    strcmp(bootdev_newaddr, caddr) == 0 &&
@@ -2630,11 +2602,6 @@ impl_setup_ddi(void)
 
 	/* Copy console font if provided by boot. */
 	get_console_font();
-
-	/*
-	 * Check for administratively disabled drivers.
-	 */
-	check_driver_disable();
 
 #if !defined(__xpv)
 	if (!post_fastreboot && BOP_GETPROPLEN(bootops, "efi-systab") < 0)

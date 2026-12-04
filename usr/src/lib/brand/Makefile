@@ -23,17 +23,32 @@
 # Copyright 2019 Joyent, Inc.
 # Copyright 2025 MNX Cloud, Inc.
 #
-include ../../Makefile.master
+
+include $(SRC)/Makefile.master
 
 .PARALLEL:
 
-i386_SUBDIRS= bhyve kvm lx
-i386_MSGSUBDIRS= lx
 
-SUBDIRS= shared .WAIT sn1 solaris10 ipkg labeled \
-    jcommon joyent joyent-minimal builder $($(MACH)_SUBDIRS)
+# XXXARM: Actual brand support not yet ported (and only sn1 practical)
+i386_SUBDIRS = bhyve kvm lx solaris10 labeled sn1
+sparc_SUBDIRS = solaris10 labeled sn1
 
-MSGSUBDIRS= solaris10 shared $($(MACH)_MSGSUBDIRS)
+SUBDIRS =	\
+	shared	\
+	.WAIT	\
+	ipkg	\
+	jcommon	\
+	joyent	\
+	joyent-minimal	\
+	builder	\
+	$($(MACH)_SUBDIRS)
+
+i386_MSGSUBDIRS = lx solaris10
+sparc_MSGSUBDIRS = solaris10
+
+MSGSUBDIRS =	\
+	shared	\
+	$($(MACH)_MSGSUBDIRS)
 
 all :=		TARGET= all
 install :=	TARGET= install

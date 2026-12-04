@@ -24,24 +24,25 @@
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  *
- * Copyright 2018 Richard Lowe.
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2023 Richard Lowe.
  * Copyright 2025 Oxide Computer Company
  */
 
 /*
- * Wrapper for the GNU C compiler to make it accept the Sun C compiler
- * arguments where possible.
+ * Wrap the C compiler to run multiple versions for code quality and compiler
+ * migration reasons.
  *
- * Since the translation is inexact, this is something of a work-in-progress.
- *
+ * Historically also translate flags for the GNU C compiler to make it accept
+ * the Sun C compiler arguments where possible (this is being phased out.  Do
+ * not add more)
  */
 
 /*
  * If you modify this file, you must increment CW_VERSION.  This is a semver,
  * incompatible changes should bump the major, anything else the minor.
  */
-#define	CW_VERSION	"10.0"
+#define	CW_VERSION	"11.0"
 
 /*
  * -#		Verbose mode
@@ -85,9 +86,7 @@
  * -xarch=<a>	Specify target architecture instruction set
  * -xbuiltin[=<b>] When profitable inline, or substitute intrinisic functions
  *		for system functions, b={%all,%none}
- * -xchip=<c>	Specify the target processor for use by the optimizer
  * -xO<n>	Generate optimized code (n={1|2|3|4|5})
- * -xtarget=<t>	Specify target system for optimization
  * -YI,<dir>	Specify <dir> for location of headers
  */
 
@@ -134,9 +133,7 @@
  * -Xs				-traditional -std=c89
  * -xarch=<a>			table
  * -xbuiltin[=<b>]		-fbuiltin (-fno-builtin otherwise)
- * -xchip=<c>			table
  * -xO<n>			-O<n>
- * -xtarget=<t>			table
  * -xtransition			-Wtransition
  * -YI,<dir>			-nostdinc -I<dir>
  */
@@ -206,7 +203,7 @@ typedef struct {
 typedef struct cw_ictx {
 	struct cw_ictx	*i_next;
 	cw_compiler_t	*i_compiler;
-	char		*i_linker;
+	const char	*i_linker;
 	struct aelist	*i_ae;
 	uint32_t	i_flags;
 	int		i_oldargc;
@@ -226,52 +223,6 @@ typedef struct cw_ictx {
 #define	SS12		0x200	/* Studio 12 */
 
 #define	TRANS_ENTRY	5
-/*
- * Translation table definition for the -xarch= flag. The "x_arg"
- * value is translated into the appropriate gcc flags according
- * to the values in x_trans[n]. The x_flags indicates what compiler
- * is being used and what flags have been set via the use of
- * "x_arg".
- */
-typedef struct xarch_table {
-	char	*x_arg;
-	int	x_flags;
-	char	*x_trans[TRANS_ENTRY];
-} xarch_table_t;
-
-/*
- * The translation table for the -xarch= flag used in the Studio compilers.
- */
-static const xarch_table_t xtbl[] = {
-#if defined(__x86)
-	{ "generic",	SS11, {NULL} },
-	{ "generic64",	(SS11|M64), { "-m64", "-mtune=opteron" } },
-	{ "amd64",	(SS11|M64), { "-m64", "-mtune=opteron" } },
-	{ "386",	SS11,	{ "-march=i386" } },
-	{ "pentium_pro", SS11,	{ "-march=pentiumpro" } },
-	{ "sse",	SS11, { "-msse", "-mfpmath=sse" } },
-	{ "sse2",	SS11, { "-msse2", "-mfpmath=sse" } },
-#endif
-};
-
-static int xtbl_size = sizeof (xtbl) / sizeof (xarch_table_t);
-
-static const char *xchip_tbl[] = {
-#if defined(__x86)
-	"386",		"-mtune=i386", NULL,
-	"486",		"-mtune=i486", NULL,
-	"pentium",	"-mtune=pentium", NULL,
-	"pentium_pro",  "-mtune=pentiumpro", NULL,
-#endif
-	NULL,		NULL
-};
-
-static const char *xtarget_tbl[] = {
-#if defined(__x86)
-	"pentium_pro",	"-march=pentiumpro", NULL,
-#endif	/* __x86 */
-	NULL,		NULL
-};
 
 static void
 nomem(void)
@@ -370,53 +321,6 @@ usage(void)
 	exit(2);
 }
 
-static int
-xlate_xtb(struct aelist *h, const char *xarg)
-{
-	int	i, j;
-
-	for (i = 0; i < xtbl_size; i++) {
-		if (strcmp(xtbl[i].x_arg, xarg) == 0)
-			break;
-	}
-
-	/*
-	 * At the end of the table and so no matching "arg" entry
-	 * found and so this must be a bad -xarch= flag.
-	 */
-	if (i == xtbl_size)
-		error(xarg);
-
-	for (j = 0; j < TRANS_ENTRY; j++) {
-		if (xtbl[i].x_trans[j] != NULL)
-			newae(h, xtbl[i].x_trans[j]);
-		else
-			break;
-	}
-	return (xtbl[i].x_flags);
-
-}
-
-static void
-xlate(struct aelist *h, const char *xarg, const char **table)
-{
-	while (*table != NULL && strcmp(xarg, *table) != 0) {
-		while (*table != NULL)
-			table++;
-		table++;
-	}
-
-	if (*table == NULL)
-		error(xarg);
-
-	table++;
-
-	while (*table != NULL) {
-		newae(h, *table);
-		table++;
-	}
-}
-
 /*
  * The compiler wants the output file to end in appropriate extension.  If
  * we're generating a name from whole cloth (path == NULL), we assume that
@@ -493,7 +397,6 @@ do_gcc(cw_ictx_t *ctx)
 	int nolibc = 0;
 	int in_output = 0, seen_o = 0, src_files = 0;
 	cw_op_t op = CW_O_LINK;
-	char *model = NULL;
 	char *nameflag;
 	int mflag = 0;
 	bool seen_cstd = false, check_cstd = false;
@@ -682,9 +585,6 @@ do_gcc(cw_ictx_t *ctx)
 			}
 			if (strcmp(arg, "-m64") == 0) {
 				newae(ctx->i_ae, "-m64");
-#if defined(__x86)
-				newae(ctx->i_ae, "-mtune=opteron");
-#endif
 				mflag |= M64;
 				break;
 			}
@@ -772,10 +672,6 @@ do_gcc(cw_ictx_t *ctx)
 				error(arg);
 			switch (arg[2]) {
 			case 'a':
-				if (strncmp(arg, "-xarch=", 7) == 0) {
-					mflag |= xlate_xtb(ctx->i_ae, arg + 7);
-					break;
-				}
 				error(arg);
 				break;
 			case 'b':
@@ -797,25 +693,12 @@ do_gcc(cw_ictx_t *ctx)
 					newae(ctx->i_ae, "-std=gnu89");
 					break;
 				}
-				if (strncmp(arg, "-xchip=", 7) == 0) {
-					xlate(ctx->i_ae, arg + 7, xchip_tbl);
-					break;
-				}
 
 				error(arg);
 				break;
-#if defined(__x86)
 			case 'm':
-				if (strcmp(arg, "-xmodel=kernel") == 0) {
-					newae(ctx->i_ae, "-ffreestanding");
-					newae(ctx->i_ae, "-mno-red-zone");
-					model = "-mcmodel=kernel";
-					nolibc = 1;
-					break;
-				}
 				error(arg);
 				break;
-#endif	/* __x86 */
 			case 'O':
 				if (strncmp(arg, "-xO", 3) == 0) {
 					size_t len = strlen(arg);
@@ -845,13 +728,6 @@ do_gcc(cw_ictx_t *ctx)
 						nomem();
 					newae(ctx->i_ae, s);
 					free(s);
-					break;
-				}
-				error(arg);
-				break;
-			case 't':
-				if (strncmp(arg, "-xtarget=", 9) == 0) {
-					xlate(ctx->i_ae, arg + 9, xtarget_tbl);
 					break;
 				}
 				error(arg);
@@ -950,9 +826,6 @@ do_gcc(cw_ictx_t *ctx)
 		else if (op == CW_O_LINK && src_files == 0)
 			exit(0);
 	}
-
-	if (model != NULL)
-		newae(ctx->i_ae, model);
 	if (!nolibc)
 		newae(ctx->i_ae, "-lc");
 	if (!seen_o && (ctx->i_flags & CW_F_SHADOW)) {

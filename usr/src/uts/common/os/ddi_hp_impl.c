@@ -53,7 +53,7 @@
  * The goals of the hotplug framework are to provide common interfaces for nexus
  * drivers, device drivers, and userland programs to build a foundation for
  * implementing hotplug for a variety of devices. Notably, common support for
- * PCIe devices is available. See also: the nexus driver for PCIe devices at
+ * PCIe devices is available. See also: the i86 nexus driver for PCIe devices at
  * uts/i86pc/io/pciex/npe.c.
  *
  *
@@ -486,10 +486,10 @@ ddihp_cn_name_to_handle(dev_info_t *dip, char *cn_name)
 	ASSERT(DEVI_BUSY_OWNED(dip));
 
 	DDI_HP_IMPLDBG((CE_CONT, "ddihp_cn_name_to_handle: "
-	    "dip %p cn_name to find: %s", (void *)dip, cn_name));
+	    "dip %p cn_name to find: %s\n", (void *)dip, cn_name));
 	for (hdlp = DEVI(dip)->devi_hp_hdlp; hdlp; hdlp = hdlp->next) {
 		DDI_HP_IMPLDBG((CE_CONT, "ddihp_cn_name_to_handle: "
-		    "current cn_name: %s", hdlp->cn_info.cn_name));
+		    "current cn_name: %s\n", hdlp->cn_info.cn_name));
 
 		if (strcmp(cn_name, hdlp->cn_info.cn_name) == 0) {
 			/* found */
@@ -497,7 +497,7 @@ ddihp_cn_name_to_handle(dev_info_t *dip, char *cn_name)
 		}
 	}
 	DDI_HP_IMPLDBG((CE_CONT, "ddihp_cn_name_to_handle: "
-	    "failed to find cn_name"));
+	    "failed to find cn_name\n"));
 	return (NULL);
 }
 
@@ -607,7 +607,7 @@ ddihp_port_ops(ddi_hp_cn_handle_t *hdlp, ddi_hp_op_t op,
 				break;
 			default:
 				/* should never reach here */
-				ASSERT("unknown devinfo state");
+				panic("unknown devinfo state");
 			}
 			/*
 			 * Check DEVI(dip)->devi_state in case the node is
@@ -1165,7 +1165,7 @@ ddihp_port_upgrade_state(ddi_hp_cn_handle_t *hdlp,
 			break;
 		default:
 			/* should never reach here */
-			ASSERT("unknown devinfo state");
+			panic("unknown devinfo state");
 		}
 		curr_state = hdlp->cn_info.cn_state;
 		if (rv != DDI_SUCCESS) {
@@ -1245,7 +1245,7 @@ ddihp_port_downgrade_state(ddi_hp_cn_handle_t *hdlp,
 			break;
 		default:
 			/* should never reach here */
-			ASSERT("unknown devinfo state");
+			panic("unknown devinfo state");
 		}
 		curr_state = hdlp->cn_info.cn_state;
 		if (rv != DDI_SUCCESS) {
@@ -1304,7 +1304,7 @@ ddihp_check_status_prop(dev_info_t *dip)
 		if (strcmp(status_prop, "disabled") == 0) {
 			rv = B_FALSE;
 			DDI_HP_IMPLDBG((CE_CONT, "ddihp_check_status_prop "
-			    "(%s%d): device is in disabled state",
+			    "(%s%d): device is in disabled state\n",
 			    ddi_driver_name(dip), ddi_get_instance(dip)));
 		} else if (strncmp(status_prop, "fail", 4) == 0) {
 			rv = B_FALSE;

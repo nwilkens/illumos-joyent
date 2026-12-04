@@ -11,6 +11,7 @@
 
 # Copyright 2019, Richard Lowe.
 
+# XXXARM: Always build debug even though tools usually aren't.
 CPPFLAGS =	-I. -I$(SRCDIR) -I$(SRCDIR)/common \
-	-I$(SGSHOME)/include -I$(SGSHOME)/include/$(MACH) \
-	-I../include $(CPPFLAGS.native) -I$(ELFCAP) -DNATIVE_BUILD
+	-I$(SGSHOME)/include -I$(SGSHOME)/include/$(NATIVE_MACH) \
+	-I../include $(CPPFLAGS.native) -I$(ELFCAP) -DNATIVE_BUILD -DDEBUG

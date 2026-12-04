@@ -29,7 +29,7 @@ include $(SRC)/lib/Makefile.rootfs
 SRCDIR =	../common
 LDLIBS +=	-lc
 
-AVLDIR =	../../../common/avl
+AVLDIR =	$(SRC)/common/avl
 
 CPPFLAGS +=	-I$(SRCDIR) -I../../common/inc
 

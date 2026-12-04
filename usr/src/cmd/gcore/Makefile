@@ -29,7 +29,7 @@ PROG=	gcore
 include ../Makefile.cmd
 include ../Makefile.cmd.64
 
-ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
+$(NOT_AARCH64_BLD)ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
 
 CFLAGS	+= $(CCVERBOSE)
 

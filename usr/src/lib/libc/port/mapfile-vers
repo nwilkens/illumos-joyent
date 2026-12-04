@@ -79,6 +79,12 @@ $endif
 $if _x86 && _ELF64
 $add amd64
 $endif
+$if _arm && _ELF32
+$error Something is wrong with AArch64
+$endif
+$if _arm && _ELF64
+$add aarch64
+$endif
 
 SYMBOL_VERSION ILLUMOS_0.61 {
     protected:
@@ -704,7 +710,8 @@ SYMBOL_VERSION SUNW_1.23 {	# SunOS 5.11 (Solaris 11)
 					};
 				};
 
-$if _ELF32
+#XXXARM: This seems weird, but it's where it has been put as of now
+$if _ELF32 || aarch64
 	dl_iterate_phdr		{
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/ld.so.1;
@@ -715,7 +722,7 @@ $elif sparcv9
 				  FILTER = /usr/lib/sparcv9/ld.so.1;
 				};
 $elif amd64
-	dl_iterate_phdr	{
+	dl_iterate_phdr		{
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/amd64/ld.so.1;
 				};
@@ -1089,7 +1096,7 @@ $endif
 
 SYMBOL_VERSION SUNW_1.22 {	# SunOS 5.10 (Solaris 10)
     global:
-$if _ELF32
+$if _ELF32 || aarch64
 	dladdr		{ TYPE = FUNCTION; FILTER = /usr/lib/ld.so.1; };
 	dladdr1		{ TYPE = FUNCTION; FILTER = /usr/lib/ld.so.1; };
 	dlclose		{ TYPE = FUNCTION; FILTER = /usr/lib/ld.so.1; };
@@ -1981,7 +1988,7 @@ $if lf64
 	_xftw64;
 $endif
 
-$if _sparc
+$if _sparc || _arm
 	__flt_rounds;
 $endif
 } SUNW_0.9;
@@ -2140,12 +2147,20 @@ SYMBOL_VERSION SUNW_0.7 {	# SunOS 5.3 (Solaris 2.3)
 					  ALIAS = __ctype;
 					};
 				};
+$if aarch64
+	isnanf			{ TYPE = FUNCTION; FILTER = libm.so.0; };
+$else
 	isnanf			{ TYPE = FUNCTION; FILTER = libm.so.2; };
+$endif
 	lone			{ ASSERT = { TYPE = OBJECT; SIZE = 8; }; };
 	lten			{ ASSERT = { TYPE = OBJECT; SIZE = 8; }; };
 	lzero			{ ASSERT = { TYPE = OBJECT; SIZE = 8; }; };
 	memalign		{ FLAGS = NODIRECT; };
+$if aarch64
+	modff			{ TYPE = FUNCTION; FILTER = libm.so.0; };
+$else
 	modff			{ TYPE = FUNCTION; FILTER = libm.so.2; };
+$endif
 	nss_default_finders	{
 				  ASSERT = {
 					  TYPE = OBJECT;
@@ -2284,7 +2299,18 @@ $endif
 	_assert;
 	atoll;
 	brk;
+#
+# This is a concrete out-of-line definition of __builtin_alloca.  This seems
+# to have been to support compilers which did not in fact have alloca (a
+# dubious prospect) and in the way of all things became the kind of temporary
+# that lasts.
+#
+# Unfortunately on x86 and SPARC this became public, here, in Solaris 2.3. It
+# should not be added to further platforms.
+#
+$if _x86 || _sparc
 	__builtin_alloca;
+$endif
 	cftime;
 	closelog;
 	csetcol;
@@ -2636,7 +2662,11 @@ $endif
 			  FLAGS = NODIRECT;
 			};
 	free		{ FLAGS = NODIRECT; };
+$if aarch64
+	frexp		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+$else
 	frexp		{ TYPE = FUNCTION; FILTER = libm.so.2; };
+$endif
 	getdate_err	{ ASSERT = { TYPE = OBJECT; SIZE = 4; }; };
 	_getdate_err	{
 			  ASSERT = {
@@ -2647,21 +2677,39 @@ $endif
 	getenv;
 	__huge_val	{ ASSERT = { TYPE = OBJECT; SIZE = 8; }; };
 	__iob		{ ASSERT = { BINDING = WEAK; ALIAS = _iob; }; };
+
+$if aarch64
+	isnan		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	_isnan		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	isnand		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	_isnand		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	ldexp		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	logb		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+$else
 	isnan		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	_isnan		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	isnand		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	_isnand		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	ldexp		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	logb		{ TYPE = FUNCTION; FILTER = libm.so.2; };
+$endif
 	malloc		{ FLAGS = NODIRECT; };
 	memcmp;
 	memcpy;
 	memmove;
 	memset;
+
+$if aarch64
+	modf		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	_modf		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	nextafter	{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	_nextafter	{ TYPE = FUNCTION; FILTER = libm.so.0; };
+$else
 	modf		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	_modf		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	nextafter	{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	_nextafter	{ TYPE = FUNCTION; FILTER = libm.so.2; };
+$endif
 	_numeric	{ ASSERT = { TYPE = OBJECT; SIZE = 2; }; };
 	optarg		{
 			  ASSERT = {
@@ -2673,8 +2721,14 @@ $endif
 	optind		{ ASSERT = { TYPE = OBJECT; SIZE = 4; }; };
 	optopt		{ ASSERT = { TYPE = OBJECT; SIZE = 4; }; };
 	realloc		{ FLAGS = NODIRECT; };
+
+$if aarch64
+	scalb		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+	_scalb		{ TYPE = FUNCTION; FILTER = libm.so.0; };
+$else
 	scalb		{ TYPE = FUNCTION; FILTER = libm.so.2; };
 	_scalb		{ TYPE = FUNCTION; FILTER = libm.so.2; };
+$endif
 	timezone	{
 			  ASSERT = {
 				  TYPE = OBJECT;
@@ -3329,7 +3383,7 @@ $if amd64
 SYMBOL_VERSION SYSVABI_1.3 {
 $endif
     global:
-$if !_sparc
+$if _x86				#XXXARM
 	__flt_rounds	{ ASSERT = { TYPE = OBJECT; SIZE = 4; }; };
 $endif
 
@@ -3346,7 +3400,7 @@ $if !sparc32
 	_sbrk;
 $endif
 
-$if _x86
+$if _x86 || _arm
 	_fpstart;
 	__fpstart;
 $endif
@@ -3406,7 +3460,11 @@ SYMBOL_VERSION SUNWprivate_1.1 {
 				};
 	_isnanf			{
 				  TYPE = FUNCTION;
+$if aarch64
+				  FILTER = libm.so.0;
+$else
 				  FILTER = libm.so.2;
+$endif
 				};
 	__iswrune;
 	__libc_threaded		{
@@ -3424,7 +3482,11 @@ SYMBOL_VERSION SUNWprivate_1.1 {
 				};
 	_logb			{
 				  TYPE = FUNCTION;
+$if aarch64
+				  FILTER = libm.so.0;
+$else
 				  FILTER = libm.so.2;
+$endif
 				};
 	_lone			{
 				  FLAGS = NODYNSORT;
@@ -3464,7 +3526,11 @@ SYMBOL_VERSION SUNWprivate_1.1 {
 	_memset;
 	_modff			{
 				  TYPE = FUNCTION;
+$if aarch64
+				  FILTER = libm.so.0;
+$else
 				  FILTER = libm.so.2;
+$endif
 				};
 	__nan_read		{
 				  ASSERT = {
@@ -3625,7 +3691,7 @@ $endif
 				  FLAGS = NODIRECT;
 				};
 
-$if _ELF32
+$if _ELF32 || aarch64
 	_dladdr			{
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/ld.so.1;
@@ -3666,6 +3732,7 @@ $if _ELF32
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/ld.so.1;
 				};
+$if !aarch64
 	_sys_errlist		{
 				  ASSERT = {
 					  BINDING = WEAK;
@@ -3697,6 +3764,7 @@ $if _ELF32
 					  SIZE = 4;
 					};
 				};
+$endif
 $elif sparcv9
 	_dladdr			{
 				  TYPE = FUNCTION;
@@ -3848,10 +3916,12 @@ $endif
 	dbm_close_status;
 	dbm_do_nextkey;
 	dbm_setdefwrite;
+$if !aarch64			#XXXARM
 	_D_cplx_div;
 	_D_cplx_div_ix;
 	_D_cplx_div_rx;
 	_D_cplx_mul;
+$endif
 	defclose_r;
 	defcntl;
 	defcntl_r;
@@ -3866,10 +3936,12 @@ $endif
 	_errfp;
 	_errxfp;
 	exportfs;
+$if !aarch64			#XXXARM
 	_F_cplx_div;
 	_F_cplx_div_ix;
 	_F_cplx_div_rx;
 	_F_cplx_mul;
+$endif
 	__fgetwc_xpg5;
 	__fgetws_xpg5;
 	_findbuf;

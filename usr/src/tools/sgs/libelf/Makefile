@@ -29,7 +29,7 @@ include		../Makefile.com
 
 CONVLIBDIR =	-L../libconv
 SGSMSGTARG +=	$(SGSMSG32)
-NATIVE_LIBS +=	libc.so
+ADJUNCT_LIBS +=	libc.so
 
 CPPFLAGS +=	-I$(SRC)/cmd/sgs/libelf/common
 LDLIBS +=	$(CONVLIBDIR) -lconv

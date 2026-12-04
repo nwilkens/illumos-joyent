@@ -29,12 +29,12 @@ PROG=	plimit
 include ../Makefile.cmd
 include ../Makefile.cmd.64
 
-CFLAGS64	+= $(CCVERBOSE)
+CFLAGS		+= $(CCVERBOSE)
 CERRWARN	+= $(CNOWARN_UNINIT)
 
 LDLIBS	+= -lproc
 
-ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
+$(NOT_AARCH64_BLD)ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
 
 .KEEP_STATE:
 

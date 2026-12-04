@@ -28,14 +28,28 @@
 # Copyright 2022 Garrett D'Amore
 #
 
+include $(SRC)/Makefile.master
+
 PROG=		finger rdate ruptime rwho whois
 SUIDPROG=	rcp rlogin rsh
 ALL=		$(PROG) $(SUIDPROG)
 SRCS=		$(ALL:%=%.c)
 KCMDPROGS=	rcp rlogin rsh
 
-SUBDIRS=	chat dns-sd ftp nc netstat \
-		pppd pppdump pppstats rdist talk telnet tftp
+SUBDIRS=		\
+	chat		\
+	dns-sd		\
+	ftp		\
+	nc		\
+	netstat		\
+	pppd		\
+	pppdump		\
+	pppstats	\
+	rdist		\
+	talk		\
+	telnet		\
+	tftp
+
 SUBDIR1=	talk
 MSGSUBDIRS=	talk
 
@@ -112,7 +126,9 @@ ROOTREMSHSYMLINK=$(ROOT)/usr/bin/remsh
 all: $(ALL) $(SUBDIRS)
 
 install: all .WAIT $(ROOTPROG) $(ROOTSUIDPROG) \
-	$(SUBDIRS) $(ROOTSUNWRCP) $(ROOTRSHSYMLINK) $(ROOTREMSHSYMLINK)
+	$(SUBDIRS) $(ROOTSUNWRCP) $(ROOTREMSHSYMLINK)
+
+$(NOT_AARCH64_BLD)install: $(ROOTRSHSYMLINK)
 
 # Messaging - copy $POFILES to $POFILE to work with the parent directory
 # Makefile's '_msg' target.

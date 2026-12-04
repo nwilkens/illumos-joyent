@@ -48,7 +48,7 @@ CFLAGS += $(CCVERBOSE)
 CFLAGS64 += $(CCVERBOSE)
 LDFLAGS += $(ZLAZYLOAD) $(BDIRECT)
 LDLIBS = -lelf
-NATIVE_LIBS += libelf.so libc.so
+ADJUNCT_LIBS += libelf.so libc.so
 
 install all: $(PROG)
 

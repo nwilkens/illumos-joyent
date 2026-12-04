@@ -89,6 +89,7 @@
 #include <rpcsvc/yp_prot.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <rpcsvc/nis.h>
 #include "ypdefs.h"
 #include "yp_b.h"
@@ -344,6 +345,7 @@ set_output()
 		}
 	}
 }
+
 /*
  * This constructs a logging record.
  */
@@ -359,6 +361,7 @@ logprintf(char *fmt, ...)
 		(void) gettimeofday(&t, NULL);
 		(void) fprintf(stderr, "%19.19s: ", ctime(&t.tv_sec));
 	}
+
 	(void) vfprintf(stderr, fmt, ap);
 	va_end(ap);
 	fflush(stderr);

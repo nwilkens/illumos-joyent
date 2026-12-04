@@ -60,9 +60,10 @@ Target		ld_targ;
  * part of the path processing.
  */
 #if	defined(_ELF64)
-static char	def_Plibpath[] = "/lib/64:/usr/lib/64";
+static char	def_Plibpath[] = "$SYSROOT/lib/64:$SYSROOT/usr/lib/64";
 #else
-static char	def_Plibpath[] = "/usr/ccs/lib:/lib:/usr/lib";
+static char	def_Plibpath[] = "$SYSROOT/usr/ccs/lib:$SYSROOT/lib:"
+	"$SYSROOT/usr/lib";
 #endif
 
 /*
@@ -123,6 +124,17 @@ ld_init_target(Lm_list *lml, Half mach)
 		ld_targ = *ld_targ_init_sparc();
 		break;
 
+	/*
+	 * AArch64 is 64bit only, we should never get here on the
+	 * 32bit side, and if we do we should fail, though
+	 * unfortunately the error message is somewhat obscure
+	 */
+#if defined(_ELF64)
+	case EM_AARCH64:
+		ld_targ = *ld_targ_init_aarch64();
+		break;
+#endif
+
 	default:
 		{
 			Conv_inv_buf_t	inv_buf;
@@ -180,6 +192,8 @@ ld_main(int argc, char **argv, Half mach)
 		return (1);
 	(void) strcpy(ofl->ofl_sgsid, MSG_ORIG(MSG_SGS_ID));
 	(void) strcat(ofl->ofl_sgsid, link_ver_string);
+
+	ofl->ofl_sysroot = "/";
 
 	/*
 	 * Argument pass one.  Get all the input flags (skip any files) and

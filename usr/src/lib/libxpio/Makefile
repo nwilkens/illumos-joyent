@@ -18,8 +18,8 @@ include ../Makefile.lib
 HDRS = libxpio.h
 HDRDIR = common
 
-SUBDIRS = $(MACH)
-$(BUILD64)SUBDIRS += $(MACH64)
+SUBDIRS = $(MACH64)
+$(BUILD32)SUBDIRS += $(MACH)
 
 all := TARGET = all
 clean := TARGET = clean

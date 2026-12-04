@@ -22,14 +22,6 @@
 # Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
 #
-# ident	"%Z%%M%	%I%	%E% SMI"
-#
-
-i386_SUBDIRS=           \
-	i386
-
-sparc_SUBDIRS=		\
-	sparc
 
 all:=		TARGET= all
 install:=	TARGET= install
@@ -39,7 +31,7 @@ check:=		TARGET= check
 
 .KEEP_STATE:
 
-SUBDIRS = $(COMMON_SUBDIRS) $($(MACH)_SUBDIRS)
+SUBDIRS = $(MACH)
 
 all clean clobber check: $(SUBDIRS)
 

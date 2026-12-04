@@ -22,6 +22,8 @@
 /*
  * Copyright 2007 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
  */
 
 #include <sys/types.h>
@@ -103,6 +105,13 @@ uint8_t	dtrace_data[64] = {
 	0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 0, 0, 0
 };
+
+#elif defined(__aarch64__)
+
+#include <sys/fasttrap.h>
+
+#pragma align 64(dtrace_data)
+uint8_t dtrace_data[FASTTRAP_SUNWDTRACE_SIZE] = { 0 };
 
 #else
 

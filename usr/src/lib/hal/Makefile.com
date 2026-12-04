@@ -31,6 +31,8 @@ include $(SRC)/cmd/hal/Makefile.hal
 
 CPPFLAGS =	$(HAL_DBUS_CPPFLAGS) $(HAL_GLIB_CPPFLAGS) $(CPPFLAGS.master)
 
+CLOBBERFILES += $(LIBPCSRC)
+
 #
 # Ensure `all' is the default target.
 #

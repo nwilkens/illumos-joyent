@@ -35,6 +35,13 @@
 extern "C" {
 #endif
 
+/* XXXARM: This is way too low on ARM */
+#ifdef __xpv
+#define	MAX_VECT	NR_IRQS
+#else
+#define	MAX_VECT	256
+#endif
+
 /*
  * Period of autovector structures (add this in to get the next level).
  */
@@ -51,6 +58,7 @@ struct autovec {
 	 */
 
 	struct autovec *av_link;	/* pointer to next on in chain */
+	uint_t av_vecnum;
 	uint_t	(*av_vector)();
 	caddr_t	av_intarg1;
 	caddr_t	av_intarg2;
@@ -75,7 +83,7 @@ struct autovec {
 #define	AV_PENTRY_LEVEL	0x8000	/* level-triggered interrupt */
 
 struct av_head {
-	struct 	autovec	*avh_link;
+	struct	autovec	*avh_link;
 	ushort_t	avh_hi_pri;
 	ushort_t	avh_lo_pri;
 };
@@ -101,6 +109,17 @@ extern void update_avsoftintr_args(void *intr_id, int lvl, caddr_t arg2);
 extern void rem_avintr(void *intr_id, int lvl, avfunc xxintr, int vect);
 extern void wait_till_seen(int ipl);
 extern uint_t softlevel1(caddr_t, caddr_t);
+extern int av_get_vec_lvl(uint_t vect, int *lvl);
+
+#if defined(__aarch64__)
+
+struct ddi_intr_handle_impl;	/* <sys/ddi_intr_impl.h> */
+
+extern int av_get_shared(uint_t vecnum, uint_t *prip);
+extern uint_t av_get_vector_info(uint_t vecnum,
+    struct ddi_intr_handle_impl **hdlpp, dev_info_t **dips, uint_t dips_max);
+
+#endif
 
 #endif	/* _KERNEL */
 

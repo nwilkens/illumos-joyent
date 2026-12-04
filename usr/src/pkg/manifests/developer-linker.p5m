@@ -29,20 +29,18 @@ set name=pkg.description \
     value="utilities for software development, including ld, ldd, od, and truss"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/bin
-dir  path=usr/bin/$(ARCH32)
 dir  path=usr/bin/$(ARCH64)
-file path=usr/bin/$(ARCH64)/elfwrap mode=0555
-link path=usr/bin/$(ARCH64)/gcore target=../../bin/gcore
-link path=usr/bin/$(ARCH64)/ld target=../../bin/ld
-link path=usr/bin/$(ARCH64)/ldd target=../../bin/ldd
-link path=usr/bin/$(ARCH64)/plimit target=../../bin/plimit
-link path=usr/bin/$(ARCH64)/pvs target=../../bin/pvs
-link path=usr/bin/$(ARCH64)/strings target=../../bin/strings
-link path=usr/bin/$(ARCH64)/truss target=../../bin/truss
-link path=usr/bin/ctags target=../has/bin/ctags mediator=ctags \
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/elfwrap mode=0555
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/gcore target=../../bin/gcore
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/ld target=../../bin/ld
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/ldd target=../../bin/ldd
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/plimit target=../../bin/plimit
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pvs target=../../bin/pvs
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/strings target=../../bin/strings
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/truss target=../../bin/truss
+$(not_aarch64)link path=usr/bin/ctags target=../has/bin/ctags mediator=ctags \
     mediator-implementation=illumos
 file path=usr/bin/elfsign mode=0555
 file path=usr/bin/elfwrap mode=0555
@@ -54,32 +52,33 @@ file path=usr/bin/od mode=0555
 file path=usr/bin/plimit mode=0555
 file path=usr/bin/pvs mode=0555
 file path=usr/bin/regcmp mode=0555
-file path=usr/bin/sotruss mode=0755
+$(not_aarch64)file path=usr/bin/sotruss mode=0755
 file path=usr/bin/strings mode=0555
 file path=usr/bin/truss mode=0555
-file path=usr/bin/whocalls mode=0755
+$(not_aarch64)file path=usr/bin/whocalls mode=0755
 dir  path=usr/ccs
 dir  path=usr/ccs/bin
-dir  path=usr/ccs/bin/$(ARCH64)
-link path=usr/ccs/bin/$(ARCH64)/ld target=../../../bin/$(ARCH64)/ld
+$(MULTILIB_ONLY)dir path=usr/ccs/bin/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/ld \
+    target=../../../bin/$(ARCH64)/ld
 link path=usr/ccs/bin/ld target=../../bin/ld
 link path=usr/ccs/bin/regcmp target=../../bin/regcmp
 dir  path=usr/ccs/lib
 link path=usr/ccs/lib/link_audit target=../../lib/link_audit
-file path=usr/has/bin/ctags mode=0555
-file path=usr/has/man/man1has/ctags.1has
+$(not_aarch64)file path=usr/has/bin/ctags mode=0555
+$(not_aarch64)file path=usr/has/man/man1has/ctags.1has
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-file path=usr/lib/$(ARCH64)/lddstub mode=0555
-file path=usr/lib/$(ARCH64)/libldstab.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/lddstub mode=0555
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libldstab.so.1
 dir  path=usr/lib/abi
-file path=usr/lib/abi/spec2map mode=0755
-file path=usr/lib/abi/spec2trace mode=0755
+$(not_aarch64)file path=usr/lib/abi/spec2map mode=0755
+$(not_aarch64)file path=usr/lib/abi/spec2trace mode=0755
 dir  path=usr/lib/ld
-dir  path=usr/lib/ld/$(ARCH64)
-link path=usr/lib/ld/$(ARCH64)/map.above4G target=../map.above4G
-link path=usr/lib/ld/$(ARCH64)/map.below4G target=../map.below4G
-link path=usr/lib/ld/$(ARCH64)/map.default target=../map.default
+$(MULTILIB_ONLY)dir path=usr/lib/ld/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/ld/$(ARCH64)/map.above4G target=../map.above4G
+$(MULTILIB_ONLY)link path=usr/lib/ld/$(ARCH64)/map.below4G target=../map.below4G
+$(MULTILIB_ONLY)link path=usr/lib/ld/$(ARCH64)/map.default target=../map.default
 file path=usr/lib/ld/map.above4G mode=0444
 file path=usr/lib/ld/map.below4G mode=0444
 file path=usr/lib/ld/map.bssalign mode=0444
@@ -93,18 +92,19 @@ file path=usr/lib/ld/map.pagealign mode=0444
 file path=usr/lib/lddstub mode=0555
 file path=usr/lib/libldstab.so.1
 dir  path=usr/lib/link_audit
-dir  path=usr/lib/link_audit/$(ARCH64)
-file path=usr/lib/link_audit/$(ARCH64)/ldprof.so.1
-file path=usr/lib/link_audit/$(ARCH64)/truss.so.1
-file path=usr/lib/link_audit/$(ARCH64)/who.so.1
-link path=usr/lib/link_audit/32 target=.
-link path=usr/lib/link_audit/64 target=$(ARCH64)
-file path=usr/lib/link_audit/ldprof.so.1
-file path=usr/lib/link_audit/truss.so.1
-file path=usr/lib/link_audit/who.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/link_audit/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/link_audit/$(ARCH64)/ldprof.so.1
+$(MULTILIB_ONLY)file path=usr/lib/link_audit/$(ARCH64)/truss.so.1
+$(MULTILIB_ONLY)file path=usr/lib/link_audit/$(ARCH64)/who.so.1
+$(MULTILIB_ONLY)link path=usr/lib/link_audit/32 target=.
+$(MULTILIB_ONLY)link path=usr/lib/link_audit/64 target=$(ARCH64)
+$(NOT_MULTILIB)link path=usr/lib/link_audit/64 target=.
+$(not_aarch64)file path=usr/lib/link_audit/ldprof.so.1
+$(not_aarch64)file path=usr/lib/link_audit/truss.so.1
+$(not_aarch64)file path=usr/lib/link_audit/who.so.1
 dir  path=usr/share/man
 dir  path=usr/share/man/man1
-link path=usr/share/man/man1/ctags.1 \
+$(not_aarch64)link path=usr/share/man/man1/ctags.1 \
     target=../../../has/man/man1has/ctags.1has mediator=ctags \
     mediator-implementation=illumos
 file path=usr/share/man/man1/elfsign.1

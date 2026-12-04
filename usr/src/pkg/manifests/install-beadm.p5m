@@ -29,16 +29,15 @@ set name=pkg.fmri value=pkg:/install/beadm@$(PKGVERS)
 set name=pkg.summary value="beadm utility"
 set name=pkg.description value="Boot Environment Management Tool"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=sbin group=sys
 file path=sbin/beadm mode=0555
 dir  path=usr group=sys
 dir  path=usr/include
 file path=usr/include/libbe.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libbe.so target=./libbe.so.1
-file path=usr/lib/$(ARCH64)/libbe.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libbe.so target=./libbe.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libbe.so.1
 link path=usr/lib/libbe.so target=./libbe.so.1
 file path=usr/lib/libbe.so.1
 dir  path=usr/sbin

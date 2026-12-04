@@ -574,10 +574,6 @@ nv_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	nv_ctl_t *nvc;
 	uint8_t subclass;
 	uint32_t reg32;
-#ifdef SGPIO_SUPPORT
-	pci_regspec_t *regs;
-	int rlen;
-#endif
 
 	switch (cmd) {
 
@@ -744,13 +740,16 @@ nv_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 		}
 
 #ifdef SGPIO_SUPPORT
+		pci_regspec_t *regs;
+		uint_t rlen;
+
 		/*
 		 * save off the controller number
 		 */
-		(void) ddi_getlongprop(DDI_DEV_T_NONE, dip, DDI_PROP_DONTPASS,
-		    "reg", (caddr_t)&regs, &rlen);
+		(void) ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip,
+		    DDI_PROP_DONTPASS, "reg", (int **)&regs, &rlen);
 		nvc->nvc_ctlr_num = PCI_REG_FUNC_G(regs->pci_phys_hi);
-		kmem_free(regs, rlen);
+		ddi_prop_free(regs);
 
 		/*
 		 * initialize SGPIO
@@ -6471,7 +6470,7 @@ nv_sgp_led_init(nv_ctl_t *nvc, ddi_acc_handle_t pci_conf_handle)
 	 * Only try to initialize SGPIO LED support if this property
 	 * indicates it should be.
 	 */
-	if (ddi_getprop(DDI_DEV_T_ANY, nvc->nvc_dip, DDI_PROP_DONTPASS,
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, nvc->nvc_dip, DDI_PROP_DONTPASS,
 	    "enable-sgpio-leds", 0) != 1)
 		return;
 

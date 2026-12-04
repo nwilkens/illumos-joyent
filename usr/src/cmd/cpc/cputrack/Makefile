@@ -43,7 +43,7 @@ POFILE =	$(PROG)_cmd.po
 # not linted
 SMATCH=off
 
-ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
+$(NOT_AARCH64_BLD)ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
 
 .KEEP_STATE:
 

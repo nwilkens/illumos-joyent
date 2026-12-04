@@ -27,14 +27,15 @@
 
 include ../Makefile.cmd
 
-SUBDIRS=	arcstat \
-		fsstat \
-		iostat \
-		kstat \
-		mpstat \
-		vfsstat \
-		vmstat \
-		ziostat
+SUBDIRS=	\
+	arcstat \
+	fsstat	\
+	iostat	\
+	kstat	\
+	mpstat	\
+	vfsstat	\
+	vmstat	\
+	ziostat
 
 all :=		TARGET = all
 install :=	TARGET = install

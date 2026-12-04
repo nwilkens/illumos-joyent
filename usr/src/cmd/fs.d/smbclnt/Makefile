@@ -32,8 +32,8 @@
 include $(SRC)/Makefile.master
 
 SUBDIRS_CATALOG=	smbutil mount umount share
-SUBDIRS=		$(SUBDIRS_CATALOG) chacl lsacl \
-			smbiod smbiod-svc svc fksmbcl
+SUBDIRS=		$(SUBDIRS_CATALOG) chacl fksmbcl lsacl \
+			smbiod smbiod-svc svc
 
 # for messaging catalog files
 #

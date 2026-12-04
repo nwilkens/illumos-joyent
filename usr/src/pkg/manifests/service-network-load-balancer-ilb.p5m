@@ -30,7 +30,6 @@ set name=pkg.description \
     value="Integrated IP layer 3/4 load balancer for Solaris"
 set name=info.classification \
     value="org.opensolaris.category.2008:System/Administration and Configuration"
-set name=variant.arch value=$(ARCH)
 dir  path=lib
 dir  path=lib/svc
 dir  path=lib/svc/manifest group=sys
@@ -41,9 +40,9 @@ dir  path=usr group=sys
 dir  path=usr/include
 file path=usr/include/libilb.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libilb.so target=./libilb.so.1
-file path=usr/lib/$(ARCH64)/libilb.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libilb.so target=./libilb.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libilb.so.1
 dir  path=usr/lib/inet
 dir  path=usr/lib/inet/ilb
 file path=usr/lib/inet/ilb/ilb_probe mode=0555

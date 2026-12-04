@@ -28,6 +28,7 @@ mdb/**/kmod
 lp/filter/postscript/font/devpost/*.out
 
 ptools/*/amd64
+ptools/*/aarch64
 
 Adm/sun/issue
 Adm/sun/motd
@@ -127,9 +128,8 @@ altexec/altexec
 amdzen/udf
 amdzen/usmn
 
-amt/amd64/amt
+amt/*/amt
 amt/amt
-amt/i386/amt
 
 arch/arch
 
@@ -137,30 +137,31 @@ asa/asa
 
 ast/ksh/amd64/ksh
 ast/ksh/amd64/ksh93
+ast/ksh/aarch64/ksh
+ast/ksh/aarch64/ksh93
 ast/ksh/builtins/alias
 ast/ksh/i386/ksh
 ast/ksh/i386/ksh93
-ast/libast/amd64/ast_common.h
-ast/libast/i386/ast_common.h
-ast/libast/i386/libast.msg
-ast/libast/i386/msgcc.out
+ast/libast/*/ast_common.h
+ast/libast/*/libast.msg
+ast/libast/*/msgcc.out
 ast/libast/tmpastinclude/
-ast/libcmd/i386/libcmd.msg
-ast/libcmd/i386/msgcc.out
+ast/libcmd/*/libcmd.msg
+ast/libcmd/*/msgcc.out
 ast/libcmd/tmpastinclude/
-ast/libdll/i386/libdll.msg
-ast/libdll/i386/msgcc.out
+ast/libdll/*/libdll.msg
+ast/libdll/*/msgcc.out
 ast/libdll/tmpastinclude/
-ast/libpp/i386/libpp.msg
-ast/libpp/i386/msgcc.out
-ast/libpp/i386/ppdef.h
-ast/libpp/i386/pptab.h
+ast/libpp/*/libpp.msg
+ast/libpp/*/msgcc.out
+ast/libpp/*/ppdef.h
+ast/libpp/*/pptab.h
 ast/libpp/tmpastinclude/
-ast/libshell/i386/libshell.msg
-ast/libshell/i386/msgcc.out
+ast/libshell/*/libshell.msg
+ast/libshell/*/msgcc.out
 ast/libshell/tmpastinclude/
-ast/libsum/i386/libsum.msg
-ast/libsum/i386/msgcc.out
+ast/libsum/*/libsum.msg
+ast/libsum/*/msgcc.out
 ast/libsum/tmpastinclude/
 ast/msgcc/msgcc
 ast/msgcc/msgcpp
@@ -260,7 +261,7 @@ bnu/uuxqt
 
 boot/bootadm/bootadm
 boot/fiocompress/fiocompress
-boot/installboot/i386/installboot
+boot/installboot/*/installboot
 boot/installgrub/installgrub
 boot/scripts/boot-archive-update
 boot/scripts/create_diskmap
@@ -414,7 +415,7 @@ compress/compress
 
 connstat/connstat
 
-consadm/i386/consadm
+consadm/*/consadm
 
 coreadm/coreadm
 
@@ -476,8 +477,8 @@ deroff/deroff
 
 devctl/devctl
 
-devfsadm/i386/devfsadm
-devfsadm/i386/devlink.tab
+devfsadm/*/devfsadm
+devfsadm/*/devlink.tab
 devfsadm/plcysubr.c
 
 devinfo/devinfo
@@ -538,13 +539,14 @@ dlutil/dltraninfo
 
 dmesg/dmesg
 
+dtrace/i386/dtrace
 dtrace/amd64/dtrace
+dtrace/aarch64/dtrace
 dtrace/demo/index.html
 dtrace/demo/mkdemo
 dtrace/test/cmd/baddof/baddof
 dtrace/test/cmd/badioctl/badioctl
-dtrace/test/cmd/chkargs/amd64/chkargs
-dtrace/test/cmd/chkargs/i386/chkargs
+dtrace/test/cmd/chkargs/*/chkargs
 dtrace/test/cmd/jdtrace/jdtrace
 dtrace/test/tst/common/bitfields/tst.bitfields.exe
 dtrace/test/tst/common/io/tst.fds.exe
@@ -617,7 +619,9 @@ ed/ed
 ed/ed.xpg4
 ed/ed.xpg6
 
-eeprom/i386/eeprom
+eeprom/*/eeprom
+
+efibootmgr/efibootmgr
 
 efibootmgr/efibootmgr
 
@@ -664,8 +668,7 @@ fdformat/fdformat
 
 fdisk/fdisk
 
-ficl/amd64/ficl-sys
-ficl/i386/ficl-sys
+ficl/*/ficl-sys
 
 file/file
 file/file.xpg4
@@ -679,49 +682,49 @@ flowadm/flowadm
 
 flowstat/flowstat
 
-fm/eversholt/eftinfo/i386/eftinfo
-fm/eversholt/eftinfo/i386/y.output
-fm/eversholt/esc/i386/esc
-fm/eversholt/esc/i386/y.output
-fm/eversholt/files/i386/disk.eft
+fm/eversholt/eftinfo/*/eftinfo
+fm/eversholt/eftinfo/*/y.output
+fm/eversholt/esc/*/esc
+fm/eversholt/esc/*/y.output
+fm/eversholt/files/*/disk.eft
 fm/eversholt/files/i386/i86pc/amd64.eft
 fm/eversholt/files/i386/i86pc/gcpu.eft
 fm/eversholt/files/i386/i86pc/gcpu_amd.eft
 fm/eversholt/files/i386/i86pc/intel.eft
-fm/eversholt/files/i386/neptune_xaui.eft
-fm/eversholt/files/i386/neptune_xfp.eft
-fm/eversholt/files/i386/nic.eft
-fm/eversholt/files/i386/pci.eft
-fm/eversholt/files/i386/pciex.eft
-fm/eversholt/files/i386/pciexrc.eft
-fm/eversholt/files/i386/sca1000.eft
-fm/eversholt/files/i386/sca500.eft
-fm/eversholt/files/i386/sensor.eft
-fm/eversholt/files/i386/storage.eft
-fm/eversholt/native/i386/esc
-fm/eversholt/native/i386/y.output
-fm/fmadm/i386/fmadm
+fm/eversholt/files/*/neptune_xaui.eft
+fm/eversholt/files/*/neptune_xfp.eft
+fm/eversholt/files/*/nic.eft
+fm/eversholt/files/*/pci.eft
+fm/eversholt/files/*/pciex.eft
+fm/eversholt/files/*/pciexrc.eft
+fm/eversholt/files/*/sca1000.eft
+fm/eversholt/files/*/sca500.eft
+fm/eversholt/files/*/sensor.eft
+fm/eversholt/files/*/storage.eft
+fm/eversholt/native/*/esc
+fm/eversholt/native/*/y.output
+fm/fmadm/*/fmadm
 fm/fmd/common/fmd_error.c
 fm/fmd/common/fmd_rpc_adm.h
 fm/fmd/common/fmd_rpc_api.h
-fm/fmd/i386/fmd
-fm/fmd/i386/fmd_svc_adm.c
-fm/fmd/i386/fmd_svc_api.c
-fm/fmd/i386/fmd_xdr_adm.c
-fm/fmd/i386/fmd_xdr_api.c
-fm/fmdump/i386/fmdump
-fm/fminject/i386/fminject
-fm/fminject/i386/inj_grammar.c
-fm/fminject/i386/inj_grammar.h
-fm/fminject/i386/inj_lex.c
-fm/fmstat/i386/fmstat
-fm/fmstat/i386/timestamp.c
-fm/fmtopo/i386/fmtopo
-fm/ipmitopo/i386/ipmitopo
+fm/fmd/*/fmd
+fm/fmd/*/fmd_svc_adm.c
+fm/fmd/*/fmd_svc_api.c
+fm/fmd/*/fmd_xdr_adm.c
+fm/fmd/*/fmd_xdr_api.c
+fm/fmdump/*/fmdump
+fm/fminject/*/fminject
+fm/fminject/*/inj_grammar.c
+fm/fminject/*/inj_grammar.h
+fm/fminject/*/inj_lex.c
+fm/fmstat/*/fmstat
+fm/fmstat/*/timestamp.c
+fm/fmtopo/*/fmtopo
+fm/ipmitopo/*/ipmitopo
 fm/mcdecode/mcdecode
-fm/notify/smtp-notify/i386/process_msg_template.sh
-fm/notify/smtp-notify/i386/smtp-notify
-fm/notify/snmp-notify/i386/snmp-notify
+fm/notify/smtp-notify/*/process_msg_template.sh
+fm/notify/smtp-notify/*/smtp-notify
+fm/notify/snmp-notify/*/snmp-notify
 fm/scripts/buildcode
 fm/scripts/bustcode
 fm/scripts/dictck
@@ -849,13 +852,13 @@ fstyp/fstyp
 
 fuser/fuser
 
-fwflash/i386/fwflash
+fwflash/*/fwflash
 
 gcore/gcore
 
 gencat/gencat
 
-geniconvtbl/i386/geniconvtbl
+geniconvtbl/*/geniconvtbl
 geniconvtbl/samples/ISO646%ISO8859-1.bt
 geniconvtbl/samples/ISO8859-1%ISO646.bt
 
@@ -1117,14 +1120,14 @@ latencytop/latencytop
 latencytop/latencytop_d
 latencytop/latencytop_trans
 
-ldap/i386/idsconfig
-ldap/i386/ldapaddent
-ldap/i386/ldapclient
-ldap/i386/ldapdelete
-ldap/i386/ldaplist
-ldap/i386/ldapmodify
-ldap/i386/ldapmodrdn
-ldap/i386/ldapsearch
+ldap/*/idsconfig
+ldap/*/ldapaddent
+ldap/*/ldapclient
+ldap/*/ldapdelete
+ldap/*/ldaplist
+ldap/*/ldapmodify
+ldap/*/ldapmodrdn
+ldap/*/ldapsearch
 ldapcachemgr/ldap_cachemgr
 
 lgrpinfo/lgrpinfo
@@ -1213,12 +1216,9 @@ lp/model/lp.tell
 lp/model/lp.tsol_separator
 lp/model/netpr/netpr
 
-ls/amd64/ls
-ls/amd64/ls.xpg4
-ls/amd64/ls.xpg6
-ls/i386/ls
-ls/i386/ls.xpg4
-ls/i386/ls.xpg6
+ls/*/ls
+ls/*/ls.xpg4
+ls/*/ls.xpg6
 ls/ls.dc
 
 luxadm/luxadm
@@ -1263,12 +1263,29 @@ mdb/intel/ia32/mdb/mdb_grammar.c
 mdb/intel/ia32/mdb/mdb_grammar.h
 mdb/intel/ia32/mdb/mdb_lex.c
 mdb/intel/ia32/mdb/y.output
+mdb/aarch64/aarch64/dof/dof_names.c
+mdb/aarch64/aarch64/dtrace/dof_names.c
+mdb/aarch64/aarch64/kmdb/kmdb_context_off.h
+mdb/aarch64/aarch64/kmdb/kmdb_modlinktest.c
+mdb/aarch64/aarch64/kmdb/kmdb_terminfo.c
+mdb/aarch64/aarch64/kmdb/kmdbmod
+mdb/aarch64/aarch64/kmdb/kmdbmod.core
+mdb/aarch64/aarch64/kmdb/mapfile
+mdb/aarch64/aarch64/kmdb/mdb_grammar.c
+mdb/aarch64/aarch64/kmdb/mdb_grammar.h
+mdb/aarch64/aarch64/kmdb/mdb_lex.c
+mdb/aarch64/aarch64/kmdb/y.output
+mdb/aarch64/aarch64/mdb/mdb
+mdb/aarch64/aarch64/mdb/mdb_grammar.c
+mdb/aarch64/aarch64/mdb/mdb_grammar.h
+mdb/aarch64/aarch64/mdb/mdb_lex.c
+mdb/aarch64/aarch64/mdb/y.output
 mdb/tools/scripts/hdr2map
 mdb/tools/scripts/map2linktest
 mdb/tools/scripts/mdb
 mdb/tools/scripts/mkmodules
 mdb/tools/scripts/tigen
-mdb/tools/setdynflag/i386/setdynflag
+mdb/tools/setdynflag/*/setdynflag
 
 mesg/mesg
 
@@ -1286,12 +1303,12 @@ mkpwdict/mkpwdict
 
 mktemp/mktemp
 
-modload/amd64/add_drv
-modload/amd64/modinfo
-modload/amd64/modload
-modload/amd64/modunload
-modload/amd64/rem_drv
-modload/amd64/update_drv
+modload/*/add_drv
+modload/*/modinfo
+modload/*/modload
+modload/*/modunload
+modload/*/rem_drv
+modload/*/update_drv
 
 more/more
 
@@ -1327,7 +1344,7 @@ ndmpstat/ndmpstat
 netadm/_pmtab
 netadm/_sactab
 netadm/_sysconfig
-netadm/etc/ttydefs.cleanup
+netadm/flash/ttydefs.cleanup
 netadm/iu.ap
 netadm/log
 netadm/ttydefs
@@ -1395,27 +1412,20 @@ passwd/passwd
 
 pathchk/pathchk
 
-pbind/amd64/pbind
+pbind/*/pbind
 
 pcidb/pcidb
 pcidr/pcidr
 pcieadm/pcieadm
 pcieb/pcieb
-pcitool/i386/pcitool
+pcitool/*/pcitool
 
-perl/contrib/Sun/Solaris/Intrs/amd64/Intrs.c
-perl/contrib/Sun/Solaris/Kstat/amd64/Kstat.c
-perl/contrib/Sun/Solaris/Lgrp/amd64/Lgrp.c
-perl/contrib/Sun/Solaris/Project/amd64/Project.c
-perl/contrib/Sun/Solaris/Task/amd64/Task.c
-perl/contrib/Sun/Solaris/Utils/amd64/Utils.c
-perl/contrib/Sun/Solaris/Intrs/i386/Intrs.c
-perl/contrib/Sun/Solaris/Kstat/i386/Kstat.c
-perl/contrib/Sun/Solaris/Lgrp/i386/Lgrp.c
-perl/contrib/Sun/Solaris/Project/i386/Project.c
-perl/contrib/Sun/Solaris/Task/i386/Task.c
-perl/contrib/Sun/Solaris/Utils/i386/Utils.c
-
+perl/contrib/Sun/Solaris/Intrs/*/Intrs.c
+perl/contrib/Sun/Solaris/Kstat/*/Kstat.c
+perl/contrib/Sun/Solaris/Lgrp/*/Lgrp.c
+perl/contrib/Sun/Solaris/Project/*/Project.c
+perl/contrib/Sun/Solaris/Task/*/Task.c
+perl/contrib/Sun/Solaris/Utils/*/Utils.c
 
 pfexec/pfexec
 pfexecd/pfexecd
@@ -1505,7 +1515,7 @@ projects/projects
 
 prstat/prstat
 
-prtconf/amd64/prtconf
+prtconf/*/prtconf
 
 prtdiag/i386/prtdiag
 
@@ -1518,7 +1528,7 @@ psradm/psradm
 
 psrinfo/psrinfo
 
-psrset/amd64/psrset
+psrset/*/psrset
 
 pwck/pwck
 
@@ -1545,7 +1555,7 @@ rcap/rcapstat/rcapd_conf.c
 rcap/rcapstat/timestamp.c
 rcap/rcapstat/utils.c
 
-rcm_daemon/i386/rcm_daemon
+rcm_daemon/*/rcm_daemon
 
 rctladm/rctladm
 
@@ -1633,8 +1643,8 @@ sbdadm/sbdadm
 
 script/script
 
-scsi/sestopo/i386/sestopo
-scsi/smp/i386/smp
+scsi/sestopo/*/sestopo
+scsi/smp/*/smp
 
 sdiff/sdiff
 
@@ -1666,321 +1676,193 @@ setmnt/setmnt
 
 setpgrp/setpgrp
 
-sgs/ar/amd64/ar
-sgs/ar/amd64/msg.c
-sgs/ar/amd64/msg.h
-sgs/ar/i386/ar
-sgs/ar/i386/ar.xpg4
-sgs/ar/i386/msg.c
-sgs/ar/i386/msg.h
-sgs/crle/amd64/crle
-sgs/crle/amd64/msg.c
-sgs/crle/amd64/msg.h
-sgs/crle/i386/crle
-sgs/crle/i386/msg.c
-sgs/crle/i386/msg.h
+sgs/ar/*/ar
+sgs/ar/*/msg.c
+sgs/ar/*/msg.h
+sgs/ar/*/ar.xpg4
+sgs/crle/*/crle
+sgs/crle/*/msg.c
+sgs/crle/*/msg.h
 sgs/demo_rdb/Makefile.com.demo
 sgs/demo_rdb/Makefile.targ.demo
-sgs/demo_rdb/amd64/Makefile.demo
-sgs/demo_rdb/amd64/gram.c
-sgs/demo_rdb/amd64/gram.h
-sgs/demo_rdb/amd64/lex.c
-sgs/demo_rdb/amd64/rdb
-sgs/demo_rdb/i386/Makefile.demo
-sgs/demo_rdb/i386/gram.c
-sgs/demo_rdb/i386/gram.h
-sgs/demo_rdb/i386/lex.c
-sgs/demo_rdb/i386/rdb
-sgs/demo_rdb/sparc/Makefile.demo
-sgs/demo_rdb/sparcv9/Makefile.demo
-sgs/dump/amd64/dump
+sgs/demo_rdb/*/Makefile.demo
+sgs/demo_rdb/*/gram.c
+sgs/demo_rdb/*/gram.h
+sgs/demo_rdb/*/lex.c
+sgs/demo_rdb/*/rdb
+sgs/dump/*/dump
 sgs/elfcap.chk/elfcap.chk
-sgs/elfdump/amd64/check_struct_layout
-sgs/elfdump/amd64/elfdump
-sgs/elfdump/amd64/gen_struct_layout
-sgs/elfdump/amd64/msg.c
-sgs/elfdump/amd64/msg.h
-sgs/elfdump/amd64/struct_layout_amd64.tmp
-sgs/elfedit/amd64/elfedit
-sgs/elfedit/amd64/msg.c
-sgs/elfedit/amd64/msg.h
-sgs/elfedit/i386/elfedit
-sgs/elfedit/i386/msg.c
-sgs/elfedit/i386/msg.h
-sgs/elfedit/modules/amd64/cap_msg.c
-sgs/elfedit/modules/amd64/cap_msg.h
-sgs/elfedit/modules/amd64/dyn_msg.c
-sgs/elfedit/modules/amd64/dyn_msg.h
-sgs/elfedit/modules/amd64/ehdr_msg.c
-sgs/elfedit/modules/amd64/ehdr_msg.h
-sgs/elfedit/modules/amd64/phdr_msg.c
-sgs/elfedit/modules/amd64/phdr_msg.h
-sgs/elfedit/modules/amd64/shdr_msg.c
-sgs/elfedit/modules/amd64/shdr_msg.h
-sgs/elfedit/modules/amd64/str_msg.c
-sgs/elfedit/modules/amd64/str_msg.h
-sgs/elfedit/modules/amd64/sym_msg.c
-sgs/elfedit/modules/amd64/sym_msg.h
-sgs/elfedit/modules/amd64/syminfo_msg.c
-sgs/elfedit/modules/amd64/syminfo_msg.h
-sgs/elfedit/modules/i386/cap_msg.c
-sgs/elfedit/modules/i386/cap_msg.h
-sgs/elfedit/modules/i386/dyn_msg.c
-sgs/elfedit/modules/i386/dyn_msg.h
-sgs/elfedit/modules/i386/ehdr_msg.c
-sgs/elfedit/modules/i386/ehdr_msg.h
-sgs/elfedit/modules/i386/phdr_msg.c
-sgs/elfedit/modules/i386/phdr_msg.h
-sgs/elfedit/modules/i386/shdr_msg.c
-sgs/elfedit/modules/i386/shdr_msg.h
-sgs/elfedit/modules/i386/str_msg.c
-sgs/elfedit/modules/i386/str_msg.h
-sgs/elfedit/modules/i386/sym_msg.c
-sgs/elfedit/modules/i386/sym_msg.h
-sgs/elfedit/modules/i386/syminfo_msg.c
-sgs/elfedit/modules/i386/syminfo_msg.h
-sgs/elfwrap/amd64/elfwrap
-sgs/elfwrap/amd64/msg.c
-sgs/elfwrap/amd64/msg.h
-sgs/elfwrap/i386/elfwrap
-sgs/elfwrap/i386/msg.c
-sgs/elfwrap/i386/msg.h
-sgs/error/i386/error
-sgs/gprof/i386/gprof
+sgs/elfdump/*/check_struct_layout
+sgs/elfdump/*/elfdump
+sgs/elfdump/*/gen_struct_layout
+sgs/elfdump/*/msg.c
+sgs/elfdump/*/msg.h
+sgs/elfdump/*/struct_layout_*.tmp
+sgs/elfedit/*/elfedit
+sgs/elfedit/*/msg.c
+sgs/elfedit/*/msg.h
+sgs/elfedit/modules/*/cap_msg.c
+sgs/elfedit/modules/*/cap_msg.h
+sgs/elfedit/modules/*/dyn_msg.c
+sgs/elfedit/modules/*/dyn_msg.h
+sgs/elfedit/modules/*/ehdr_msg.c
+sgs/elfedit/modules/*/ehdr_msg.h
+sgs/elfedit/modules/*/phdr_msg.c
+sgs/elfedit/modules/*/phdr_msg.h
+sgs/elfedit/modules/*/shdr_msg.c
+sgs/elfedit/modules/*/shdr_msg.h
+sgs/elfedit/modules/*/str_msg.c
+sgs/elfedit/modules/*/str_msg.h
+sgs/elfedit/modules/*/sym_msg.c
+sgs/elfedit/modules/*/sym_msg.h
+sgs/elfedit/modules/*/syminfo_msg.c
+sgs/elfedit/modules/*/syminfo_msg.h
+sgs/elfwrap/*/elfwrap
+sgs/elfwrap/*/msg.c
+sgs/elfwrap/*/msg.h
+sgs/error/*/error
+sgs/gprof/*/gprof
 sgs/lari/lari
-sgs/ld/amd64/ld
-sgs/ld/amd64/msg.c
-sgs/ld/amd64/msg.h
-sgs/ldd/amd64/ldd
-sgs/ldd/amd64/msg.c
-sgs/ldd/amd64/msg.h
-sgs/lddstub/amd64/lddstub
-sgs/lddstub/i386/lddstub
-sgs/ldprof/amd64/msg.c
-sgs/ldprof/amd64/msg.h
-sgs/ldprof/i386/msg.c
-sgs/ldprof/i386/msg.h
+sgs/ld/*/ld
+sgs/ld/*/msg.c
+sgs/ld/*/msg.h
+sgs/ldd/*/ldd
+sgs/ldd/*/msg.c
+sgs/ldd/*/msg.h
+sgs/lddstub/*/lddstub
+sgs/ldprof/*/msg.c
+sgs/ldprof/*/msg.h
 sgs/lex/common/parser.c
-sgs/lex/i386/lex
-sgs/libconv/amd64/arch_msg.c
-sgs/libconv/amd64/arch_msg.h
-sgs/libconv/amd64/audit_msg.c
-sgs/libconv/amd64/audit_msg.h
-sgs/libconv/amd64/bld_vernote
-sgs/libconv/amd64/c_literal_msg.c
-sgs/libconv/amd64/c_literal_msg.h
-sgs/libconv/amd64/cap_msg.c
-sgs/libconv/amd64/cap_msg.h
-sgs/libconv/amd64/config_msg.c
-sgs/libconv/amd64/config_msg.h
-sgs/libconv/amd64/corenote_msg.c
-sgs/libconv/amd64/corenote_msg.h
-sgs/libconv/amd64/data_msg.c
-sgs/libconv/amd64/data_msg.h
-sgs/libconv/amd64/deftag_msg.c
-sgs/libconv/amd64/deftag_msg.h
-sgs/libconv/amd64/demangle_msg.c
-sgs/libconv/amd64/demangle_msg.h
-sgs/libconv/amd64/dl_msg.c
-sgs/libconv/amd64/dl_msg.h
-sgs/libconv/amd64/dwarf_ehe_msg.c
-sgs/libconv/amd64/dwarf_ehe_msg.h
-sgs/libconv/amd64/dwarf_msg.c
-sgs/libconv/amd64/dwarf_msg.h
-sgs/libconv/amd64/dynamic_msg.c
-sgs/libconv/amd64/dynamic_msg.h
-sgs/libconv/amd64/elf_msg.c
-sgs/libconv/amd64/elf_msg.h
-sgs/libconv/amd64/entry_msg.c
-sgs/libconv/amd64/entry_msg.h
-sgs/libconv/amd64/globals_msg.c
-sgs/libconv/amd64/globals_msg.h
-sgs/libconv/amd64/group_msg.c
-sgs/libconv/amd64/group_msg.h
-sgs/libconv/amd64/lddstub_msg.c
-sgs/libconv/amd64/lddstub_msg.h
-sgs/libconv/amd64/map_msg.c
-sgs/libconv/amd64/map_msg.h
-sgs/libconv/amd64/phdr_msg.c
-sgs/libconv/amd64/phdr_msg.h
-sgs/libconv/amd64/relocate_amd64_msg.c
-sgs/libconv/amd64/relocate_amd64_msg.h
-sgs/libconv/amd64/relocate_i386_msg.c
-sgs/libconv/amd64/relocate_i386_msg.h
-sgs/libconv/amd64/relocate_sparc_msg.c
-sgs/libconv/amd64/relocate_sparc_msg.h
-sgs/libconv/amd64/report_bufsize.h
-sgs/libconv/amd64/sections_msg.c
-sgs/libconv/amd64/sections_msg.h
-sgs/libconv/amd64/segments_msg.c
-sgs/libconv/amd64/segments_msg.h
-sgs/libconv/amd64/symbols_msg.c
-sgs/libconv/amd64/symbols_msg.h
-sgs/libconv/amd64/symbols_sparc_msg.c
-sgs/libconv/amd64/symbols_sparc_msg.h
-sgs/libconv/amd64/syminfo_msg.c
-sgs/libconv/amd64/syminfo_msg.h
-sgs/libconv/amd64/time_msg.c
-sgs/libconv/amd64/time_msg.h
-sgs/libconv/amd64/vernote.s
-sgs/libconv/amd64/version_msg.c
-sgs/libconv/amd64/version_msg.h
-sgs/libconv/i386/arch_msg.c
-sgs/libconv/i386/arch_msg.h
-sgs/libconv/i386/audit_msg.c
-sgs/libconv/i386/audit_msg.h
-sgs/libconv/i386/bld_vernote
-sgs/libconv/i386/c_literal_msg.c
-sgs/libconv/i386/c_literal_msg.h
-sgs/libconv/i386/cap_msg.c
-sgs/libconv/i386/cap_msg.h
-sgs/libconv/i386/config_msg.c
-sgs/libconv/i386/config_msg.h
-sgs/libconv/i386/corenote_msg.c
-sgs/libconv/i386/corenote_msg.h
-sgs/libconv/i386/data_msg.c
-sgs/libconv/i386/data_msg.h
-sgs/libconv/i386/deftag_msg.c
-sgs/libconv/i386/deftag_msg.h
-sgs/libconv/i386/demangle_msg.c
-sgs/libconv/i386/demangle_msg.h
-sgs/libconv/i386/dl_msg.c
-sgs/libconv/i386/dl_msg.h
-sgs/libconv/i386/dwarf_ehe_msg.c
-sgs/libconv/i386/dwarf_ehe_msg.h
-sgs/libconv/i386/dwarf_msg.c
-sgs/libconv/i386/dwarf_msg.h
-sgs/libconv/i386/dynamic_msg.c
-sgs/libconv/i386/dynamic_msg.h
-sgs/libconv/i386/elf_msg.c
-sgs/libconv/i386/elf_msg.h
-sgs/libconv/i386/entry_msg.c
-sgs/libconv/i386/entry_msg.h
-sgs/libconv/i386/globals_msg.c
-sgs/libconv/i386/globals_msg.h
-sgs/libconv/i386/group_msg.c
-sgs/libconv/i386/group_msg.h
-sgs/libconv/i386/lddstub_msg.c
-sgs/libconv/i386/lddstub_msg.h
-sgs/libconv/i386/map_msg.c
-sgs/libconv/i386/map_msg.h
-sgs/libconv/i386/phdr_msg.c
-sgs/libconv/i386/phdr_msg.h
-sgs/libconv/i386/relocate_amd64_msg.c
-sgs/libconv/i386/relocate_amd64_msg.h
-sgs/libconv/i386/relocate_i386_msg.c
-sgs/libconv/i386/relocate_i386_msg.h
-sgs/libconv/i386/relocate_sparc_msg.c
-sgs/libconv/i386/relocate_sparc_msg.h
-sgs/libconv/i386/report_bufsize.h
-sgs/libconv/i386/sections_msg.c
-sgs/libconv/i386/sections_msg.h
-sgs/libconv/i386/segments_msg.c
-sgs/libconv/i386/segments_msg.h
-sgs/libconv/i386/symbols_msg.c
-sgs/libconv/i386/symbols_msg.h
-sgs/libconv/i386/symbols_sparc_msg.c
-sgs/libconv/i386/symbols_sparc_msg.h
-sgs/libconv/i386/syminfo_msg.c
-sgs/libconv/i386/syminfo_msg.h
-sgs/libconv/i386/time_msg.c
-sgs/libconv/i386/time_msg.h
-sgs/libconv/i386/vernote.s
-sgs/libconv/i386/version_msg.c
-sgs/libconv/i386/version_msg.h
-sgs/libcrle/amd64/msg.c
-sgs/libcrle/amd64/msg.h
-sgs/libcrle/i386/msg.c
-sgs/libcrle/i386/msg.h
-sgs/libelf/amd64/msg.c
-sgs/libelf/amd64/msg.h
-sgs/libelf/amd64/xlate.c
-sgs/libelf/amd64/xlate64.c
-sgs/libelf/i386/msg.c
-sgs/libelf/i386/msg.h
-sgs/libelf/i386/xlate.c
-sgs/libelf/i386/xlate64.c
-sgs/libld/amd64/msg.c
-sgs/libld/amd64/msg.h
-sgs/libld/i386/msg.c
-sgs/libld/i386/msg.h
-sgs/liblddbg/amd64/msg.c
-sgs/liblddbg/amd64/msg.h
-sgs/liblddbg/i386/msg.c
-sgs/liblddbg/i386/msg.h
-sgs/librtld/amd64/msg.c
-sgs/librtld/amd64/msg.h
-sgs/librtld/i386/msg.c
-sgs/librtld/i386/msg.h
-sgs/librtld_db/amd64/msg.c
-sgs/librtld_db/amd64/msg.h
-sgs/librtld_db/i386/msg.c
-sgs/librtld_db/i386/msg.h
-sgs/link_audit/amd64/perfcnt
-sgs/link_audit/amd64/symbindrep
-sgs/link_audit/i386/dumpbind
-sgs/link_audit/i386/perfcnt
-sgs/link_audit/i386/sotruss
-sgs/link_audit/i386/symbindrep
-sgs/link_audit/i386/whocalls
+sgs/lex/*/lex
+sgs/libconv/*/arch_msg.c
+sgs/libconv/*/arch_msg.h
+sgs/libconv/*/audit_msg.c
+sgs/libconv/*/audit_msg.h
+sgs/libconv/*/bld_vernote
+sgs/libconv/*/c_literal_msg.c
+sgs/libconv/*/c_literal_msg.h
+sgs/libconv/*/cap_msg.c
+sgs/libconv/*/cap_msg.h
+sgs/libconv/*/config_msg.c
+sgs/libconv/*/config_msg.h
+sgs/libconv/*/corenote_msg.c
+sgs/libconv/*/corenote_msg.h
+sgs/libconv/*/data_msg.c
+sgs/libconv/*/data_msg.h
+sgs/libconv/*/deftag_msg.c
+sgs/libconv/*/deftag_msg.h
+sgs/libconv/*/demangle_msg.c
+sgs/libconv/*/demangle_msg.h
+sgs/libconv/*/dl_msg.c
+sgs/libconv/*/dl_msg.h
+sgs/libconv/*/dwarf_ehe_msg.c
+sgs/libconv/*/dwarf_ehe_msg.h
+sgs/libconv/*/dwarf_msg.c
+sgs/libconv/*/dwarf_msg.h
+sgs/libconv/*/dynamic_msg.c
+sgs/libconv/*/dynamic_msg.h
+sgs/libconv/*/elf_msg.c
+sgs/libconv/*/elf_msg.h
+sgs/libconv/*/entry_msg.c
+sgs/libconv/*/entry_msg.h
+sgs/libconv/*/globals_msg.c
+sgs/libconv/*/globals_msg.h
+sgs/libconv/*/group_msg.c
+sgs/libconv/*/group_msg.h
+sgs/libconv/*/lddstub_msg.c
+sgs/libconv/*/lddstub_msg.h
+sgs/libconv/*/map_msg.c
+sgs/libconv/*/map_msg.h
+sgs/libconv/*/phdr_msg.c
+sgs/libconv/*/phdr_msg.h
+sgs/libconv/*/relocate_*_msg.c
+sgs/libconv/*/relocate_*_msg.h
+sgs/libconv/*/report_bufsize.h
+sgs/libconv/*/sections_msg.c
+sgs/libconv/*/sections_msg.h
+sgs/libconv/*/segments_msg.c
+sgs/libconv/*/segments_msg.h
+sgs/libconv/*/symbols_msg.c
+sgs/libconv/*/symbols_msg.h
+sgs/libconv/*/symbols_sparc_msg.c
+sgs/libconv/*/symbols_sparc_msg.h
+sgs/libconv/*/syminfo_msg.c
+sgs/libconv/*/syminfo_msg.h
+sgs/libconv/*/time_msg.c
+sgs/libconv/*/time_msg.h
+sgs/libconv/*/vernote.s
+sgs/libconv/*/version_msg.c
+sgs/libconv/*/version_msg.h
+sgs/libcrle/*/msg.c
+sgs/libcrle/*/msg.h
+sgs/libelf/*/msg.c
+sgs/libelf/*/msg.h
+sgs/libelf/*/xlate.c
+sgs/libelf/*/xlate64.c
+sgs/libld/*/msg.c
+sgs/libld/*/msg.h
+sgs/liblddbg/*/msg.c
+sgs/liblddbg/*/msg.h
+sgs/librtld/*/msg.c
+sgs/librtld/*/msg.h
+sgs/librtld_db/*/msg.c
+sgs/librtld_db/*/msg.h
+sgs/link_audit/*/perfcnt
+sgs/link_audit/*/symbindrep
+sgs/link_audit/*/dumpbind
+sgs/link_audit/*/perfcnt
+sgs/link_audit/*/sotruss
+sgs/link_audit/*/symbindrep
+sgs/link_audit/*/whocalls
 sgs/lorder/lorder
 sgs/m4/common/m4y.c
 sgs/m4/common/m4y_xpg4.c
-sgs/m4/i386/m4
-sgs/m4/i386/m4.xpg4
-sgs/mcs/amd64/mcs
-sgs/mcs/i386/mcs
-sgs/messages/i386/ar
-sgs/messages/i386/crle
-sgs/messages/i386/elfdump
-sgs/messages/i386/elfedit
-sgs/messages/i386/elfedit_cap
-sgs/messages/i386/elfedit_dyn
-sgs/messages/i386/elfedit_ehdr
-sgs/messages/i386/elfedit_phdr
-sgs/messages/i386/elfedit_shdr
-sgs/messages/i386/elfedit_str
-sgs/messages/i386/elfedit_sym
-sgs/messages/i386/elfedit_syminfo
-sgs/messages/i386/elfwrap
-sgs/messages/i386/lari
-sgs/messages/i386/ld
-sgs/messages/i386/ldd
-sgs/messages/i386/ldprof
-sgs/messages/i386/libcrle
-sgs/messages/i386/libelf
-sgs/messages/i386/libld
-sgs/messages/i386/liblddbg
-sgs/messages/i386/librtld
-sgs/messages/i386/moe
-sgs/messages/i386/pvs
-sgs/messages/i386/rtld
-sgs/moe/amd64/moe
-sgs/moe/amd64/msg.c
-sgs/moe/amd64/msg.h
-sgs/moe/i386/moe
-sgs/moe/i386/msg.c
-sgs/moe/i386/msg.h
-sgs/nm/amd64/nm
-sgs/nm/i386/nm
-sgs/nm/i386/nm.xpg4
-sgs/pvs/amd64/msg.c
-sgs/pvs/amd64/msg.h
-sgs/pvs/amd64/pvs
+sgs/m4/*/m4
+sgs/m4/*/m4.xpg4
+sgs/mcs/*/mcs
+sgs/messages/*/ar
+sgs/messages/*/crle
+sgs/messages/*/elfdump
+sgs/messages/*/elfedit
+sgs/messages/*/elfedit_cap
+sgs/messages/*/elfedit_dyn
+sgs/messages/*/elfedit_ehdr
+sgs/messages/*/elfedit_phdr
+sgs/messages/*/elfedit_shdr
+sgs/messages/*/elfedit_str
+sgs/messages/*/elfedit_sym
+sgs/messages/*/elfedit_syminfo
+sgs/messages/*/elfwrap
+sgs/messages/*/lari
+sgs/messages/*/ld
+sgs/messages/*/ldd
+sgs/messages/*/ldprof
+sgs/messages/*/libcrle
+sgs/messages/*/libelf
+sgs/messages/*/libld
+sgs/messages/*/liblddbg
+sgs/messages/*/librtld
+sgs/messages/*/moe
+sgs/messages/*/pvs
+sgs/messages/*/rtld
+sgs/moe/*/moe
+sgs/moe/*/msg.c
+sgs/moe/*/msg.h
+sgs/nm/*/nm
+sgs/nm/*/nm.xpg4
+sgs/pvs/*/msg.c
+sgs/pvs/*/msg.h
+sgs/pvs/*/pvs
 sgs/ranlib/ranlib
-sgs/rtld/amd64/msg.c
-sgs/rtld/amd64/msg.h
-sgs/rtld/i386/msg.c
-sgs/rtld/i386/msg.h
-sgs/rtld/mdbmod/amd64/msg.c
-sgs/rtld/mdbmod/amd64/msg.h
-sgs/rtld/mdbmod/i386/msg.c
-sgs/rtld/mdbmod/i386/msg.h
-sgs/size/amd64/size
+sgs/rtld/*/msg.c
+sgs/rtld/*/msg.h
+sgs/rtld/mdbmod/*/msg.c
+sgs/rtld/mdbmod/*/msg.h
+sgs/size/*/size
 sgs/symorder/symorder
-sgs/tsort/i386/tsort
-sgs/unifdef/i386/unifdef
-sgs/yacc/i386/yacc
+sgs/tsort/*/tsort
+sgs/unifdef/*/unifdef
+sgs/yacc/*/yacc
 
 sh/sh
 
@@ -2120,6 +2002,7 @@ svc/seed/lib/
 svc/seed/miniroot.db
 svc/seed/nonglobal.db
 svc/servinfo/servinfo
+svc/settle/settle
 svc/startd/svc.startd
 svc/svcadm/svcadm
 svc/svccfg/svccfg
@@ -2158,15 +2041,15 @@ swap/swap
 
 sync/sync
 
-sysdef/amd64/sysdef
+sysdef/*/sysdef
 
 syseventadm/syseventadm
 syseventd/daemons/syseventconfd/syseventconfd
 syseventd/daemons/syseventd/syseventd
 
-syslogd/i386/authlog
-syslogd/i386/syslog
-syslogd/i386/syslogd
+syslogd/*/authlog
+syslogd/*/syslog
+syslogd/*/syslogd
 
 tabs/tabs
 
@@ -2373,7 +2256,7 @@ who/who
 who/who.dc
 who/who.xpg4
 
-whodo/amd64/whodo
+whodo/*/whodo
 whodo/whodo.dc
 
 wracct/wracct

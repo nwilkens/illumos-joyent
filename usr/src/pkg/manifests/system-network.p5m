@@ -29,7 +29,6 @@ set name=pkg.summary value="Core Solaris Network Infrastructure"
 set name=pkg.description \
     value="core software for network infrastructure configuration"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys
 dir  path=etc/default group=sys
 file path=etc/default/dhcpagent group=sys \
@@ -51,17 +50,10 @@ file path=etc/dladm/secobj.conf owner=dladm group=netadm mode=0660 \
     original_name=SUNWcnetr:etc/dladm/secobj.conf preserve=true
 dir  path=etc/inet group=sys
 file path=etc/inet/datemsk.ndpd group=sys mode=0444
-dir  path=etc/inet/ike group=sys
-file path=etc/inet/ike/config.sample group=sys mode=0444
-dir  path=etc/inet/ike/crls group=sys
-dir  path=etc/inet/ike/publickeys group=sys
 file path=etc/inet/ipsecalgs group=sys \
     original_name=SUNWcnetr:etc/inet/ipsecalgs preserve=true
 file path=etc/inet/ipsecinit.sample group=sys mode=0444
 dir  path=etc/inet/secret group=sys mode=0700
-file path=etc/inet/secret/ike.preshared group=sys mode=0600 \
-    original_name=SUNWcnetr:etc/inet/secret/ike.preshared preserve=true
-dir  path=etc/inet/secret/ike.privatekeys group=sys mode=0700
 file path=etc/inet/secret/ipseckeys.sample group=sys mode=0600
 file path=etc/inet/secret/tcpkeys.sample group=sys mode=0600
 dir  path=etc/ipadm owner=netadm group=netadm
@@ -86,6 +78,7 @@ file path=usr/lib/dl/dlled mode=0555
 file path=usr/lib/dl/dlrecv mode=0555
 file path=usr/lib/dl/dlsend mode=0555
 file path=usr/lib/dl/dltraninfo mode=0555
+link path=usr/sbin/ipadm target=../../sbin/ipadm
 dir  path=usr/share/man
 dir  path=usr/share/man/man8
 file path=usr/share/man/man8/dladm.8

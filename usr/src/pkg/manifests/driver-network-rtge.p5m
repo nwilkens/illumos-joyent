@@ -1,0 +1,39 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Nick Wilkens
+#
+
+#
+# The default for payload-bearing actions in this package is to appear in the
+# global zone only.  See the include file for greater detail, as well as
+# information about overriding the defaults.
+#
+<include global_zone_only_component>
+set name=pkg.fmri value=pkg:/driver/network/rtge@$(PKGVERS)
+set name=pkg.summary value="Realtek RTL8125/8126/8127 Ethernet Driver"
+set name=pkg.description value="Realtek RTL8125/8126/8127 Ethernet Driver"
+set name=info.classification \
+    value=org.opensolaris.category.2008:Drivers/Networking
+dir  path=kernel group=sys
+dir  path=kernel/drv group=sys
+dir  path=kernel/drv/$(ARCH64) group=sys
+$(aarch64_ONLY)file path=kernel/drv/$(ARCH64)/rtge group=sys
+$(aarch64_ONLY)driver name=rtge \
+    alias=pciex10ec,3000 \
+    alias=pciex10ec,5000 \
+    alias=pciex10ec,8125 \
+    alias=pciex10ec,8126 \
+    alias=pciex10ec,8127
+license lic_CDDL license=lic_CDDL
+license usr/src/uts/common/io/rtge/THIRDPARTYLICENSE \
+    license=usr/src/uts/common/io/rtge/THIRDPARTYLICENSE

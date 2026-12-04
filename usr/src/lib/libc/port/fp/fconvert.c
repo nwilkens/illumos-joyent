@@ -22,6 +22,8 @@
 /*
  * Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
  */
 
 #include "lint.h"
@@ -37,7 +39,7 @@ fconvert(double arg, int ndigits, int *decpt, int *sign, char *buf)
 	fp_exception_field_type ef;
 	int		i;
 
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -91,7 +93,7 @@ sfconvert(single *arg, int ndigits, int *decpt, int *sign, char *buf)
 	fp_exception_field_type ef;
 	int		i;
 
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -145,7 +147,7 @@ qfconvert(quadruple *arg, int ndigits, int *decpt, int *sign, char *buf)
 	fp_exception_field_type ef;
 	int		i;
 
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -158,7 +160,7 @@ qfconvert(quadruple *arg, int ndigits, int *decpt, int *sign, char *buf)
 	else if (ndigits >= DECIMAL_STRING_LENGTH)
 		ndigits = DECIMAL_STRING_LENGTH - 1;
 	dm.ndigits = ndigits;	/* Number of digits after point. */
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__)
 	quadruple_to_decimal(arg, &dm, &dr, &ef);
 #elif defined(__i386) || defined(__amd64)
 	extended_to_decimal((extended *)arg, &dm, &dr, &ef);

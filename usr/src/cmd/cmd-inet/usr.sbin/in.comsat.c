@@ -39,6 +39,7 @@
 #include <netinet/in.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/ttold.h>
 #include <utmpx.h>
 #include <signal.h>

@@ -117,7 +117,7 @@ $(PROG) := LDLIBS += \
 	-luuid \
 	-lvmmapi \
 	-lz
-NATIVE_LIBS += libz.so libsunw_crypto.so
+ADJUNCT_LIBS += libz.so libsunw_crypto.so
 $(PROG) := LDFLAGS += $(ZASLR)
 $(PROG) := LDFLAGS += -Wl,-L$(ROOT)/usr/lib/scsi/$(MACH64)
 $(PROG) := LDFLAGS += -Wl,-R/usr/lib/scsi/$(MACH64)

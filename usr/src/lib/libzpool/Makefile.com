@@ -25,6 +25,8 @@
 # Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
 #
 
+include $(SRC)/Makefile.master
+
 LIBRARY= libzpool.a
 VERS= .1
 
@@ -62,7 +64,7 @@ INCS += -I../../libzutil/common
 CLEANFILES += ../common/zfs.h
 CLEANFILES += $(EXTPICS)
 
-$(LIBS): ../common/zfs.h
+$(NOT_AARCH64_BLD)$(LIBS): ../common/zfs.h
 
 CSTD=	$(CSTD_GNU99)
 
@@ -70,7 +72,7 @@ CFLAGS +=	$(CCGDEBUG) $(CCVERBOSE)
 CFLAGS64 +=	$(CCGDEBUG) $(CCVERBOSE)
 LDLIBS +=	-lcmdutils -lumem -lavl -lnvpair -lz -lc -lmd \
 		-lfakekernel -lzutil
-NATIVE_LIBS +=	libz.so
+ADJUNCT_LIBS +=	libz.so
 CPPFLAGS.first =	-I$(SRC)/lib/libfakekernel/common
 # The in-gate lz4 headers must take precedence over any that may appear in an
 # adjunct.
@@ -104,15 +106,15 @@ pics/%.o: ../../../uts/common/fs/zfs/%.c ../common/zfs.h
 	$(COMPILE.c) -o $@ $<
 	$(POST_PROCESS_O)
 
-pics/%.o: ../../../uts/common/fs/zfs/lua/%.c
+pics/%.o: ../../../uts/common/fs/zfs/lua/%.c ../common/zfs.h
 	$(COMPILE.c) -o $@ $<
 	$(POST_PROCESS_O)
 
-pics/%.o: ../../../common/zfs/%.c ../common/zfs.h
+pics/%.o: ../../../common/zfs/%.c $(NOT_AARCH64_BLD)../common/zfs.h
 	$(COMPILE.c) -o $@ $<
 	$(POST_PROCESS_O)
 
-pics/%.o: ../../../common/lz4/%.c ../common/zfs.h
+pics/%.o: ../../../common/lz4/%.c $(NOT_AARCH64_BLD)../common/zfs.h
 	$(COMPILE.c) -o $@ $<
 	$(POST_PROCESS_O)
 
@@ -121,4 +123,4 @@ pics/%.o: ../common/%.d $(PICS)
 	$(POST_PROCESS_O)
 
 ../common/%.h: ../common/%.d
-	$(DTRACE) -xnolibs -h -s $< -o $@
+	$(DTRACE) -xnolibs -h -s $< -o $@;

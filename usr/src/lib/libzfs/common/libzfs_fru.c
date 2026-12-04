@@ -22,6 +22,8 @@
 /*
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
  */
 /*
  * Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
@@ -202,7 +204,7 @@ libzfs_init_fru(void)
 	if (getzoneid() != GLOBAL_ZONEID)
 		return;
 
-#if defined(_LP64)
+#if defined(_LP64) && defined(_MULTI_DATAMODEL)
 	if (sysinfo(SI_ARCHITECTURE_64, isa, sizeof (isa)) < 0)
 		isa[0] = '\0';
 #else

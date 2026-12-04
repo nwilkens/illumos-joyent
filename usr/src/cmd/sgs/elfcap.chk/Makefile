@@ -22,7 +22,8 @@ include	$(SRC)/Makefile.native
 include	../Makefile.com
 
 CSTD =		$(CSTD_GNU17)
-NATIVE_LIBS +=	libc.so
+ADJUNCT_LIBS +=	libc.so
+
 #
 # We reach into the tools include area which provides us with a snapshot
 # of all of the data that we need. This does mean that if someone is in
@@ -35,7 +36,7 @@ LDFLAGS += $(BDIRECT)
 
 all: $(PROG)
 
-install: $(PROG)
+install: all
 
 check: $(PROG)
 	./$(PROG)

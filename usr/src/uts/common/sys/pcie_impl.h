@@ -31,6 +31,7 @@
 extern "C" {
 #endif
 
+#include <sys/pci_cfgacc.h>
 #include <sys/pcie.h>
 #include <sys/pciev.h>
 #include <sys/taskq_impl.h>
@@ -41,6 +42,9 @@ extern "C" {
 	PCIE_DIP2BUS(dip)->bus_bdg_secbus
 #define	PCI_GET_PCIE2PCI_SECBUS(dip) \
 	PCIE_DIP2BUS(dip)->bus_pcie2pci_secbus
+
+#define	DEVI_PORT_TYPE_PCIRC \
+	((PCI_CLASS_BRIDGE << 16) | (PCI_BRIDGE_HOST << 8))
 
 #define	DEVI_PORT_TYPE_PCI \
 	((PCI_CLASS_BRIDGE << 16) | (PCI_BRIDGE_PCI << 8) | \
@@ -178,6 +182,32 @@ extern "C" {
 #define	PFD_IS_ROOT(pfd_p)	   PCIE_IS_ROOT(PCIE_PFD2BUS(pfd_p))
 #define	PFD_IS_RC(pfd_p)	   PCIE_IS_RC(PCIE_PFD2BUS(pfd_p))
 #define	PFD_IS_RP(pfd_p)	   PCIE_IS_RP(PCIE_PFD2BUS(pfd_p))
+
+/*
+ * Bit offsets for extended configuration space and corresponding masks. One
+ * notable thing here is that the PCIE_CFGSPACE_FUNC_MASK is set to be 8 bits
+ * instead of the normal three. This is to support ARIs.
+ */
+#define	PCIE_CFGSPACE_BUS_OFFSET	20
+#define	PCIE_CFGSPACE_BUS_MASK(x)	((x) & 0xff)
+#define	PCIE_CFGSPACE_DEV_OFFSET	15
+#define	PCIE_CFGSPACE_DEV_MASK(x)	((x) & 0x1f)
+#define	PCIE_CFGSPACE_FUNC_OFFSET	12
+#define	PCIE_CFGSPACE_FUNC_MASK(x)	((x) & 0xff)
+#define	PCIE_CFGSPACE_REG_MASK(x)	((x) & 0xfff)
+
+/*
+ * Compute the offset into config space per ECAM rules.  Analogous to PCI_CADDR1
+ * and PCI_CADDR2 for legacy access mechanisms.  This value must be added to the
+ * base address of extended configuration space after verifying that it fits;
+ * i.e., the size of ECS must accommodate the supplied bus number, and the
+ * caller is responsible for ensuring that prior to using the result.
+ */
+#define	PCIE_CADDR_ECAM(bus, dev, func, reg)	\
+	((PCIE_CFGSPACE_BUS_MASK(bus) << PCIE_CFGSPACE_BUS_OFFSET) |	\
+	(PCIE_CFGSPACE_DEV_MASK(dev) << PCIE_CFGSPACE_DEV_OFFSET) |	\
+	(PCIE_CFGSPACE_FUNC_MASK(func) << PCIE_CFGSPACE_FUNC_OFFSET) |	\
+	(PCIE_CFGSPACE_REG_MASK(reg)))
 
 /* bus_hp_mode field */
 typedef enum {
@@ -381,6 +411,12 @@ typedef struct pice_fabric_data {
 	pcie_tag_t		pfd_tag_act;
 } pcie_fabric_data_t;
 
+typedef void (*pcie_rc_cfgacc_impl_t)(pci_cfgacc_req_t *);
+
+typedef struct {
+	pcie_rc_cfgacc_impl_t pcie_rc_cfgspace_acc;
+} pcie_rc_data_t;
+
 /*
  * Quirks of particular devices. These are assigned by the table in pcie.c,
  * which matches a device on its vendor, device and revision IDs, and are
@@ -446,9 +482,9 @@ typedef enum pcie_quirk {
 } pcie_quirk_t;
 
 /*
- * For hot plugged device, these data are init'ed during during probe
- * For non-hotplugged device, these data are init'ed in pci_autoconfig (on x86),
- * or in px_attach()(on sparc).
+ * For hot plugged device, these data are init'ed during during probe For
+ * non-hotplugged device, these data are init'ed in pci_autoconfig (on x86),
+ * pcierc (on aarch64), or in px_attach (on sparc).
  *
  * For root complex the fields are initialized in pcie_rc_init_bus();
  * for others part of the fields are initialized in pcie_init_bus(),
@@ -480,9 +516,9 @@ typedef struct pcie_bus {
 	uint16_t	bus_ecc_ver;		/* PCIX ecc version */
 	pci_bus_range_t	bus_bus_range;		/* pci bus-range property */
 	ppb_ranges_t	*bus_addr_ranges;	/* pci range property */
-	int		bus_addr_entries;	/* number of range prop */
+	uint_t		bus_addr_entries;	/* number of range prop */
 	pci_regspec_t	*bus_assigned_addr;	/* "assigned-address" prop */
-	int		bus_assigned_entries;	/* number of prop entries */
+	uint_t		bus_assigned_entries;	/* number of prop entries */
 
 	/* Cache of last fault data */
 	pf_data_t	*bus_pfd;
@@ -817,6 +853,7 @@ extern int pcie_link_retrain(dev_info_t *);
 
 #define	PCIE_ZALLOC(data) kmem_zalloc(sizeof (data), KM_SLEEP)
 
+extern boolean_t pcie_cfgspace_access_check(int, int, int, int, size_t);
 
 #ifdef	__cplusplus
 }

@@ -23,8 +23,11 @@
  * Copyright (c) 1990, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2012 Garrett D'Amore <garrett@damore.org>.  All rights reserved.
  * Copyright (c) 2012 by Delphix. All rights reserved.
+ * Copyright 2016 Nexenta Systems, Inc.  All rights reserved.
+ * Copyright 2017 Hayashi Naoyuki
  * Copyright 2019 Joyent, Inc.
  * Copyright 2022 Tintri by DDN, Inc. All rights reserved.
+ * Copyright 2022 Michael van der Westhuizen
  * Copyright 2026 Oxide Computer Company
  */
 
@@ -47,7 +50,7 @@
 #include <sys/ddi_isa.h>
 #include <sys/model.h>
 #include <sys/devctl.h>
-#if defined(__i386) || defined(__amd64)
+#if defined(__x86)
 #include <sys/dma_engine.h>
 #endif
 #include <sys/sunpm.h>
@@ -267,8 +270,10 @@ extern "C" {
 /*
  * Various device types used for sensors.
  */
-#define	DDI_NT_SENSOR_TEMP_CPU	"ddi_sensor:temperature:cpu"
-#define	DDI_NT_SENSOR_TEMP_PCH	"ddi_sensor:temperature:pch"
+#define	DDI_NT_SENSOR_TEMP_CPU		"ddi_sensor:temperature:cpu"
+#define	DDI_NT_SENSOR_TEMP_PCH		"ddi_sensor:temperature:pch"
+#define	DDI_NT_SENSOR_VOLT_CPU		"ddi_sensor:voltage:cpu"
+#define	DDI_NT_SENSOR_VOLT_SDRAM	"ddi_sensor:voltage:sdram"
 
 /*
  * Device types used for GPIOs
@@ -884,9 +889,24 @@ ddi_prop_op_nblocks_blksize(dev_t dev, dev_info_t *dip, ddi_prop_op_t prop_op,
  *		DDI_PROP_NO_MEMORY:	Prop found, but unable to alloc mem.
  */
 
+/*
+ * XXXARM: Because the cpu and FDT properties have different endian-ness,
+ * un-typed access to integer properties sourced from the "PROM" will return
+ * bogus data.
+ *
+ * To try to get a handle on this with an audit, rather than attrition, we
+ * _temporarily_ mark the problematic DDI property accessors as deprecated so
+ * that builds fail if they are used.
+ */
+#if defined(__aarch64__)
+#define	__arm_deprecate	__attribute__((deprecated))
+#else
+#define	__arm_deprecate
+#endif	/* __aarch64___ */
+
 int
 ddi_getlongprop(dev_t dev, dev_info_t *dip, int flags,
-    char *name, caddr_t valuep, int *lengthp);
+    char *name, caddr_t valuep, int *lengthp) __arm_deprecate;
 
 /*
  *
@@ -914,7 +934,7 @@ ddi_getlongprop(dev_t dev, dev_info_t *dip, int flags,
 
 int
 ddi_getlongprop_buf(dev_t dev, dev_info_t *dip, int flags,
-    char *name, caddr_t valuep, int *lengthp);
+    char *name, caddr_t valuep, int *lengthp)  __arm_deprecate;
 
 /*
  * Integer/boolean sized props.
@@ -928,7 +948,8 @@ ddi_getlongprop_buf(dev_t dev, dev_info_t *dip, int flags,
  */
 
 int
-ddi_getprop(dev_t dev, dev_info_t *dip, int flags, char *name, int defvalue);
+ddi_getprop(dev_t dev, dev_info_t *dip, int flags,
+    char *name, int defvalue) __arm_deprecate;
 
 /*
  * Get prop length interface: flags are 0 or DDI_PROP_DONTPASS
@@ -2063,7 +2084,7 @@ pci_ereport_teardown(dev_info_t *dip);
 void
 pci_ereport_post(dev_info_t *dip, ddi_fm_error_t *derr, uint16_t *status);
 
-#if defined(__i386) || defined(__amd64)
+#if defined(__i386) || defined(__amd64) || defined(__aarch64__)
 int
 pci_peekpoke_check(dev_info_t *, dev_info_t *, ddi_ctl_enum_t, void *, void *,
     int (*handler)(dev_info_t *, dev_info_t *, ddi_ctl_enum_t, void *, void *),

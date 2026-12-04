@@ -21,7 +21,7 @@
 
 #
 # Copyright 2012 Nexenta Systems, Inc. All rights reserved.
-# Copyright 2025 Oxide Computer Company
+# Copyright 2024 Michael van der Westhuizen
 #
 
 #
@@ -34,15 +34,16 @@ set name=pkg.fmri value=pkg:/driver/storage/vioblk@$(PKGVERS)
 set name=pkg.summary value="Virtio block"
 set name=pkg.description value="Virtio block driver"
 set name=info.classification value=org.opensolaris.category.2008:System/Hardware
-set name=variant.arch value=i386
+set name=org.illumos.for-arch value=aarch64 value=i386
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
 file path=kernel/drv/$(ARCH64)/vioblk group=sys
+file path=kernel/drv/vioblk.conf group=sys
 dir  path=usr/share/man
 dir  path=usr/share/man/man4d
 file path=usr/share/man/man4d/vioblk.4d
 driver name=vioblk perms="* 0666 root sys" clone_perms="vioblk 0666 root sys" \
     alias=pci1af4,1001 \
-    alias=pci1af4,1042,p
+    alias=virtio-mmio,1,blk
 license lic_CDDL license=lic_CDDL

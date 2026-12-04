@@ -147,7 +147,7 @@ i2c_addr_validate(i2c_hdl_t *hdl, const i2c_addr_t *addr)
  * all of this against our copy of the C locale to ensure that a program in a
  * different locale doesn't get a different answer.
  */
-CTASSERT(I2C_NAME_MAX == OBP_MAXDRVNAME);
+CTASSERT(I2C_NAME_MAX <= OBP_MAXDRVNAME);
 bool
 i2c_name_validate(i2c_hdl_t *hdl, const char *name, const char *desc)
 {

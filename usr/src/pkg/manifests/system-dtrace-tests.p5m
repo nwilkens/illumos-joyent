@@ -31,12 +31,11 @@ set name=pkg.summary value="DTrace Test Suite"
 set name=pkg.description value="DTrace Test Suite Internal Distribution"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=opt/SUNWdtrt group=sys
 file path=opt/SUNWdtrt/README mode=0444
 dir  path=opt/SUNWdtrt/bin
-dir  path=opt/SUNWdtrt/bin/$(ARCH32)
-file path=opt/SUNWdtrt/bin/$(ARCH32)/chkargs mode=0555
+$(MULTILIB_ONLY)dir path=opt/SUNWdtrt/bin/$(ARCH32)
+$(MULTILIB_ONLY)file path=opt/SUNWdtrt/bin/$(ARCH32)/chkargs mode=0555
 dir  path=opt/SUNWdtrt/bin/$(ARCH64)
 file path=opt/SUNWdtrt/bin/$(ARCH64)/chkargs mode=0555
 file path=opt/SUNWdtrt/bin/baddof mode=0555
@@ -45,15 +44,16 @@ file path=opt/SUNWdtrt/bin/chkargs mode=0555
 file path=opt/SUNWdtrt/bin/dstyle mode=0555
 file path=opt/SUNWdtrt/bin/dtest mode=0555
 file path=opt/SUNWdtrt/bin/dtfailures mode=0555
-file path=opt/SUNWdtrt/bin/exception.lst mode=0444
-file path=opt/SUNWdtrt/bin/jdtrace mode=0555
-dir  path=opt/SUNWdtrt/lib
-dir  path=opt/SUNWdtrt/lib/java
-file path=opt/SUNWdtrt/lib/java/jdtrace.jar
+$(JAVA_ONLY)file path=opt/SUNWdtrt/bin/exception.lst mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/bin/jdtrace mode=0555
+$(JAVA_ONLY)dir path=opt/SUNWdtrt/lib
+$(JAVA_ONLY)dir path=opt/SUNWdtrt/lib/java
+$(JAVA_ONLY)file path=opt/SUNWdtrt/lib/java/jdtrace.jar
 dir  path=opt/SUNWdtrt/tst
-dir  path=opt/SUNWdtrt/tst/$(ARCH)
-dir  path=opt/SUNWdtrt/tst/$(ARCH)/arrays
-file path=opt/SUNWdtrt/tst/$(ARCH)/arrays/tst.uregsarray.d mode=0444
+$(not_aarch64)dir path=opt/SUNWdtrt/tst/$(ARCH)
+$(not_aarch64)dir path=opt/SUNWdtrt/tst/$(ARCH)/arrays
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/arrays/tst.uregsarray.d \
+    mode=0444
 $(i386_ONLY)dir path=opt/SUNWdtrt/tst/$(ARCH)/error
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/error/tst.DTRACEFLT_DIVZERO.d \
     mode=0444
@@ -64,32 +64,38 @@ $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/funcs/tst.badcopyinstr.d \
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/funcs/tst.badcopyout.d mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/funcs/tst.badcopyoutstr.d \
     mode=0444
-dir  path=opt/SUNWdtrt/tst/$(ARCH)/pid
+$(not_aarch64)dir path=opt/SUNWdtrt/tst/$(ARCH)/pid
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/err.uregswrite1.d mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/err.uregswrite1.exe mode=0555
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/err.uregswrite2.d mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/err.uregswrite2.exe mode=0555
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.badinstr.d mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.badinstr.exe mode=0555
-file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.branch.d mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.branch.exe mode=0555
-file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.embedded.d mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.embedded.exe mode=0555
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.branch.d mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.branch.exe mode=0555
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.embedded.d mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.embedded.exe mode=0555
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.ret.d mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.ret.exe mode=0555
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.retlist.exe mode=0555
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.retlist.ksh mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.uregswrite.d mode=0444
 $(i386_ONLY)file path=opt/SUNWdtrt/tst/$(ARCH)/pid/tst.uregswrite.exe mode=0555
-dir  path=opt/SUNWdtrt/tst/$(ARCH)/ustack
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.annotated.d mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.annotated.d.out mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.annotated.exe mode=0555
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.circstack.d mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.circstack.exe mode=0555
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.helper.d mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.helper.d.out mode=0444
-file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.helper.exe mode=0555
+$(not_aarch64)dir path=opt/SUNWdtrt/tst/$(ARCH)/ustack
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.annotated.d \
+    mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.annotated.d.out \
+    mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.annotated.exe \
+    mode=0555
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.circstack.d \
+    mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.circstack.exe \
+    mode=0555
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.helper.d mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.helper.d.out \
+    mode=0444
+$(not_aarch64)file path=opt/SUNWdtrt/tst/$(ARCH)/ustack/tst.helper.exe mode=0555
 dir  path=opt/SUNWdtrt/tst/common
 dir  path=opt/SUNWdtrt/tst/common/aggs
 file path=opt/SUNWdtrt/tst/common/aggs/err.D_AGG_FUNC.bad.d mode=0444
@@ -849,38 +855,61 @@ file path=opt/SUNWdtrt/tst/common/ip/tst.localtcpstate.ksh mode=0444
 file path=opt/SUNWdtrt/tst/common/ip/tst.localtcpstate.ksh.out mode=0444
 file path=opt/SUNWdtrt/tst/common/ip/tst.remotetcpstate.ksh mode=0444
 file path=opt/SUNWdtrt/tst/common/ip/tst.remotetcpstate.ksh.out mode=0444
-dir  path=opt/SUNWdtrt/tst/common/java_api
-file path=opt/SUNWdtrt/tst/common/java_api/test.jar
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Abort.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Abort.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Bean.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Bean.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Close.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Close.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Drop.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Drop.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Enable.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.Enable.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.FunctionLookup.exe mode=0555
-file path=opt/SUNWdtrt/tst/common/java_api/tst.FunctionLookup.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.FunctionLookup.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.GetAggregate.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.MaxConsumers.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.MaxConsumers.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.MultiAggPrinta.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.MultiAggPrinta.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeData.exe mode=0555
-file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeData.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeData.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeDescription.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeDescription.ksh.out \
+$(JAVA_ONLY)dir path=opt/SUNWdtrt/tst/common/java_api
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/test.jar
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Abort.ksh mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Abort.ksh.out \
     mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.StateMachine.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.StateMachine.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.StopLock.ksh mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.StopLock.ksh.out mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.printa.d mode=0444
-file path=opt/SUNWdtrt/tst/common/java_api/tst.printa.d.out mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Bean.ksh mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Bean.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Close.ksh mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Close.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Drop.ksh mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Drop.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Enable.ksh mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.Enable.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.FunctionLookup.exe \
+    mode=0555
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.FunctionLookup.ksh \
+    mode=0444
+$(JAVA_ONLY)file \
+    path=opt/SUNWdtrt/tst/common/java_api/tst.FunctionLookup.ksh.out mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.GetAggregate.ksh \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.MaxConsumers.ksh \
+    mode=0444
+$(JAVA_ONLY)file \
+    path=opt/SUNWdtrt/tst/common/java_api/tst.MaxConsumers.ksh.out mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.MultiAggPrinta.ksh \
+    mode=0444
+$(JAVA_ONLY)file \
+    path=opt/SUNWdtrt/tst/common/java_api/tst.MultiAggPrinta.ksh.out mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeData.exe \
+    mode=0555
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeData.ksh \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeData.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file \
+    path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeDescription.ksh mode=0444
+$(JAVA_ONLY)file \
+    path=opt/SUNWdtrt/tst/common/java_api/tst.ProbeDescription.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.StateMachine.ksh \
+    mode=0444
+$(JAVA_ONLY)file \
+    path=opt/SUNWdtrt/tst/common/java_api/tst.StateMachine.ksh.out mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.StopLock.ksh \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.StopLock.ksh.out \
+    mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.printa.d mode=0444
+$(JAVA_ONLY)file path=opt/SUNWdtrt/tst/common/java_api/tst.printa.d.out \
+    mode=0444
 dir  path=opt/SUNWdtrt/tst/common/json
 file path=opt/SUNWdtrt/tst/common/json/tst.general.d mode=0444
 file path=opt/SUNWdtrt/tst/common/json/tst.general.d.out mode=0444
@@ -2060,5 +2089,5 @@ legacy pkg=SUNWdtrt category=internal \
 license cr_Sun license=cr_Sun
 license lic_CDDL license=lic_CDDL
 depend type=require fmri=diagnostic/cpu-counters
-depend type=require fmri=runtime/java
-depend type=require fmri=runtime/java/runtime64
+$(JAVA_ONLY)depend type=require fmri=runtime/java
+$(JAVA_ONLY)depend type=require fmri=runtime/java/runtime64

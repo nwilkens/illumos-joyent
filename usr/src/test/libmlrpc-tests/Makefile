@@ -13,6 +13,8 @@
 # Copyright 2020 Tintri by DDN, Inc. All rights reserved.
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS = cfg cmd runfiles tests doc

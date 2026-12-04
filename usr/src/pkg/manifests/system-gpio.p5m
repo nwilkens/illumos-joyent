@@ -18,7 +18,6 @@ set name=pkg.fmri value=pkg:/system/gpio@$(PKGVERS)
 set name=pkg.summary value="GPIO Framework and Utilities"
 set name=pkg.description value="GPIO Framework and Utilities"
 set name=info.classification value=org.opensolaris.category.2008:System/Hardware
-set name=variant.arch value=$(ARCH)
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
 file path=kernel/drv/$(ARCH64)/kgpio group=sys
@@ -32,9 +31,9 @@ file path=usr/include/sys/gpio/kgpio.h mode=0644
 file path=usr/include/sys/gpio/kgpio_attr.h mode=0644
 file path=usr/include/sys/gpio/kgpio_provider.h mode=0644
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libxpio.so target=./libxpio.so.1
-file path=usr/lib/$(ARCH64)/libxpio.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libxpio.so target=./libxpio.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libxpio.so.1
 dir  path=usr/lib/devfsadm group=sys
 dir  path=usr/lib/devfsadm/linkmod group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_dpio_link.so group=sys

@@ -37,6 +37,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <unistd.h>
 #include <string.h>
 #include <ctype.h>
@@ -79,7 +80,7 @@ offset_t curline;		/* Current line in input file */
 
 static int asc_to_ll(char *, long long *);
 static void closefile(void);
-static void fatal(char *, char *);
+static void fatal(char *, ...);
 static offset_t findline(char *, offset_t);
 static void flush(void);
 static FILE *getfile(void);
@@ -94,7 +95,8 @@ static void usage(void);
 int
 main(int argc, char **argv)
 {
-	int ch, mode;
+	int ch;
+	int mode = LINMODE;
 	char *ptr;
 
 	(void) setlocale(LC_ALL, "");
@@ -116,7 +118,7 @@ main(int argc, char **argv)
 			case 'n':		/* POSIX.2 */
 				for (ptr = optarg; *ptr != '\0'; ptr++)
 					if (!isdigit((int)*ptr))
-						fatal("-n num\n", NULL);
+						fatal("-n num\n");
 				fiwidth = atoi(optarg);
 				break;
 			case 'k':
@@ -139,7 +141,7 @@ main(int argc, char **argv)
 		infile = tmpfile();
 
 		while (fread(tmpbuf, 1, BUFSIZ, stdin) != 0) {
-			if (fwrite(tmpbuf, 1, BUFSIZ, infile) == 0)
+			if (fwrite(tmpbuf, 1, BUFSIZ, infile) == 0) {
 				if (errno == ENOSPC) {
 					(void) fprintf(stderr, "csplit: ");
 					(void) fprintf(stderr, gettext(
@@ -152,6 +154,7 @@ main(int argc, char **argv)
 					    "file\n"));
 					exit(1);
 				}
+			}
 
 	/* clear the buffer to get correct size when writing buffer */
 
@@ -262,16 +265,20 @@ closefile()
  */
 
 static void
-fatal(char *string, char *arg)
+fatal(char *string, ...)
 {
 	char *fls;
 	int num;
+	va_list ap;
+
+	va_start(ap, string);
 
 	(void) fprintf(stderr, "csplit: ");
 
 	/* gettext dynamically replaces string */
 
-	(void) fprintf(stderr, gettext(string), arg);
+	(void) vfprintf(stderr, gettext(string), ap);
+	va_end(ap);
 	if (!keep) {
 		if (outfile) {
 			(void) fclose(outfile);
@@ -369,7 +376,7 @@ getfile()
 		/* check for suffix length overflow */
 		if (strlen(fptr) > fiwidth) {
 			fatal("Suffix longer than %ld chars; increase -n\n",
-			    (char *)fiwidth);
+			    fiwidth);
 		}
 
 		/* check for filename length overflow */

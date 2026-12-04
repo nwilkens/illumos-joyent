@@ -25,6 +25,7 @@
 /*
  * Copyright 2012 DEY Storage Systems, Inc.  All rights reserved.
  * Copyright (c) 2013 by Delphix. All rights reserved.
+ * Copyright 2017 Hayashi Naoyuki
  * Copyright 2018 Joyent, Inc.
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2026 Oxide Computer Company
@@ -212,7 +213,7 @@ struct ps_prochandle {
 	pstatus_t orig_status;	/* remembered status on Pgrab() */
 	pstatus_t status;	/* status when stopped */
 	psinfo_t psinfo;	/* psinfo_t from last Ppsinfo() request */
-	uintptr_t sysaddr;	/* address of most recent syscall instruction */
+	uintptr_t sysaddr;	/* address of indirect syscall insn */
 	pid_t	pid;		/* process-ID */
 	int	state;		/* state of the process, see "libproc.h" */
 	uint_t	flags;		/* see defines below */
@@ -242,7 +243,7 @@ struct ps_prochandle {
 	uintptr_t map_missing;	/* first missing mapping in core due to sig */
 	siginfo_t killinfo;	/* signal that interrupted core dump */
 	psinfo_t spymaster;	/* agent LWP's spymaster, if any */
-	void *data;		/* private data */
+	void *data;		/* target-specific private data */
 };
 
 /* flags */
@@ -312,6 +313,8 @@ extern ssize_t	proc_get_cwd(pid_t, char *, size_t);
 #define	BPT	((instr_t)0x91d02001)
 #elif defined(__i386) || defined(__amd64)
 #define	BPT	((instr_t)0xcc)
+#elif defined(__aarch64__)
+#define	BPT	((instr_t)0xd4207d00)
 #endif
 
 /*

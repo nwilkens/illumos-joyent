@@ -50,7 +50,7 @@ all.standalone.targ: $(STANDLIBRARY)
 $(STANDLIBRARY): $(OBJS) $(LINKTEST_OBJ)
 	$(LD) $(BREDUCE) $(ZDEFS) $(LDFLAGS) -o $@.linktest $(OBJS) $(LINKTEST_OBJ)
 	rm $@.linktest
-	$(LD) $(LDFLAGS) -o $@ $(OBJS)
+	$(LD) $(LDFLAGS) -Wl,-M../common/mapfile-standalone -o $@ $(OBJS)
 
 clobber: $(TYPES:%=clobber.%)
 
@@ -80,5 +80,9 @@ objs/%.o pics/%.o: $(COMDIR)/%.c
 
 # install rule for x86 common source
 objs/%.o pics/%.o: $(SRC)/common/dis/i386/%.c
+	$(COMPILE.c) -o $@ $<
+	$(POST_PROCESS_O)
+
+objs/%.o pics/%.o: $(SRC)/common/bitext/%.c
 	$(COMPILE.c) -o $@ $<
 	$(POST_PROCESS_O)

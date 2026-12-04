@@ -13,6 +13,8 @@
 # Copyright 2020 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 PROGS = \
 	ksensor_basic \
 	ksensor_err \
@@ -24,13 +26,13 @@ SCRIPTS = \
 	ksensor_stress \
 	ksensor_unload
 
-PROGS32 = $(PROGS:%=%.32)
+$(BUILD32)PROGS32 = $(PROGS:%=%.32)
 PROGS64 = $(PROGS:%=%.64)
 
 ROOTOPTDIR = $(ROOT)/opt/os-tests/tests
 ROOTOPTKSENSOR = $(ROOTOPTDIR)/ksensor
-ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTKSENSOR)/%) \
-	$(PROGS64:%=$(ROOTOPTKSENSOR)/%) \
+ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTKSENSOR)/32/%) \
+	$(PROGS64:%=$(ROOTOPTKSENSOR)/64/%) \
 	$(SCRIPTS:%=$(ROOTOPTKSENSOR)/%)
 
 include $(SRC)/cmd/Makefile.cmd
@@ -50,6 +52,18 @@ $(ROOTOPTDIR):
 
 $(ROOTOPTKSENSOR): $(ROOTOPTDIR)
 	$(INS.dir)
+
+$(ROOTOPTKSENSOR)/32: $(ROOTOPTKSENSOR)
+	$(INS.dir)
+
+$(ROOTOPTKSENSOR)/64: $(ROOTOPTKSENSOR)
+	$(INS.dir)
+
+$(ROOTOPTKSENSOR)/32/%: % $(ROOTOPTKSENSOR)/32
+	$(INS.file)
+
+$(ROOTOPTKSENSOR)/64/%: % $(ROOTOPTKSENSOR)/64
+	$(INS.file)
 
 $(ROOTOPTKSENSOR)/%: %
 	$(INS.file)

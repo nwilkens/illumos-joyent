@@ -48,15 +48,12 @@ CFLAGS		+= $(C_PICFLAGS) $(GSHARED)
 
 DYNFLAGS=	$(GSHARED) $(ZTEXT) $(ZDEFS) $(BDIRECT) \
 		$(MAPFILES:%=-Wl,-M%) $(MAPFILE.PGA:%=-Wl,-M%) $(MAPFILE.NED:%=-Wl,-M%)
-
 LDLIBS=		-lc
 
 ICONV_DIR	= $(ROOT)/usr/lib/iconv
-
 ICONV_DIR_64	= $(ROOT)/usr/lib/iconv/$(MACH64)
 
 ICONV_LIBS	= $(PROGS:%=$(ICONV_DIR)/%)
-
 ICONV_LIBS_64	= $(PROGS:%=$(ICONV_DIR_64)/%)
 
 $(ICONV_LIBS) :=      FILEMODE= 755

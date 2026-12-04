@@ -426,6 +426,15 @@ smbios_probe(const caddr_t addr)
 		return (smbios_addr);
 	smbios.probed = 1;
 
+#if defined(__aarch64__)
+	/*
+	 * On aarch64 systems we can't blindly poke around in low memory to
+	 * locate firmware tables.
+	 */
+	if (addr == NULL)
+		return (NULL);
+#endif
+
 	/* Search signatures and validate checksums. */
 	smbios_addr = smbios_sigsearch(paddr, SMBIOS_LENGTH);
 	if (smbios.addr != NULL) {

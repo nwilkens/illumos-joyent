@@ -94,7 +94,7 @@ function normal_build {
 		CODESIGN_USER="$crypto_signer" \
 		    build "non-DEBUG" "$suffix-nd" "-nd" "$MULTI_PROTO"
 	else
-		echo "\n==== No non-DEBUG $open_only build ====\n" >> "$LOGFILE"
+		echo "\n==== No $MACH/non-DEBUG $open_only build ====\n" >> "$LOGFILE"
 	fi
 
 	# non-DEBUG build ends
@@ -106,7 +106,7 @@ function normal_build {
 		CODESIGN_USER="$crypto_signer" \
 		    build "DEBUG" "$suffix" "" "$MULTI_PROTO"
 	else
-		echo "\n==== No DEBUG $open_only build ====\n" >> "$LOGFILE"
+		echo "\n==== No $MACH/DEBUG $open_only build ====\n" >> "$LOGFILE"
 	fi
 
 	# DEBUG build ends
@@ -183,7 +183,7 @@ function build {
 	#
 	#	Build OS-Networking source
 	#
-	echo "\n==== Building OS-Net source at `date` ($LABEL) ====\n" \
+	echo "\n==== Building OS-Net source at `date` ($MACH/$LABEL) ====\n" \
 		>> $LOGFILE
 
 	rm -f $SRC/${INSTALLOG}.out
@@ -191,7 +191,7 @@ function build {
 	/bin/time $MAKE -e install 2>&1 | \
 	    tee -a $SRC/${INSTALLOG}.out >> $LOGFILE
 
-	echo "\n==== Build errors ($LABEL) ====\n" >> $mail_msg_file
+	echo "\n==== Build errors ($MACH/$LABEL) ====\n" >> $mail_msg_file
 	egrep ":" $SRC/${INSTALLOG}.out |
 	    egrep -e "(^${MAKE}"$':|[\t ]error[:\t ]|ld: guidance:)' | \
 	    egrep -v ": (Entering|Leaving) directory " | \
@@ -212,7 +212,7 @@ function build {
 		this_build_ok=n
 	fi
 
-	echo "\n==== Build warnings ($LABEL) ====\n" >>$mail_msg_file
+	echo "\n==== Build warnings ($MACH/$LABEL) ====\n" >>$mail_msg_file
 	egrep -i 'warn(ing)?:' $SRC/${INSTALLOG}.out \
 		| egrep -v '^tic:' \
 		| egrep -v "symbol (\`|')timezone' has differing types:" \
@@ -225,10 +225,10 @@ function build {
 		this_build_ok=n
 	fi
 
-	echo "\n==== Ended OS-Net source build at `date` ($LABEL) ====\n" \
+	echo "\n==== Ended OS-Net source build at `date` ($MACH/$LABEL) ====\n" \
 		>> $LOGFILE
 
-	echo "\n==== Elapsed build time ($LABEL) ====\n" >>$mail_msg_file
+	echo "\n==== Elapsed build time ($MACH/$LABEL) ====\n" >>$mail_msg_file
 	tail -3  $SRC/${INSTALLOG}.out >>$mail_msg_file
 
 	if [ "$i_FLAG" = "n" ]; then
@@ -287,7 +287,7 @@ function build {
 		if [ ! -f $SRC/${NOISE}.ref ]; then
 			cp $SRC/${NOISE}.out $SRC/${NOISE}.ref
 		fi
-		echo "\n==== Build noise differences ($LABEL) ====\n" \
+		echo "\n==== Build noise differences ($MACH/$LABEL) ====\n" \
 			>>$mail_msg_file
 		diff $SRC/${NOISE}.ref $SRC/${NOISE}.out >>$mail_msg_file
 	fi
@@ -297,15 +297,15 @@ function build {
 	#	(gatekeeper builds only)
 	#
 	if [ -n "$CODESIGN_USER" -a "$this_build_ok" = "y" ]; then
-		echo "\n==== Signing proto area at `date` ====\n" >> $LOGFILE
+		echo "\n==== Signing $MACH proto area at `date` ====\n" >> $LOGFILE
 		signing_file="${TMPDIR}/signing"
 		rm -f ${signing_file}
 		export CODESIGN_USER
 		signproto $SRC/tools/codesign/creds 2>&1 | \
 			tee -a ${signing_file} >> $LOGFILE
-		echo "\n==== Finished signing proto area at `date` ====\n" \
+		echo "\n==== Finished signing $MACH proto area at `date` ====\n" \
 		    >> $LOGFILE
-		echo "\n==== Crypto module signing errors ($LABEL) ====\n" \
+		echo "\n==== Crypto module signing errors ($MACH/$LABEL) ====\n" \
 		    >> $mail_msg_file
 		egrep 'WARNING|ERROR' ${signing_file} >> $mail_msg_file
 		if (( $? == 0 )) ; then
@@ -319,7 +319,7 @@ function build {
 	#
 	if [ "$p_FLAG" = "y" -a "$this_build_ok" = "y" ]; then
 		if [ -d $SRC/pkg ]; then
-			echo "\n==== Creating $LABEL packages at `date` ====\n" \
+			echo "\n==== Creating $MACH/$LABEL packages at `date` ====\n" \
 				>> $LOGFILE
 			echo "Clearing out $PKGARCHIVE ..." >> $LOGFILE
 			rm -rf $PKGARCHIVE >> "$LOGFILE" 2>&1
@@ -330,7 +330,7 @@ function build {
 			/bin/time $MAKE -e install 2>&1 | \
 			    tee -a $SRC/pkg/${INSTALLOG}.out >> $LOGFILE
 
-			echo "\n==== package build errors ($LABEL) ====\n" \
+			echo "\n==== package build errors ($MACH/$LABEL) ====\n" \
 				>> $mail_msg_file
 
 			egrep "${MAKE}|ERROR|WARNING" $SRC/pkg/${INSTALLOG}.out | \
@@ -348,11 +348,11 @@ function build {
 			# Handle it gracefully if -p was set but there so
 			# no pkg directory.
 			#
-			echo "\n==== No $LABEL packages to build ====\n" \
+			echo "\n==== No $MACH/$LABEL packages to build ====\n" \
 				>> $LOGFILE
 		fi
 	else
-		echo "\n==== Not creating $LABEL packages ====\n" >> $LOGFILE
+		echo "\n==== Not creating $MACH/$LABEL packages ====\n" >> $LOGFILE
 	fi
 
 	ROOT=$ORIGROOT
@@ -368,7 +368,8 @@ function bootstrap_tools {
 
 	rm -f $TMPDIR/make-state ${TOOLS}/$INSTALLOG.out
 	cd ${TOOLS}
-	/bin/time $MAKE -K $TMPDIR/make-state -e TARGET=install bootstrap \
+	ONBLD_TOOLS=${TOOLS_PROTO}/opt/onbld \
+	    /bin/time $MAKE -K $TMPDIR/make-state -e TARGET=install bootstrap \
 	    2>&1 | tee -a ${TOOLS}/$INSTALLOG.out >> $LOGFILE
 
 	echo "\n==== Bootstrap build errors ====\n" >> $mail_msg_file
@@ -454,10 +455,10 @@ function do_wsdiff {
 	[ "$t_FLAG" = y ] && wsdiff="wsdiff -t"
 
 	echo "\n==== Getting object changes since last build at `date`" \
-	    "($label) ====\n" | tee -a $LOGFILE >> $mail_msg_file
+	    "($MACH/$label) ====\n" | tee -a $LOGFILE >> $mail_msg_file
 	$wsdiff -s -r ${TMPDIR}/wsdiff.results $oldproto $newproto 2>&1 | \
 		    tee -a $LOGFILE >> $mail_msg_file
-	echo "\n==== Object changes determined at `date` ($label) ====\n" | \
+	echo "\n==== Object changes determined at `date` ($MACH/$label) ====\n" | \
 	    tee -a $LOGFILE >> $mail_msg_file
 }
 
@@ -485,9 +486,6 @@ function set_debug_build_flags {
 	fi
 }
 
-
-MACH=`uname -p`
-
 if [ "$OPTHOME" = "" ]; then
 	OPTHOME=/opt
 	export OPTHOME
@@ -501,6 +499,7 @@ Where:
 	-B WS	bringover from WS (directory or URL)
 	-b BR   bringover branch BR
 	-d WS	do build in WS (directory)
+	-T MACH Build for MACH (aarch64, i386)
 	-V VERS set the build version string to VERS
 
 	<env_file>  file in Bourne shell syntax that sets and exports
@@ -569,7 +568,7 @@ build_extras_ok=y
 #
 
 OPTIND=1
-while getopts +b:B:d:intV:W FLAG
+while getopts +b:B:d:intT:V:W FLAG
 do
 	case $FLAG in
 	  b )	BRINGOVER_BRANCH="$OPTARG"
@@ -587,8 +586,11 @@ do
 		 # for legacy sake the option is still accepted.
 		 t_FLAG=n
 		;;
-	  V )	V_FLAG=y
-		V_ARG="$OPTARG"
+	  T )   T_FLAG=y
+		T_ARG=${OPTARG}
+		;;
+	   V )	V_FLAG=y
+		V_ARG=${OPTARG}
 		;;
 	  W )   W_FLAG=y
 		;;
@@ -605,6 +607,14 @@ shift `expr $OPTIND - 1`
 if [ $# -ne 1 ]; then
 	echo "$USAGE"
 	exit 1
+fi
+
+if [[ -z $T_FLAG ]]; then
+	export MACH=$(uname -p)
+	export NATIVE_MACH=${MACH}
+else
+	export MACH=${T_ARG}
+	export NATIVE_MACH=$(uname -p)
 fi
 
 # check if user is running nightly as root
@@ -683,6 +693,11 @@ else
 		echo "Cannot find env file as either $1 or $OPTHOME/onbld/env/$1"
 		exit 1
 	fi
+fi
+
+if [[ -n $T_ARG && $MACH != $T_ARG ]]; then
+	print -u2 -- "-T was used, but env file changed MACH."
+	exit 1
 fi
 
 # Check if we have sufficient data to continue...
@@ -823,7 +838,7 @@ if [ -z "$MAILTO" -o "$MAILTO" = "nobody" ]; then
 	export MAILTO
 fi
 
-PATH="$OPTHOME/onbld/bin:$OPTHOME/onbld/bin/${MACH}:/usr/ccs/bin"
+PATH="$OPTHOME/onbld/bin:$OPTHOME/onbld/bin/${NATIVE_MACH}:/usr/ccs/bin"
 PATH="$PATH:$OPTHOME/SUNWspro/bin:/usr/bin:/usr/sbin:/usr/ucb"
 PATH="$PATH:/usr/openwin/bin:/usr/sfw/bin:/opt/sfw/bin:."
 export PATH
@@ -849,7 +864,6 @@ DEV_CM_TAIL="development build: $LOGNAME $now [$basews]"
 #
 export POUND_SIGN RELEASE_DATE DEV_CM_TAIL
 
-maketype="distributed"
 if [[ -z "$MAKE" ]]; then
 	MAKE=dmake
 elif [[ ! -x "$MAKE" ]]; then
@@ -918,7 +932,7 @@ fi
 # overridden on the $MAKE command line in build_tools().
 #
 TOOLS=${SRC}/tools
-TOOLS_PROTO_REL=proto/root_${MACH}-nd
+TOOLS_PROTO_REL=proto/root_${NATIVE_MACH}-nd
 TOOLS_PROTO=${TOOLS}/${TOOLS_PROTO_REL};	export TOOLS_PROTO
 
 unset   CFLAGS LD_LIBRARY_PATH LDFLAGS
@@ -1084,23 +1098,25 @@ function logshuffle {
 		fi
 	fi
 
-	#
-	# Now that we're about to send mail, it's time to check the noise
-	# file.  In the event that an error occurs beyond this point, it will
-	# be recorded in the nightly.log file, but nowhere else.  This would
-	# include only errors that cause the copying of the noise log to fail
-	# or the mail itself not to be sent.
-	#
-
-	exec >>$LOGFILE 2>&1
-	if [ -s $build_noise_file ]; then
-		echo "\n==== Nightly build noise ====\n" |
-		    tee -a $LOGFILE >>$mail_msg_file
-		cat $build_noise_file >>$LOGFILE
-		cat $build_noise_file >>$mail_msg_file
-		echo | tee -a $LOGFILE >>$mail_msg_file
+	if [[ "$build_ok" == "y" &&
+	    ("$W_FLAG" == "y" || "$build_extras_ok" == "y" ) ]]; then
+		status_string="Completed successfully"
+	elif [[ "$build_ok" == "y" && "$build_extras_ok" == "n" ]]; then
+		err_warning=1
+		status_string="Completed WITH WARNINGS"
+	elif [[ "$build_ok" == "i" ]]; then
+		err_fatal=1
+		status_string="INTERRUPTED"
+	else
+		err_fatal=1
+		status_string="FAILED"
 	fi
-	rm -f $build_noise_file
+
+	if [[ -n $err_warning ]]; then
+		print -u ${real_stderr} "WARNING: ${status_string}"
+	elif [[ -n $err_fatal ]]; then
+		print -u ${real_stderr} "ERROR: ${status_string}"
+	fi
 
 	case "$build_ok" in
 		y)
@@ -1125,6 +1141,27 @@ function logshuffle {
 	run_hook SYS_POST_NIGHTLY $state
 
 	#
+	# Now that we're about to send mail, it's time to check the noise
+	# file.  In the event that an error occurs beyond this point, it will
+	# be recorded in the nightly.log file, but nowhere else.  This would
+	# include only errors that cause the copying of the noise log to fail
+	# or the mail itself not to be sent.
+	#
+
+	exec >>$LOGFILE 2>&1
+	if [ -s $build_noise_file ]; then
+		echo "\n==== Nightly build noise ($MACH) ====\n" |
+		    tee -a $LOGFILE >>$mail_msg_file
+		cat $build_noise_file >>$LOGFILE
+		cat $build_noise_file >>$mail_msg_file
+		echo | tee -a $LOGFILE >>$mail_msg_file
+	fi
+	rm -f $build_noise_file
+
+	print "\n==== Nightly build status ====\n\n${status_string}" >> \
+	      $mail_msg_file
+
+	#
 	# mailx(1) sets From: based on the -r flag
 	# if it is given.
 	#
@@ -1137,7 +1174,7 @@ function logshuffle {
 	    > ${LLOG}/mail_msg
 	if [ "$m_FLAG" = "y" ]; then
 		/usr/bin/mailx ${mailx_r} -s \
-		    "Nightly ${MACH} Build of ${basews} ${state}." \
+		    "Nightly ${MACH} Build of ${basews} ${status_string}." \
 		    "${MAILTO}" < "${LLOG}/mail_msg"
 	fi
 
@@ -1275,7 +1312,7 @@ fi
 #
 START_DATE=`date`
 SECONDS=0
-echo "\n==== Nightly $maketype build started:   $START_DATE ====" \
+echo "\n==== Nightly build started:   $START_DATE ====" \
     | tee -a $LOGFILE > $build_time_file
 
 echo "\nBuild project:  $build_project\nBuild taskid:   $build_taskid" | \
@@ -1283,6 +1320,8 @@ echo "\nBuild project:  $build_project\nBuild taskid:   $build_taskid" | \
 
 # make sure we log only to the nightly build file
 build_noise_file="${TMPDIR}/build_noise"
+real_stderr=3
+exec 3>/dev/stderr		# dup stderr to 3, so we can still use it
 exec </dev/null >$build_noise_file 2>&1
 
 run_hook SYS_PRE_NIGHTLY
@@ -1735,19 +1774,19 @@ if [[ "$t_FLAG" == "y" ]]; then
 		exit 1
 	fi
 
-	STABS=${TOOLS_PROTO}/opt/onbld/bin/${MACH}/stabs
+	STABS=${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}/stabs
 	export STABS
-	CTFSTABS=${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ctfstabs
+	CTFSTABS=${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}/ctfstabs
 	export CTFSTABS
 	GENOFFSETS=${TOOLS_PROTO}/opt/onbld/bin/genoffsets
 	export GENOFFSETS
 
-	CTFCONVERT=${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ctfconvert
+	CTFCONVERT=${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}/ctfconvert
 	export CTFCONVERT
-	CTFMERGE=${TOOLS_PROTO}/opt/onbld/bin/${MACH}/ctfmerge
+	CTFMERGE=${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}/ctfmerge
 	export CTFMERGE
 
-	PATH="${TOOLS_PROTO}/opt/onbld/bin/${MACH}:${PATH}"
+	PATH="${TOOLS_PROTO}/opt/onbld/bin/${NATIVE_MACH}:${PATH}"
 	PATH="${TOOLS_PROTO}/opt/onbld/bin:${PATH}"
 	export PATH
 
@@ -1981,39 +2020,47 @@ if [[ ($build_ok == y) && (($A_FLAG == y) || ($r_FLAG == y)) ]]; then
 		else
 			rtime_sflag="-s"
 		fi
-		check_rtime -i -m -v $rtime_sflag -o -j $DMAKE_MAX_JOBS \
-			-w $elf_ddir -D object_list -f object_list \
-			-E runtime.err -I runtime.attr.raw
-		if (( $? != 0 )); then
-			build_extras_ok=n
-		fi
 
-		# check_rtime -I output needs to be sorted in order to
-		# compare it to that from previous builds.
-		sort $elf_ddir/runtime.attr.raw > $elf_ddir/runtime.attr
-		rm $elf_ddir/runtime.attr.raw
+		if [[ $MACH != $(mach) ]]; then
+			echo "runtime checks not done during a cross-build" | \
+				tee -a $LOGFILE >> $mail_msg_file
+		else
+			check_rtime -i -m -v $rtime_sflag -o -j $DMAKE_MAX_JOBS \
+			    -w $elf_ddir -D object_list -f object_list \
+			    -E runtime.err -I runtime.attr.raw
+			if (( $? != 0 )); then
+				build_extras_ok=n
+			fi
 
-		# Report errors
-		if [[ -s $elf_ddir/runtime.err ]]; then
-			tee -a $LOGFILE < $elf_ddir/runtime.err \
-				>> $mail_msg_file
-			build_extras_ok=n
-		fi
+			# check_rtime -I output needs to be sorted in order to
+			# compare it to that from previous builds.
+			sort $elf_ddir/runtime.attr.raw > $elf_ddir/runtime.attr
+			rm $elf_ddir/runtime.attr.raw
 
-		# If there is an ELF-data directory from a previous build,
-		# then diff the attr files. These files contain information
-		# about dependencies, versioning, and runpaths. There is some
-		# overlap with the ABI checking done above, but this also
-		# flushes out non-ABI interface differences along with the
-		# other information.
-		echo "\n==== Diff ELF runtime attributes" \
-		    "(since last build) ====\n" | \
-		    tee -a $LOGFILE >> $mail_msg_file >> $mail_msg_file
+			# Report errors
+			if [[ -s $elf_ddir/runtime.err ]]; then
+				tee -a $LOGFILE < $elf_ddir/runtime.err \
+				    >> $mail_msg_file
+				build_extras_ok=n
+			fi
 
-		if [[ -f $elf_ddir.ref/runtime.attr ]]; then
-			diff $elf_ddir.ref/runtime.attr \
-				$elf_ddir/runtime.attr \
-				>> $mail_msg_file
+			# If there is an ELF-data directory from a previous
+			# build, then diff the attr files. These files contain
+			# information about dependencies, versioning, and
+			# runpaths. There is some overlap with the ABI
+			# checking done above, but this also flushes out
+			# non-ABI interface differences along with the other
+			# information.
+			echo "\n==== Diff ELF runtime attributes" \
+			     "(since last build) ====\n" | \
+				tee -a $LOGFILE >> $mail_msg_file >> \
+				    $mail_msg_file
+
+			if [[ -f $elf_ddir.ref/runtime.attr ]]; then
+				diff $elf_ddir.ref/runtime.attr \
+				     $elf_ddir/runtime.attr \
+				     >> $mail_msg_file
+			fi
 		fi
 	fi
 
@@ -2133,7 +2180,8 @@ if [ "$w_FLAG" = "y" -a "$build_ok" = "y" ]; then
 fi
 
 END_DATE=`date`
-echo "==== Nightly $maketype build completed: $END_DATE ====" | \
+
+echo "==== Nightly build completed: $END_DATE ====" | \
     tee -a $LOGFILE >> $build_time_file
 
 typeset -i10 hours

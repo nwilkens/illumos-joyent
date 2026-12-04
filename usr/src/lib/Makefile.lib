@@ -218,10 +218,12 @@ $(PICS)  :=	sparc_CFLAGS += $(sparc_C_PICFLAGS)
 $(PICS)  :=	sparcv9_CFLAGS += $(sparcv9_C_PICFLAGS)
 $(PICS)  :=	i386_CFLAGS += $(i386_C_PICFLAGS)
 $(PICS)  :=	amd64_CFLAGS += $(amd64_C_PICFLAGS)
+$(PICS)  :=	aarch64_CFLAGS += $(aarch64_C_PICFLAGS)
 $(PICS)  :=	CCFLAGS += $(CC_PICFLAGS)
 $(PICS)  :=	CPPFLAGS += -DPIC -D_REENTRANT
 $(PICS)  :=	sparcv9_CCFLAGS += $(sparcv9_CC_PICFLAGS)
 $(PICS)  :=	amd64_CCFLAGS += $(amd64_CC_PICFLAGS)
+$(PICS)  :=	aarch64_CCFLAGS += $(aarch64_CC_PICFLAGS)
 $(PICS)  :=	CFLAGS += $(CTF_FLAGS)
 $(PICS)	 :=	CFLAGS64 += $(CTF_FLAGS)
 $(PICS)  :=	CTFCONVERT_POST = $(CTFCONVERT_O)
@@ -265,7 +267,7 @@ TARGETMACH=	$(MACH)
 # Allow people to define their own clobber rules.  Normal makefiles
 # shouldn't override this - they should override $(CLOBBERFILES) instead.
 #
-CLOBBERTARGFILES= $(LIBS) $(DYNLIB) $(CLOBBERFILES) $(PCFILE)
+CLOBBERTARGFILES= $(LIBS) $(DYNLIB) $(CLOBBERFILES)
 
 #
 # Define the default ctfdiff invocation used to check a list of types

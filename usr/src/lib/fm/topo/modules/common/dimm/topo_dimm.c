@@ -723,7 +723,7 @@ static dimm_comp_key_state_t
 dimm_comp_keys_exist(nvlist_t *spd, const char *const *keys, uint_t nents,
     bool partial_enoent)
 {
-	dimm_comp_key_state_t ret;
+	dimm_comp_key_state_t ret = DIMM_COMP_K_ENOENT;
 
 	if (nents == 0) {
 		return (DIMM_COMP_K_ERR);

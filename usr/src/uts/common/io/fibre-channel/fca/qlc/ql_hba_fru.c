@@ -264,7 +264,7 @@ ql_populate_hba_fru_details(ql_adapter_state_t *ha,
 	if (ha->fcache != NULL) {
 		uint32_t	types = FTYPE_BIOS|FTYPE_FCODE|FTYPE_EFI;
 		ql_fcache_t	*fptr = ha->fcache;
-		int8_t		*orv = &*attrs->option_rom_version;
+		char		*orv = &*attrs->option_rom_version;
 
 		while ((fptr != NULL) && (types != 0)) {
 			/* Get the next image */
@@ -298,14 +298,12 @@ ql_populate_hba_fru_details(ql_adapter_state_t *ha,
 
 	if (strlen(attrs->option_rom_version) == 0) {
 		int		rval = -1;
-		uint32_t	i = 0;
-		caddr_t		fcode_ver_buf = NULL;
+		char		*fcode_ver_buf = NULL;
 
 		if (CFG_IST(ha, CFG_CTRL_22XX)) {
 			/*LINTED [Solaris DDI_DEV_T_ANY Lint warning]*/
-			rval = ddi_getlongprop(DDI_DEV_T_ANY, ha->dip,
-			    DDI_PROP_DONTPASS | DDI_PROP_CANSLEEP, "version",
-			    (caddr_t)&fcode_ver_buf, (int32_t *)&i);
+			rval = ddi_prop_lookup_string(DDI_DEV_T_ANY, ha->dip,
+			    DDI_PROP_DONTPASS, "version", &fcode_ver_buf);
 		}
 
 		(void) snprintf(attrs->option_rom_version,
@@ -314,9 +312,8 @@ ql_populate_hba_fru_details(ql_adapter_state_t *ha,
 		    "No boot image detected"));
 
 		if (fcode_ver_buf != NULL) {
-			kmem_free(fcode_ver_buf, (size_t)i);
+			ddi_prop_free(fcode_ver_buf);
 		}
-
 	}
 
 	attrs->vendor_specific_id = ha->adapter_features;
@@ -475,12 +472,12 @@ ql_populate_hba_fru_details(ql_adapter_state_t *ha,
 	 */
 	vlen = (strlen(utsname.nodename) > FCHBA_SYMB_NAME_LEN ?
 	    FCHBA_SYMB_NAME_LEN : strlen(utsname.nodename));
-	(void) snprintf((int8_t *)attrs->sym_node_name, vlen, "%s",
+	(void) snprintf((char *)attrs->sym_node_name, vlen, "%s",
 	    utsname.nodename);
 
 	vlen = (strlen(QL_NAME) + 9 > FCHBA_SYMB_NAME_LEN ?
 	    FCHBA_SYMB_NAME_LEN : strlen(QL_NAME) + 9);
-	(void) snprintf((int8_t *)attrs->sym_port_name, vlen,
+	(void) snprintf((char *)attrs->sym_port_name, vlen,
 	    "%s(%d,%d)", QL_NAME, ha->instance, ha->vp_index);
 
 	QL_PRINT_3(ha, "done\n");
@@ -568,7 +565,7 @@ ql_get_basedev_len(ql_adapter_state_t *ha, uint32_t *basedev_len,
 {
 	int32_t		dev_off;
 	int32_t		port_off;
-	int8_t		*devstr;
+	char		*devstr;
 
 	QL_PRINT_3(ha, "started\n");
 
@@ -622,7 +619,7 @@ ql_get_basedev_len(ql_adapter_state_t *ha, uint32_t *basedev_len,
  *	ha instance has same base device path as input's.
  *
  * Input:
- *	myha 		= current adapter state pointer.
+ *	myha		= current adapter state pointer.
  *	mybasedev_len	= Length of the base device in the
  *			  device path name.
  *

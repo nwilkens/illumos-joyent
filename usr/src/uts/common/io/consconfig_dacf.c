@@ -1020,7 +1020,7 @@ consconfig_load_drivers(cons_state_t *sp)
 	    mousedev, diagdev);
 }
 
-#if !defined(__x86)
+#if defined(__sparc)
 void
 consconfig_virtual_console_vp(cons_state_t *sp)
 {
@@ -1544,7 +1544,7 @@ dynamic_console_config(void)
 	consconfig_init_framebuffer(consconfig_sp);
 	consconfig_init_input(consconfig_sp);
 
-#if !defined(__x86)
+#if defined(__sparc)
 	/* initialize virtual console vp for logging if needed */
 	consconfig_virtual_console_vp(consconfig_sp);
 #endif
@@ -1917,10 +1917,12 @@ consconfig_setmodes(dev_t dev, struct termios *termiosp)
 	(void) strcpy(name, "ttya-mode");	/* name of option we want */
 	name[3] = 'a' + i;			/* Adjust to correct line */
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 	if (ddi_getlongprop_buf(DDI_DEV_T_ANY, ddi_root_node(), 0, name,
 	    buf, &len) != DDI_PROP_SUCCESS)
 		return (1);	/* if no such option, just return */
-
+#pragma GCC diagnostic pop
 	/*
 	 * The IEEE 1275 standard specifies that /aliases string property
 	 * values should be null-terminated.  Unfortunately the reality
@@ -2131,12 +2133,20 @@ flush_deferred_console_buf(void)
 {
 	int rval;
 	vnode_t *vp;
-	uint_t defcons_buf;
 	char *kc, *bc, *defcons_kern_buf;
+
+#if defined(__aarch64__)
+	uint64_t defcons_buf;
+
+	defcons_buf = ddi_prop_get_int64(DDI_DEV_T_ANY, ddi_root_node(),
+	    DDI_PROP_DONTPASS, "deferred-console-buf", 0);
+#else
+	uint_t defcons_buf;
 
 	/* defcons_buf is in low memory, so an int works here */
 	defcons_buf = ddi_prop_get_int(DDI_DEV_T_ANY, ddi_root_node(),
 	    DDI_PROP_DONTPASS, "deferred-console-buf", 0);
+#endif
 
 	if (defcons_buf == 0)
 		return;

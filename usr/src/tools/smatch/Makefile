@@ -25,16 +25,17 @@ SPARSE_VERSION = 0.6.1-rc1-il-7
 include ../Makefile.tools
 
 # We have to build smatch before we can use cw
-NATIVECC = $(GNUC_ROOT)/bin/gcc
+NATIVECC = $(NATIVE_GNUC_ROOT)/bin/gcc
 # sparc doesn't recognise -msave-args
-i386_SMATCHFLAGS = -msave-args
-sparc_SMATCHFLAGS =
+i386_SMATCHFLAGS = -m64 -msave-args
+sparc_SMATCHFLAGS = -m64
+aarch64_SMATCHFLAGS =
 
 # When we use builtins, then ld's -zguidance will complain that libm is
 # unused on x86 because the compiler will replace ceil(3M) with its own copy.
 # However, on SPARC, it doesn't. So for now we disable builtins to make it
 # consistent.
-CFLAGS = -O -m64 -std=gnu99 -nodefaultlibs -D__sun $($(NATIVE_MACH)_SMATCHFLAGS)
+CFLAGS = -O -std=gnu99 -nodefaultlibs -D__sun $($(NATIVE_MACH)_SMATCHFLAGS)
 CFLAGS += -fno-builtin
 CFLAGS += -Wall -Wno-psabi
 
@@ -57,8 +58,8 @@ LDFLAGS = $(MAPFILE.NES:%=-Wl,-M%)
 LDFLAGS += -L$(NATIVE_ADJUNCT)/lib -R$(NATIVE_ADJUNCT)/lib
 LDFLAGS += -L$(NATIVE_ADJUNCT)/lib/$(MACH64) -R$(NATIVE_ADJUNCT)/lib/$(MACH64)
 
-NATIVE_LIBS += libsqlite3.so libmd.so libm.so libc.so
-LDFLAGS += $(NATIVE_LIBS:%=$(ZASSERTDEFLIB)=%)
+ADJUNCT_LIBS += libsqlite3.so libmd.so libm.so libc.so
+LDFLAGS += $(ADJUNCT_LIBS:%=$(ZASSERTDEFLIB)=%)
 
 CPPFLAGS += -nostdinc
 CPPFLAGS += -Isrc/

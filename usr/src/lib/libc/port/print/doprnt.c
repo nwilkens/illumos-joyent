@@ -29,6 +29,9 @@
  * Copyright 2025 MNX Cloud, Inc.
  * Copyright 2026 Edgecast Cloud LLC.
  */
+/*
+ * Copyright 2017 Hayashi Naoyuki
+ */
 
 /*
  *	_doprnt: common code for printf, fprintf, sprintf
@@ -64,7 +67,8 @@
 static const char nullstr[] = "(null)";
 static const wchar_t widenullstr[] = L"(null)";
 
-#if defined(__i386) || defined(__amd64) || defined(__sparcv9)
+#if defined(__i386) || defined(__amd64) || \
+    defined(__sparcv9) || defined(__aarch64__)
 #define	GETQVAL(arg)	(va_arg(arg, long double))
 #else /* !defined(__i386) && !defined(__sparcv9) */
 #define	GETQVAL(arg)	*(va_arg(arg, long double *))
@@ -495,7 +499,7 @@ _ndoprnt(const CHAR_T *format, va_list in_args, FILE *iop, int prflag)
 	ssize_t	prefixlength, suffixlength;
 
 	/* Combined length of leading zeroes, trailing zeroes, and suffix */
-	ssize_t	otherlength;
+	ssize_t		otherlength;
 
 	/* The value being converted, if integer */
 	ssize_t	val;
@@ -968,7 +972,7 @@ _ndoprnt(const CHAR_T *format, va_list in_args, FILE *iop, int prflag)
 				if (flagword & SHORT)
 					val = (short)val;
 				else if (flagword & CHAR)
-					val = (char)val;
+					val = (int8_t)val;
 
 				/* If signed conversion, make sign */
 				if (val < 0) {
@@ -1203,7 +1207,7 @@ _ndoprnt(const CHAR_T *format, va_list in_args, FILE *iop, int prflag)
 
 				/* establish default precision */
 				if (!(flagword & DOTSEEN))
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__)
 					prec = HEXFP_QUAD_DIG - 1;
 #elif defined(__i386) || defined(__amd64)
 					prec = HEXFP_EXTENDED_DIG - 1;

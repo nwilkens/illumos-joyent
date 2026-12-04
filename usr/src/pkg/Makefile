@@ -154,6 +154,10 @@ PKGVERS= $(PKGVERS_COMPONENT),$(PKGVERS_BUILTON)-$(PKGVERS_BRANCH)
 i386_ARCH32= i86
 i386_ARCH64= amd64
 
+# XXXARM: This is bogus as heck
+aarch64_ARCH32= aarch64
+aarch64_ARCH64= aarch64
+
 #
 # macros and transforms needed by pkgmogrify
 #
@@ -168,14 +172,38 @@ PM_TRANSFORMS= common_actions publish restart_fmri facets defaults \
 PM_FINAL_TRANSFORMS= strip_dependinfo
 PM_INC= transforms manifests
 
+# Only deliver this file when using a specific java version.
 JAVA_8_ONLY=
 JAVA_11_ONLY=
 $(BLD_JAVA_11)JAVA_8_ONLY=$(POUND_SIGN)
 $(JAVA_8_ONLY)JAVA_11_ONLY=$(POUND_SIGN)
 
+JAVA_ONLY=$(POUND_SIGN)
+NO_JAVA=
+$(ENABLE_JAVA)JAVA_ONLY=		# Don't deliver this file if there's no java
+$(ENABLE_JAVA)NO_JAVA=$(POUND_SIGN)	# Only deliver this if there's not java
+
+# Only deliver this file on platforms supporting 32/64bit multi-lib
+i386_MULTILIB_ONLY=
+aarch64_MULTILIB_ONLY=$(POUND_SIGN)
+MULTILIB_ONLY=$($(PKGMACH)_MULTILIB_ONLY)
+$(MULTILIB_ONLY)NOT_MULTILIB=$(POUND_SIGN) # Or not
+
+# A negated $(CLOSED_ONLY), used for publishing selection
+NOT_CLOSED=
+$(HAVE_CLOSED_BINS)NOT_CLOSED=$(POUND_SIGN)
+
 PKGMOG_DEFINES= \
 	i386_ONLY=$(POUND_SIGN) \
+	aarch64_ONLY=$(POUND_SIGN) \
 	$(PKGMACH)_ONLY= \
+	not_i386= \
+	not_aarch64= \
+	not_$(PKGMACH)=$(POUND_SIGN) \
+	CLOSED_ONLY=$(HAVE_CLOSED_BINS) \
+	NOT_CLOSED=$(NOT_CLOSED) \
+	MULTILIB_ONLY=$(MULTILIB_ONLY) \
+	NOT_MULTILIB=$(NOT_MULTILIB) \
 	ARCH=$(PKGMACH) \
 	ARCH32=$($(PKGMACH)_ARCH32) \
 	ARCH64=$($(PKGMACH)_ARCH64) \
@@ -195,13 +223,18 @@ PKGMOG_DEFINES= \
 	PYTHON3b_PKGVERS=$(PYTHON3b_PKGVERS) \
 	python3b_ONLY=$(BUILDPY3b) \
 	JAVA_11_ONLY=$(JAVA_11_ONLY) \
-	JAVA_8_ONLY=$(JAVA_8_ONLY)
+	JAVA_8_ONLY=$(JAVA_8_ONLY) \
+	JAVA_ONLY=$(JAVA_ONLY) \
+	NO_JAVA=$(NO_JAVA)
 
 PKGDEP_TOKENS_i386= \
 	'PLATFORM=i86pc' \
 	'PLATFORM=i86xpv' \
 	'ISALIST=amd64' \
 	'ISALIST=i386'
+PKGDEP_TOKENS_aarch64=		\
+	'PLATFORM=armv8'	\
+	'ISALIST=aarch64'
 PKGDEP_TOKENS= $(PKGDEP_TOKENS_$(PKGMACH))
 
 #
@@ -263,10 +296,11 @@ DEP_SYNTH_PKGS= $(SYNTH_PKGS:%=$(PDIR)/%.dep)
 PROC_SYNTH_PKGS= $(SYNTH_PKGS:%=$(PDIR)/%.mog)
 
 #
-# Root of pkg image to use for dependency resolution
-# Normally / on the machine used to build the binaries
+# Root of pkg image to use for dependency resolution.  This should be the same
+# as the ADJUNCT_PROTO used for the build (or explicitly / if not specified)
 #
-PKGDEP_RESOLVE_IMAGE = /
+$(NO_ADJUNCT_PROTO)PKGDEP_RESOLVE_IMAGE = /
+$(HAVE_ADJUNCT_PROTO)PKGDEP_RESOLVE_IMAGE = $(ADJUNCT_PROTO)
 
 #
 # For each package, we determine the target repository based on
@@ -533,7 +567,7 @@ $(PDIR)/%.mog: manifests/%.p5m
 		if [ "$$NODEPEND" != "false" ]; then \
 			 $(TOUCH) $(@:%.mog=%.nodepend); \
 		fi; \
-		$(LN) -s $(@F) \
+		$(LN) -fs $(@F) \
 			$(PDIR)/$(@F:%.mog=%).metadata.$$PKGSTAT.$$REPO; \
 		if [ \( "$$PKGSTAT" = "current" \) -o \
 		     \( "$$PKGSTAT" = "renamed" \) ]; \
@@ -605,7 +639,7 @@ $(PROC_SYNTH_PKGS): $(PKGLISTS) $$(@F:%.mog=%.p5m)
 		$(PM_TRANSFORMS) synthetic
 	$(PKGDEBUG)eval REPO=redist PKGSTAT=current `$(CAT) -s $(@).vars`; \
 	if [ -f $(@) ]; then \
-		$(LN) -s $(@F) \
+		$(LN) -fs $(@F) \
 			$(PDIR)/$(@F:%.mog=%).metadata.$$PKGSTAT.$$REPO; \
 	else \
 		$(TOUCH) $(@); \
@@ -681,12 +715,12 @@ stage-licenses: license-list FRC
 		}' license-list` > /dev/null;
 
 protocmp: makesilent
-	@validate_pkg -a $(PKGMACH) -v \
+	@$(ONBLD_TOOLS)/bin/validate_pkg -a $(PKGMACH) -v \
 		$(EXCEPTIONS:%=-e $(CODEMGR_WS)/exception_lists/%) \
 		-m $(PDIR) -p $(PKGROOT) -p $(TOOLSROOT)
 
 pmodes: makesilent
-	@validate_pkg -a $(PKGMACH) -M -m $(PDIR) \
+	@$(ONBLD_TOOLS)/bin/validate_pkg -a $(PKGMACH) -M -m $(PDIR) \
 		-e $(CODEMGR_WS)/exception_lists/pmodes
 
 pkglint: makesilent
@@ -715,7 +749,7 @@ check: protocmp pmodes pkglint
 protolist: proto_list_$(PKGMACH)
 
 proto_list_$(PKGMACH): $(PROC_PKGS)
-	@validate_pkg -a $(PKGMACH) -L -m $(PDIR) > $(@)
+	@$(ONBLD_TOOLS)/bin/validate_pkg -a $(PKGMACH) -L -m $(PDIR) > $(@)
 
 $(PROC_PKGS): $(PDIR)
 

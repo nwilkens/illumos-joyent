@@ -28,7 +28,6 @@ set name=pkg.fmri value=pkg:/system/zones@$(PKGVERS)
 set name=pkg.summary value="Solaris Zones"
 set name=pkg.description value="Solaris Zones Configuration and Administration"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys variant.opensolaris.zone=global
 dir  path=etc/brand group=sys variant.opensolaris.zone=global
 dir  path=etc/zones group=sys variant.opensolaris.zone=global
@@ -67,14 +66,11 @@ dir  path=usr/kernel/drv group=sys
 dir  path=usr/kernel/drv/$(ARCH64) group=sys
 file path=usr/kernel/drv/$(ARCH64)/zcons group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-file path=usr/lib/$(ARCH64)/libbrand.so.1
-file path=usr/lib/$(ARCH64)/libzonecfg.so.1
-file path=usr/lib/$(ARCH64)/libzonestat.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libbrand.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libzonecfg.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libzonestat.so.1
 dir  path=usr/lib/brand
-dir  path=usr/lib/brand/ipkg group=bin
-file path=usr/lib/brand/ipkg/config.xml mode=0444
-file path=usr/lib/brand/ipkg/platform.xml mode=0444
 dir  path=usr/lib/brand/shared group=sys
 file path=usr/lib/brand/shared/common.ksh mode=0444
 file path=usr/lib/brand/shared/query mode=0755

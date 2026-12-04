@@ -2033,7 +2033,7 @@ pcie_init_bus(dev_info_t *dip, pcie_req_id_t bdf, uint8_t flags)
 {
 	uint16_t	status, base, baseptr, num_cap;
 	uint32_t	capid;
-	int		range_size;
+	uint_t		range_size;
 	pcie_bus_t	*bus_p = NULL;
 	dev_info_t	*rcdip;
 	dev_info_t	*pdip;
@@ -2224,15 +2224,17 @@ initial_done:
 	/* Save the Range information if device is a switch/bridge */
 	if (PCIE_IS_BDG(bus_p)) {
 		/* get "bus_range" property */
-		range_size = sizeof (pci_bus_range_t);
-		if (ddi_getlongprop_buf(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-		    "bus-range", (caddr_t)&bus_p->bus_bus_range, &range_size)
+		int *br;
+		if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip,
+		    DDI_PROP_DONTPASS, "bus-range", &br, &range_size)
 		    != DDI_PROP_SUCCESS) {
 			errstr = "Cannot find \"bus-range\" property";
 			cmn_err(CE_WARN,
 			    "PCIE init err info failed BDF 0x%x:%s\n",
 			    bus_p->bus_bdf, errstr);
 		}
+		memcpy(&bus_p->bus_bus_range, br, sizeof (pci_bus_range_t));
+		ddi_prop_free(br);
 
 		/* get secondary bus number */
 		rcdip = pcie_get_rc_dip(dip);
@@ -2242,20 +2244,28 @@ initial_done:
 		    bus_p->bus_bdf, PCI_BCNF_SECBUS);
 
 		/* Get "ranges" property */
-		if (ddi_getlongprop(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-		    "ranges", (caddr_t)&bus_p->bus_addr_ranges,
-		    &bus_p->bus_addr_entries) != DDI_PROP_SUCCESS)
+		if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip,
+		    DDI_PROP_DONTPASS, "ranges",
+		    (int **)&bus_p->bus_addr_ranges,
+		    &bus_p->bus_addr_entries) != DDI_PROP_SUCCESS) {
 			bus_p->bus_addr_entries = 0;
-		bus_p->bus_addr_entries /= sizeof (ppb_ranges_t);
+		} else {
+			bus_p->bus_addr_entries =
+			    CELLS_1275_TO_BYTES(bus_p->bus_addr_entries);
+			bus_p->bus_addr_entries /= sizeof (ppb_ranges_t);
+		}
 	}
 
 	/* save "assigned-addresses" property array, ignore failues */
-	if (ddi_getlongprop(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-	    "assigned-addresses", (caddr_t)&bus_p->bus_assigned_addr,
-	    &bus_p->bus_assigned_entries) == DDI_PROP_SUCCESS)
-		bus_p->bus_assigned_entries /= sizeof (pci_regspec_t);
-	else
+	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "assigned-addresses", (int **)&bus_p->bus_assigned_addr,
+	    &bus_p->bus_assigned_entries) != DDI_PROP_SUCCESS) {
 		bus_p->bus_assigned_entries = 0;
+	} else {
+		bus_p->bus_assigned_entries =
+		    CELLS_1275_TO_BYTES(bus_p->bus_assigned_entries);
+		bus_p->bus_assigned_entries /= sizeof (pci_regspec_t);
+	}
 
 	pcie_init_pfd(dip);
 
@@ -2297,10 +2307,8 @@ pcie_fini_bus(dev_info_t *dip, uint8_t flags)
 			bus_p->bus_fab = NULL;
 		}
 
-		kmem_free(bus_p->bus_assigned_addr,
-		    (sizeof (pci_regspec_t) * bus_p->bus_assigned_entries));
-		kmem_free(bus_p->bus_addr_ranges,
-		    (sizeof (ppb_ranges_t) * bus_p->bus_addr_entries));
+		ddi_prop_free(bus_p->bus_assigned_addr);
+		ddi_prop_free(bus_p->bus_addr_ranges);
 		/* zero out the fields that have been destroyed */
 		bus_p->bus_assigned_addr = NULL;
 		bus_p->bus_addr_ranges = NULL;
@@ -2352,7 +2360,7 @@ pcie_get_rc_dip(dev_info_t *dip)
 	dev_info_t *rcdip;
 	pcie_bus_t *rc_bus_p;
 
-	for (rcdip = ddi_get_parent(dip); rcdip;
+	for (rcdip = dip; rcdip != NULL;
 	    rcdip = ddi_get_parent(rcdip)) {
 		rc_bus_p = PCIE_DIP2BUS(rcdip);
 		if (rc_bus_p && PCIE_IS_RC(rc_bus_p))
@@ -3889,4 +3897,51 @@ pcie_fabric_setup(dev_info_t *dip)
 
 	fab->pfd_flags &= ~PCIE_FABRIC_F_SCANNING;
 	ndi_devi_exit(pdip);
+}
+
+boolean_t
+pcie_cfgspace_access_check(int bus, int dev, int func, int reg, size_t len)
+{
+	if (bus < 0 || bus >= PCI_MAX_BUS_NUM) {
+		return (B_FALSE);
+	}
+
+	if (dev < 0 || dev >= PCI_MAX_DEVICES) {
+		return (B_FALSE);
+	}
+
+	/*
+	 * Due to the advent of ARIs we want to make sure that we're not overly
+	 * stringent here. ARIs retool how the bits are used for the device and
+	 * function. This means that if dev == 0, allow func to be up to 0xff.
+	 */
+	if (func < 0 || (dev != 0 && func >= PCI_MAX_FUNCTIONS) ||
+	    (dev == 0 && func >= PCIE_ARI_MAX_FUNCTIONS)) {
+		return (B_FALSE);
+	}
+
+	/*
+	 * Technically the maximum register is determined by the parent. At this
+	 * point we have no way of knowing what is PCI or PCIe and will rely on
+	 * mmio to solve this for us.
+	 */
+	if (reg < 0 || reg >= PCIE_CONF_HDR_SIZE) {
+		return (B_FALSE);
+	}
+
+	if (!IS_P2ALIGNED(reg, len)) {
+#ifdef	DEBUG
+		/*
+		 * While there are legitimate reasons we might try to access
+		 * nonexistent devices and functions, misaligned accesses are at
+		 * least strongly suggestive of kernel bugs.  Let's see what
+		 * this finds.
+		 */
+		cmn_err(CE_WARN, "misaligned PCI config space access at "
+		    "%x/%x/%x reg 0x%x len %lu\n", bus, dev, func, reg, len);
+#endif
+		return (B_FALSE);
+	}
+
+	return (B_TRUE);
 }

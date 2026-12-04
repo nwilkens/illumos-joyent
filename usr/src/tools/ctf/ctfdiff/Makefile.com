@@ -16,11 +16,11 @@ include ../../Makefile.ctf
 
 CFLAGS += $(CCVERBOSE)
 LDLIBS += -lctf
-NATIVE_LIBS += libc.so
+ADJUNCT_LIBS += libc.so
 
 LDFLAGS = \
 	-L$(ROOTONBLDLIBMACH) \
-	'-R$$ORIGIN/../../lib/$(MACH)' \
+	'-R$$ORIGIN/../../lib/$(NATIVE_MACH)' \
 	$(BDIRECT)
 
 CPPFLAGS += -include ../../common/ctf_headers.h

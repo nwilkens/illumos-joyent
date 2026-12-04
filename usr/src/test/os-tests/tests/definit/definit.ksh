@@ -23,10 +23,16 @@ trap 'rm -f $tf' EXIT
 
 integer exitval=0
 
-for b in 32 64; do
+case $(mach) in
+	i386) bits=(32 64);;
+	aarch64) bits=(64);;
+	*) print -u 2 "Unknown machine type"; exit 1;;
+esac
+
+for b in ${bits[@]}; do
 	typeset bin=definit_test.$b
-	print "Testing $bin"
-	if ! $dir/$bin $dir/init.data > $tf; then
+	print "Testing $b/$bin"
+	if ! $dir/$b/$bin $dir/init.data > $tf; then
 		print "Failed to run $bin"
 		exitval=1
 	fi

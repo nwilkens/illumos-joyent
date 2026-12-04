@@ -53,6 +53,7 @@
 */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <memory.h>
 #include <ctype.h>
 #include "nsaddr.h"
@@ -100,7 +101,7 @@ struct netbuf	*addr;
 	if (!str || !*str) return NULL;		/* Nothing to convert */
 
 	if (!addr) {
-		if ((addr = (struct netbuf *)malloc(sizeof(struct netbuf))) == NULL)
+		if ((addr = malloc(sizeof(struct netbuf))) == NULL)
 			return NULL;
 		myadr = TRUE;
 		addr->buf = NULL;
@@ -463,7 +464,7 @@ unsigned	len, max;
 		return NULL;
 	}
 	if (!dest)
-		if ((dest = (char *)malloc(len)) == NULL) {
+		if ((dest = malloc(len)) == NULL) {
 			fprintf(stderr, "xfer: malloc failed\n");
 			return NULL;
 		}
@@ -558,12 +559,12 @@ int	*len;		/* Number of bytes of output from command */
 
 	*len = 0;
 
-	if ((cmd = cmdp = (char *)malloc(SBUFSIZE)) == NULL) {
+	if ((cmd = cmdp = malloc(SBUFSIZE)) == NULL) {
 		fprintf(stderr, "xcmd: malloc failed\n");
 		return NULL;
 	}
 
-	if ((ocmd = (char *)malloc(SBUFSIZE)) == NULL) {
+	if ((ocmd = malloc(SBUFSIZE)) == NULL) {
 		fprintf(stderr, "xcmd: malloc failed\n");
 		free(cmd);
 		return NULL;

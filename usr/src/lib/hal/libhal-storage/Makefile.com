@@ -34,7 +34,7 @@ include ../../Makefile.com
 
 LIBS =		$(DYNLIB)
 LDLIBS +=	-lc -ldbus-1 -lhal
-NATIVE_LIBS +=	libdbus-1.so
+ADJUNCT_LIBS +=	libdbus-1.so
 
 SRCDIR =	../common
 
@@ -54,10 +54,10 @@ ROOTMAJLINK64 =	$(ROOTLIBDIR64)/$(LIBRARY:.a=.so)$(VERS_MAJ)
 
 all:		$(LIBS)
 
-$(ROOTMAJLINK):
-	-$(RM) $@; $(SYMLINK) $(DYNLIB) $@
+ROOTMAJLINKS = $(ROOTMAJLINK)
+$(BUILD32)$(BUILD64)ROOTMAJLINKS += $(ROOTMAJLINK64)
 
-$(ROOTMAJLINK64):
+$(ROOTMAJLINKS):
 	-$(RM) $@; $(SYMLINK) $(DYNLIB) $@
 
 include $(SRC)/lib/Makefile.targ

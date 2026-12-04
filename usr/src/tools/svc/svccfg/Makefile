@@ -44,10 +44,10 @@ LIBUUTIL	= $(SRC)/lib/libuutil
 
 SVCCFG_EXTRA_LIBS += -lxml2 -lscf -ll -luutil -lumem -lmd \
 	-lnvpair
-NATIVE_LIBS += libxml2.so libl.so libumem.so libmd.so libnvpair.so libc.so
+ADJUNCT_LIBS += libxml2.so libl.so libumem.so libmd.so libnvpair.so libc.so
 
 LDLIBS += \
-	-L$(SRC)/tools/svc/libscf -R '$$ORIGIN/../../lib/$(MACH)' \
+	-L$(SRC)/tools/svc/libscf -R '$$ORIGIN/../../lib/$(NATIVE_MACH)' \
 	-L$(NATIVE_ADJUNCT)/lib -R$(NATIVE_ADJUNCT)/lib -L$(ROOTONBLDLIBMACH) \
 	$(SVCCFG_EXTRA_LIBS)
 

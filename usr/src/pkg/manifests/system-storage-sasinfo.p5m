@@ -37,7 +37,6 @@ set name=pkg.description \
     value="T11 Storage Management HBA API Libraries and CLI"
 set name=info.classification \
     value=org.opensolaris.category.2008:System/Libraries
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys
 file path=etc/smhba.conf group=sys original_name=SUNWsmhba:etc/smhba.conf \
     preserve=true
@@ -45,11 +44,12 @@ dir  path=usr group=sys
 dir  path=usr/include
 file path=usr/include/smhbaapi.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libSMHBAAPI.so target=libSMHBAAPI.so.1
-file path=usr/lib/$(ARCH64)/libSMHBAAPI.so.1
-link path=usr/lib/$(ARCH64)/libsun_sas.so target=libsun_sas.so.1
-file path=usr/lib/$(ARCH64)/libsun_sas.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libSMHBAAPI.so \
+    target=libSMHBAAPI.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libSMHBAAPI.so.1
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libsun_sas.so target=libsun_sas.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libsun_sas.so.1
 link path=usr/lib/libSMHBAAPI.so target=libSMHBAAPI.so.1
 file path=usr/lib/libSMHBAAPI.so.1
 link path=usr/lib/libsun_sas.so target=libsun_sas.so.1

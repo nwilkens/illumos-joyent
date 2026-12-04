@@ -23,11 +23,11 @@ genassym
 
 iconv_modules/ja/i386/*.c
 iconv_modules/ja/amd64/*.c
+iconv_modules/ja/aarch64/*.c
 iconv_modules/utf-8/*.bt
 iconv_modules/**/.modules_installed
 iconv_modules/**/.links_created
-iconv_modules/euro/amd64/tbl.h
-iconv_modules/euro/i386/tbl.h
+iconv_modules/euro/*/tbl.h
 
 libnisdb/*_xdr.c
 !libnisdb/ldap_xdr.c
@@ -39,6 +39,7 @@ libadt_jni/com/sun/audit/AuditEvent*.java
 
 smbsrv/libmlsvc/i386/*.c
 smbsrv/libmlsvc/amd64/*.c
+smbsrv/libmlsvc/aarch64/*.c
 
 brand/bhyve/zone/bhhwcompat
 brand/bhyve/zone/boot
@@ -81,25 +82,18 @@ brand/solaris10/zone/preuninstall
 brand/solaris10/zone/s10_boot
 brand/solaris10/zone/uninstall
 
-libbunyan/amd64/bunyan_provider_impl.h
-libbunyan/i386/bunyan_provider_impl.h
+libbunyan/*/bunyan_provider_impl.h
 
-c_synonyms/amd64/mapfile-vers
-c_synonyms/amd64/synonym_list
-c_synonyms/i386/mapfile-vers
-c_synonyms/i386/synonym_list
+c_synonyms/*/mapfile-vers
+c_synonyms/*/synonym_list
 
 cfgadm_plugins/sbd/common/ap_err.c
 cfgadm_plugins/sbd/sbdgenerr
 
-fm/libfmd_adm/amd64/fmd_rpc.c
-fm/libfmd_adm/amd64/fmd_rpc_adm.h
-fm/libfmd_adm/amd64/fmd_rpc_adm.x
-fm/libfmd_adm/amd64/fmd_xdr.c
-fm/libfmd_adm/i386/fmd_rpc.c
-fm/libfmd_adm/i386/fmd_rpc_adm.h
-fm/libfmd_adm/i386/fmd_rpc_adm.x
-fm/libfmd_adm/i386/fmd_xdr.c
+fm/libfmd_adm/*/fmd_rpc.c
+fm/libfmd_adm/*/fmd_rpc_adm.h
+fm/libfmd_adm/*/fmd_rpc_adm.x
+fm/libfmd_adm/*/fmd_xdr.c
 
 fm/libfmevent/common/fmev_errstring.c
 
@@ -119,21 +113,14 @@ fm/topo/maps/i86pc/fan-hc-topology.xml
 
 gss_mechs/mech_dh/backend/mech/dhmech_prot.h
 gss_mechs/mech_dh/backend/mech/xdr_token.c
-gss_mechs/mech_krb5/amd64/kwarnd.h
-gss_mechs/mech_krb5/amd64/kwarnd_clnt.c
-gss_mechs/mech_krb5/amd64/kwarnd_clnt_stubs.c
-gss_mechs/mech_krb5/amd64/kwarnd_handle.c
-gss_mechs/mech_krb5/amd64/kwarnd_xdr.c
-gss_mechs/mech_krb5/i386/kwarnd.h
-gss_mechs/mech_krb5/i386/kwarnd_clnt.c
-gss_mechs/mech_krb5/i386/kwarnd_clnt_stubs.c
-gss_mechs/mech_krb5/i386/kwarnd_handle.c
-gss_mechs/mech_krb5/i386/kwarnd_xdr.c
+gss_mechs/mech_krb5/*/kwarnd.h
+gss_mechs/mech_krb5/*/kwarnd_clnt.c
+gss_mechs/mech_krb5/*/kwarnd_clnt_stubs.c
+gss_mechs/mech_krb5/*/kwarnd_handle.c
+gss_mechs/mech_krb5/*/kwarnd_xdr.c
 
-hal/libhal-storage/amd64/hal-storage.pc
-hal/libhal-storage/i386/hal-storage.pc
-hal/libhal/amd64/hal.pc
-hal/libhal/i386/hal.pc
+hal/libhal-storage/*/hal-storage.pc
+hal/libhal/*/hal.pc
 
 krb5/kadm5/clnt/iprop.h
 krb5/kdb/iprop.h
@@ -168,10 +155,10 @@ libcurses/screen/tinames.c
 libcurses/screen/tmp/
 libcurses/screen/tnames.c
 
-libdtrace/amd64/dt_grammar.c
-libdtrace/amd64/dt_grammar.h
-libdtrace/amd64/dt_lex.c
-libdtrace/amd64/y.output
+libdtrace/*/dt_grammar.c
+libdtrace/*/dt_grammar.h
+libdtrace/*/dt_lex.c
+libdtrace/*/y.output
 libdtrace/common/dt_errtags.c
 libdtrace/common/dt_names.c
 libdtrace/common/errno.d
@@ -192,27 +179,21 @@ libdtrace/common/tcp.d
 libdtrace/common/tcp.sed
 libdtrace/common/udp.d
 libdtrace/common/udp.sed
-libdtrace/i386/dt_grammar.c
-libdtrace/i386/dt_grammar.h
-libdtrace/i386/dt_lex.c
 libdtrace/i386/regs.d
 libdtrace/i386/regs.sed
-libdtrace/i386/y.output
 libexacct/demo/exdump
 
 libfakekernel/common/sid.c
 
 libficl/softcore/softcore.c
 
-libfru/amd64/pics/
-libfru/i386/pics/
+libfru/*/pics/
 
 libfsmgt/common/nfs_sec.c
 libfsmgt/common/replica.c
 libfsmgt/common/sharetab.c
 
-libidmap/amd64/idmap_xdr.c
-libidmap/i386/idmap_xdr.c
+libidmap/*/idmap_xdr.c
 
 libipmi/common/ipmi_tables.c
 
@@ -224,8 +205,7 @@ libmd/amd64/sha1-x86_64.S
 libmd/amd64/sha256-x86_64.S
 libmd/amd64/sha512-x86_64.S
 
-libmlrpc/amd64/rpcpdu_ndr.c
-libmlrpc/i386/rpcpdu_ndr.c
+libmlrpc/*/rpcpdu_ndr.c
 
 libnisdb/db.h
 libnisdb/db_c.h
@@ -270,14 +250,10 @@ librpcsvc/common/rpc_sztypes.c
 
 libsasl/THIRDPARTYLICENSE
 
-libsec/amd64/acl.output
-libsec/amd64/acl.tab.c
-libsec/amd64/acl.tab.h
-libsec/amd64/acl_lex.c
-libsec/i386/acl.output
-libsec/i386/acl.tab.c
-libsec/i386/acl.tab.h
-libsec/i386/acl_lex.c
+libsec/*/acl.output
+libsec/*/acl.tab.c
+libsec/*/acl.tab.h
+libsec/*/acl_lex.c
 
 libsecdb/auth_attr
 libsecdb/exec_attr
@@ -291,20 +267,20 @@ libsmedia/library/common/smed.h
 libsmedia/library/common/smed_clnt.c
 libsmedia/library/common/smed_xdr.c
 
-libsqlite/i386/lemon
+libsqlite/*/lemon
 libsqlite/i386/lempar.c
-libsqlite/i386/opcodes.c
-libsqlite/i386/opcodes.h
-libsqlite/i386/parse.c
-libsqlite/i386/parse.h
-libsqlite/i386/parse_tmp.c
-libsqlite/i386/parse_tmp.h
-libsqlite/i386/parse_tmp.out
-libsqlite/i386/parse_tmp.y
+libsqlite/aarch64/lempar.c
+libsqlite/*/opcodes.c
+libsqlite/*/opcodes.h
+libsqlite/*/parse.c
+libsqlite/*/parse.h
+libsqlite/*/parse_tmp.c
+libsqlite/*/parse_tmp.h
+libsqlite/*/parse_tmp.out
+libsqlite/*/parse_tmp.y
 libsqlite/sqlite.h
 
-libuuid/amd64/uuid.pc
-libuuid/i386/uuid.pc
+libuuid/*/uuid.pc
 
 libxcurses/h/term.h
 libxcurses/src/libc/xcurses/boolcode.c
@@ -334,9 +310,9 @@ libzpool/common/zfs.h
 
 pkcs11/libsoftcrypto/amd64/arcfour-x86_64.S
 
-policykit/libpolkit/i386/polkit.pc
+policykit/libpolkit/*/polkit.pc
 
-print/libpapi-lpd/i386/lpd-port
+print/libpapi-lpd/*/lpd-port
 
 sasl_plugins/gssapi/THIRDPARTYLICENSE
 

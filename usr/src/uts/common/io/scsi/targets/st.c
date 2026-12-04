@@ -22,6 +22,7 @@
 /*
  *  Copyright (c) 1990, 2010, Oracle and/or its affiliates. All rights reserved.
  *  Copyright (c) 2011 Bayard G. Bell. All rights reserved.
+ *  Copyright 2017 Hayashi Naoyuki
  */
 
 /*
@@ -416,7 +417,21 @@ static ddi_dma_attr_t st_alloc_attr = {
 };
 uint64_t st_max_phys_addr = 0xFFFFFFFFull;
 int st_sgl_size = 0xF;
-
+#elif defined(__aarch64__)
+static ddi_dma_attr_t st_alloc_attr = {
+	DMA_ATTR_V0,	/* version number */
+	0x0,		/* lowest usable address */
+	0xFFFFFFFFull,	/* high DMA address range */
+	0xFFFFFFFFull,	/* DMA counter register */
+	1,		/* DMA address alignment */
+	1,		/* DMA burstsizes */
+	1,		/* min effective DMA size */
+	0xFFFFFFFFull,	/* max DMA xfer size */
+	0xFFFFFFFFull,	/* segment boundary */
+	1,		/* s/g list length */
+	512,		/* granularity of device */
+	0		/* DMA transfer flags */
+};
 #endif
 
 /*
@@ -878,7 +893,8 @@ st_attach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 
 	switch (cmd) {
 		case DDI_ATTACH:
-			if (ddi_getprop(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+			if (ddi_prop_get_int(DDI_DEV_T_ANY, devi,
+			    DDI_PROP_DONTPASS,
 			    "tape-command-recovery-disable", 0) != 0) {
 				st_recov_sz = sizeof (pkt_info);
 			}
@@ -1022,7 +1038,7 @@ st_attach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 	 *	has gone away.
 	 */
 	if (un->un_arq_enabled && un->un_untagged_qing) {
-		if (ddi_getprop(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+		if (ddi_prop_get_int(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
 		    "tape-driver-buffering", 0) != 0) {
 			scsi_log(ST_DEVINFO, st_label, CE_NOTE,
 			    "Write Data Buffering has been depricated. Your "
@@ -2089,11 +2105,14 @@ st_get_conf_from_st_dot_conf(struct scsi_tape *un, char *vidpid,
 	 * checking the vendor ids of the earlier inquiry command and
 	 * comparing those with vids in tape-config-list defined in st.conf
 	 */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 	if (ddi_getlongprop(DDI_DEV_T_ANY, ST_DEVINFO, DDI_PROP_DONTPASS,
 	    "tape-config-list", (caddr_t)&config_list, &config_list_len)
 	    != DDI_PROP_SUCCESS) {
 		return (found);
 	}
+#pragma GCC diagnostic pop
 
 	ST_DEBUG6(ST_DEVINFO, st_label, SCSI_DEBUG,
 	    "st_get_conf_from_st_dot_conf(): st.conf has tape-config-list\n");
@@ -2141,6 +2160,8 @@ st_get_conf_from_st_dot_conf(struct scsi_tape *un, char *vidpid,
 		/*
 		 * get the data list
 		 */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 		if (ddi_getlongprop(DDI_DEV_T_ANY, ST_DEVINFO, 0,
 		    datanameptr, (caddr_t)&data_list,
 		    &data_list_len) != DDI_PROP_SUCCESS) {
@@ -2153,6 +2174,7 @@ st_get_conf_from_st_dot_conf(struct scsi_tape *un, char *vidpid,
 			    datanameptr);
 			continue;
 		}
+#pragma GCC diagnostic pop
 
 		/*
 		 * now initialize the st_drivetype struct

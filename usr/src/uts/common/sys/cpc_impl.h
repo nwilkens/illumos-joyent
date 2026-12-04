@@ -21,6 +21,9 @@
 /*
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
+ * Copyright 2022 Michael van der Westhuizen
  */
 
 #ifndef	_SYS_CPC_IMPL_H
@@ -201,13 +204,16 @@ enum dcpc_mask_attr {
 	DCPC_EMASK = 0x2	/* The platform supports an "emask" attribute */
 };
 
-#ifdef __sparc
+#if defined(__sparc)
 extern uint64_t ultra_gettick(void);
 #define	KCPC_GET_TICK ultra_gettick
+#elif defined(__aarch64__)
+extern uint64_t arch_timer_count(void);
+#define	KCPC_GET_TICK arch_timer_count
 #else
 extern hrtime_t tsc_read(void);
 #define	KCPC_GET_TICK tsc_read
-#endif /* __sparc */
+#endif
 
 #define	PCBE_NAMELEN 30 /* Enough room for "pcbe." plus full PCBE name spec */
 

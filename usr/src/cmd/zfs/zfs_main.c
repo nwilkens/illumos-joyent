@@ -7588,8 +7588,8 @@ zfs_do_channel_program(int argc, char **argv)
 	zpool_handle_t *zhp;
 
 	/* check options */
-	while (-1 !=
-	    (c = getopt(argc, argv, "jnt:(instr-limit)m:(memory-limit)"))) {
+	while ((c = getopt(argc, argv,
+	    "jnt:(instr-limit)m:(memory-limit)")) != -1) {
 		switch (c) {
 		case 't':
 		case 'm': {

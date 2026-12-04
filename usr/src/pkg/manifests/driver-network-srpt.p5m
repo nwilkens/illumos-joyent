@@ -28,12 +28,11 @@ set name=pkg.fmri value=pkg:/driver/network/srpt@$(PKGVERS)
 set name=pkg.summary value="Sun SRP COMSTAR Port Provider"
 set name=pkg.description value="Sun SRP COMSTAR Port Provider"
 set name=info.classification value=org.opensolaris.category.2008:Drivers/Storage
-set name=variant.arch value=$(ARCH)
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
-file path=kernel/drv/$(ARCH64)/srpt group=sys
-file path=kernel/drv/srpt.conf group=sys
+$(not_aarch64)file path=kernel/drv/$(ARCH64)/srpt group=sys
+$(not_aarch64)file path=kernel/drv/srpt.conf group=sys
 dir  path=kernel/kmdb group=sys
 dir  path=kernel/kmdb/$(ARCH64) group=sys
 file path=kernel/kmdb/$(ARCH64)/srpt group=sys mode=0555
@@ -50,9 +49,9 @@ dir  path=usr group=sys
 dir  path=usr/include
 file path=usr/include/libsrpt.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libsrpt.so target=libsrpt.so.1
-file path=usr/lib/$(ARCH64)/libsrpt.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libsrpt.so target=libsrpt.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libsrpt.so.1
 link path=usr/lib/libsrpt.so target=libsrpt.so.1
 file path=usr/lib/libsrpt.so.1
 dir  path=usr/lib/mdb group=sys

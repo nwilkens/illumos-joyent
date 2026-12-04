@@ -72,6 +72,8 @@ typedef struct {
 	Word		m_word_align;	/* alignment to use for Word sections */
 	const char	*m_def_interp;	/* Def. interpreter for dyn objects */
 
+	Boolean		m_needs_gotplt; /* Target needs a separate .got.plt */
+
 	/* Relocation type codes */
 	Word		m_r_arrayaddr;
 	Word		m_r_copy;
@@ -698,6 +700,7 @@ extern Sdf_desc		*sdf_find(const char *, APlist *);
 #define	ld_make_bss		ld64_make_bss
 #define	ld_make_data		ld64_make_data
 #define	ld_make_got		ld64_make_got
+#define	ld_make_gotplt		ld64_make_gotplt
 #define	ld_make_parexpn_data	ld64_make_parexpn_data
 #define	ld_make_sunwmove	ld64_make_sunmove
 #define	ld_make_text		ld64_make_text
@@ -751,6 +754,7 @@ extern Sdf_desc		*sdf_find(const char *, APlist *);
 #define	ld_sym_reducable	ld64_sym_reducable
 #define	ld_sym_spec		ld64_sym_spec
 #define	ld_targ			ld64_targ
+#define	ld_targ_init_aarch64	ld64_targ_init_aarch64
 #define	ld_targ_init_sparc	ld64_targ_init_sparc
 #define	ld_targ_init_x86	ld64_targ_init_x86
 #define	ld_unwind_make_hdr	ld64_unwind_make_hdr
@@ -797,6 +801,7 @@ extern Sdf_desc		*sdf_find(const char *, APlist *);
 #define	ld_make_bss		ld32_make_bss
 #define	ld_make_data		ld32_make_data
 #define	ld_make_got		ld32_make_got
+#define	ld_make_gotplt		ld32_make_gotplt
 #define	ld_make_parexpn_data	ld32_make_parexpn_data
 #define	ld_make_sunwmove	ld32_make_sunmove
 #define	ld_make_text		ld32_make_text
@@ -850,6 +855,7 @@ extern Sdf_desc		*sdf_find(const char *, APlist *);
 #define	ld_sym_reducable	ld32_sym_reducable
 #define	ld_sym_spec		ld32_sym_spec
 #define	ld_targ			ld32_targ
+#define	ld_targ_init_aarch64	ld32_targ_init_aarch64
 #define	ld_targ_init_sparc	ld32_targ_init_sparc
 #define	ld_targ_init_x86	ld32_targ_init_x86
 #define	ld_unwind_make_hdr	ld32_unwind_make_hdr
@@ -917,6 +923,7 @@ extern Xword		ld_lcm(Xword, Xword);
 extern uintptr_t	ld_make_bss(Ofl_desc *, Xword, Xword, uint_t);
 extern Is_desc		*ld_make_data(Ofl_desc *, size_t);
 extern uintptr_t	ld_make_got(Ofl_desc *);
+extern uintptr_t	ld_make_gotplt(Ofl_desc *);
 extern uintptr_t	ld_make_parexpn_data(Ofl_desc *, size_t, Xword);
 extern uintptr_t	ld_make_sunwmove(Ofl_desc *, int);
 extern Is_desc		*ld_make_text(Ofl_desc *, size_t);
@@ -997,6 +1004,7 @@ extern Boolean		ld_sym_reducable(Ofl_desc *, Sym_desc *);
 extern uintptr_t	ld_sym_spec(Ofl_desc *);
 
 extern Target		ld_targ;
+extern const Target	*ld_targ_init_aarch64(void);
 extern const Target	*ld_targ_init_sparc(void);
 extern const Target	*ld_targ_init_x86(void);
 

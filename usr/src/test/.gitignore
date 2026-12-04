@@ -19,6 +19,7 @@
 *_pkcs
 *.i386
 *.amd64
+*.aarch64
 *.32
 *.64
 # ... with some specific exclusions
@@ -133,9 +134,21 @@ elf-tests/tests/relocs/amd64/gotpcrelx/gotpcrelx
 elf-tests/tests/relocs/amd64/gotpcrelx/rex_gotpcrelx
 elf-tests/tests/relocs/i386/got32x/got32x
 elf-tests/tests/string-merge/simple
-elf-tests/tests/tls/amd64/ie/amd64-ie-test
-elf-tests/tests/tls/amd64/ld/amd64-ld-test
-elf-tests/tests/tls/i386/ld/i386-ld-test
+elf-tests/tests/tls/optimization/amd64/ie/amd64-ie-test
+elf-tests/tests/tls/optimization/amd64/ld/amd64-ld-test
+elf-tests/tests/tls/optimization/i386/ld/i386-ld-test
+elf-tests/tests/tls/dynamic/global-dynamic
+elf-tests/tests/tls/dynamic/local-dynamic
+elf-tests/tests/tls/static/global-dynamic
+elf-tests/tests/tls/static/initial-exec
+elf-tests/tests/tls/static/initial-exec-with-so
+elf-tests/tests/tls/static/local-dynamic
+elf-tests/tests/tls/static/local-exec
+
+header-tests/tests/c-symbols/setup
+header-tests/tests/cxx-symbols/setup
+
+i2c-tests/i2csimd/i2csimd
 
 header-tests/tests/c-symbols/setup
 header-tests/tests/cxx-symbols/setup
@@ -224,7 +237,7 @@ os-tests/tests/saveargs/functional/functional
 os-tests/tests/saveargs/functional/small-struct-ret
 os-tests/tests/saveargs/functional/small-struct-ret-and-spill
 os-tests/tests/saveargs/functional/stack-spill
-os-tests/tests/saveargs/testmatch/testmatch
+os-tests/tests/saveargs/testmatch/*/testmatch
 os-tests/tests/sockopt/v4mapped
 os-tests/tests/sdevfs/sdevfs_eisdir
 os-tests/tests/secflags/addrs-32
@@ -254,6 +267,7 @@ os-tests/tests/sockfs/drop_priv
 os-tests/tests/sockfs/nosignal
 os-tests/tests/sockfs/so_protocol
 os-tests/tests/sockfs/sockpair
+os-tests/tests/sockopt/v4mapped
 os-tests/tests/spoof-ras/spoof-ras
 os-tests/tests/stress/dladm-kstat
 os-tests/tests/tcpsig/tcpsig
@@ -370,12 +384,9 @@ zfs-tests/cmd/rm_lnkcnt_zero_file/rm_lnkcnt_zero_file
 zfs-tests/cmd/watch_dir/watch_dir
 zfs-tests/tests/functional/channel_program/lua_core/nvlist_to_lua.exe
 zfs-tests/tests/functional/channel_program/synctask_core/change_key.exe
-zfs-tests/tests/functional/checksum/edonr/amd64/edonr_test
-zfs-tests/tests/functional/checksum/edonr/i386/edonr_test
-zfs-tests/tests/functional/checksum/sha2/amd64/sha2_test
-zfs-tests/tests/functional/checksum/sha2/i386/sha2_test
-zfs-tests/tests/functional/checksum/skein/amd64/skein_test
-zfs-tests/tests/functional/checksum/skein/i386/skein_test
+zfs-tests/tests/functional/checksum/edonr/*/edonr_test
+zfs-tests/tests/functional/checksum/sha2/*/sha2_test
+zfs-tests/tests/functional/checksum/skein/*/skein_test
 zfs-tests/tests/functional/cli_root/zfs_diff/socket
 zfs-tests/tests/functional/ctime/ctime_001_pos
 zfs-tests/tests/functional/exec/mmap_exec

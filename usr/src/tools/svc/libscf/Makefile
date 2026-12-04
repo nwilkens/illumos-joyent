@@ -29,13 +29,16 @@ include $(SRC)/lib/libscf/Makefile.shared.com
 
 SRCDIR =	$(SRC)/lib/libscf/common
 COMDIR =	$(SRC)/common/svc
-LIBUUTIL =	$(SRC)/lib/libuutil/
+LIBUUTIL =	$(SRC)/lib/libuutil
 
 CPPFLAGS +=	-DNATIVE_BUILD $(DTEXTDOM) \
 		-I$(SRC)/lib/libscf/inc -I$(COMDIR) -I$(LIBUUTIL)/common
-LDLIBS =	-R '$$ORIGIN/../../lib/$(MACH)' -L$(ROOTONBLDLIBMACH) \
-		-luutil -lc -lgen -lnvpair -lsmbios
-NATIVE_LIBS +=	libsmbios.so libnvpair.so libgen.so libc.so
+LDLIBS =	-R '$$ORIGIN/../../lib/$(NATIVE_MACH)' -L$(ROOTONBLDLIBMACH) \
+		-luutil -lc -lgen -lnvpair
+i386_LDLIBS	+= -lsmbios
+LDLIBS		+= $($(NATIVE_MACH)_LDLIBS)
+
+ADJUNCT_LIBS +=	libsmbios.so libnvpair.so libgen.so libc.so
 
 include $(SRC)/Makefile.native
 

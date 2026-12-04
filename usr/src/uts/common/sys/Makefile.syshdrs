@@ -23,7 +23,9 @@
 # Copyright (c) 2005, 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2014 Garrett D'Amore <garrett@damore.org>
 # Copyright 2016 Nexenta Systems, Inc.
+# Copyright 2017 Hayashi Naoyuki
 # Copyright 2019 Joyent, Inc.
+# Copyright 2022 Michael van der Westhuizen
 #
 
 # Common definitions for open and closed headers.
@@ -179,11 +181,16 @@ tsol/%.check:	tsol/%.h
 
 ROOTDIR=	$(ROOT)/usr/include/sys
 
+sparc_ROOTDIRS=	$(ROOTDIR)/dktp
+
+i386_ROOTDIRS=	$(ROOTDIR)/dktp $(ROOTDIR)/sata
+
+aarch64_ROOTDIRS=	$(ROOTDIR)/dktp $(ROOTDIR)/sata
+
 ROOTDIRS=			\
 	$(ROOTDIR)		\
 	$(ROOTDIR)/audio	\
 	$(ROOTDIR)/av		\
-	$(ROOTDIR)/dktp		\
 	$(ROOTDIR)/hotplug	\
 	$(ROOTDIR)/hotplug/pci	\
 	$(ROOTDIR)/crypto	\
@@ -219,7 +226,6 @@ ROOTDIRS=			\
 	$(ROOTDIR)/idm		\
 	$(ROOTDIR)/iscsit	\
 	$(ROOTDIR)/nvme		\
-	$(ROOTDIR)/sata		\
 	$(ROOTDIR)/scsi		\
 	$(ROOTDIR)/scsi/adapters	\
 	$(ROOTDIR)/scsi/conf	\
@@ -342,9 +348,13 @@ sparc_ROOTHDRS=	\
 		$(ROOTUSBAUDHDRS) $(ROOTUSBHIDHDRS) $(ROOTUSBMSHDRS) \
 		$(ROOTUSBPRNHDRS) $(ROOTUGENHDRS) $(ROOTUSBVIDHDRS)
 
-i386_ROOTHDRS=	\
-		$(ROOTHOTPLUGHDRS) \
-		$(ROOTHOTPLUGPCIHDRS)
+i386_ROOTHDRS=	$(ROOTDKTPHDRS) $(ROOTPCMCIAHDRS) \
+		$(ROOTSCSITARGETSHDRS) $(ROOTSCSIVHCIHDRS) $(ROOTHOTPLUGHDRS) \
+		$(ROOTHOTPLUGPCIHDRS) $(ROOTSATAGENHDRS)
+
+aarch64_ROOTHDRS=	$(ROOTDKTPHDRS) $(ROOTSCSITARGETSHDRS) \
+			$(ROOTSCSIVHCIHDRS) $(ROOTHOTPLUGHDRS) \
+			$(ROOTHOTPLUGPCIHDRS) $(ROOTSATAGENHDRS)
 
 # install rules
 $(ROOTDIR)/%: %
@@ -362,7 +372,7 @@ $(ROOTDIR)/fibre-channel/%:	fibre-channel/%
 $(ROOTDIR)/fibre-channel/impl/%:	fibre-channel/impl/%
 	$(INS.file)
 
-$(ROOTDIR)/fibre-channel/ulp/:	fibre-channel/ulp/%
+$(ROOTDIR)/fibre-channel/ulp/%:	fibre-channel/ulp/%
 	$(INS.file)
 
 $(ROOTDIR)/fm/%:                fm/%

@@ -24,8 +24,6 @@
 # Use is subject to license terms.
 #
 
-.KEEP_STATE:
-
 PROG=	prctl
 OBJS=	prctl.o utils.o
 
@@ -41,7 +39,7 @@ SMATCH=off
 
 LDLIBS	+= -lproc -lproject
 
-ROOTBINLINK = $(PROG:%=$(ROOTBIN64)/%)
+$(NOT_AARCH64_BLD)ROOTBINLINK = $(PROG:%=$(ROOTBIN64)/%)
 
 .KEEP_STATE:
 

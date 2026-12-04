@@ -13,7 +13,8 @@
 
 include $(SRC)/Makefile.master
 
-SUBDIRS=$(MACH) $(MACH64)
+SUBDIRS = $(NATIVE_MACH)
+$(NOT_AARCH64_BLD)SUBDIRS += $(NATIVE_MACH64)
 
 all	:=	TARGET = all
 install :=	TARGET = install

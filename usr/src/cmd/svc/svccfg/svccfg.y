@@ -26,7 +26,6 @@
 
 
 #include <libintl.h>
-
 #include "svccfg.h"
 
 extern int yylex(void);

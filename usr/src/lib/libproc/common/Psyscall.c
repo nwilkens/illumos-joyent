@@ -436,8 +436,8 @@ Psyscall(struct ps_prochandle *P,
 	 * Execute the syscall instruction and stop on syscall entry.
 	 */
 	if (execute(P, sysindex) != 0 ||
-	    (!Pissyscall(P, P->status.pr_lwp.pr_reg[R_PC]) &&
-	    !Pissyscall_prev(P, P->status.pr_lwp.pr_reg[R_PC], NULL)))
+	    (!Pissyscall_indirect(P, P->status.pr_lwp.pr_reg[R_PC]) &&
+	    !Pissyscall_prev_indirect(P, P->status.pr_lwp.pr_reg[R_PC], NULL)))
 		goto bad10;
 
 	Pdprintf("Psyscall(): copying arguments\n");

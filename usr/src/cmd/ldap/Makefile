@@ -42,7 +42,7 @@ clean:	$(SUBDIRS)
 # install rule for install_h target
 
 # install: $(SUBDIRS)
-# 	-$(RM) $(ROOTUSRBIN)
+#	-$(RM) $(ROOTUSRBIN)
 
 check: $(CHECKHDRS)
 

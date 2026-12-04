@@ -14,7 +14,8 @@
 #
 
 #
-# Copyright 2025 Oxide Computer Company
+# Copyright 2022 Oxide Computer Company
+# Copyright 2024 Michael van der Westhuizen
 #
 
 #
@@ -27,7 +28,6 @@ set name=pkg.fmri value=pkg:/driver/storage/vio9p@$(PKGVERS)
 set name=pkg.summary value="Virtio 9P transport driver"
 set name=pkg.description value="Virtio 9P transport driver"
 set name=info.classification value=org.opensolaris.category.2008:Drivers/Storage
-set name=variant.arch value=$(ARCH)
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
@@ -38,5 +38,5 @@ dir  path=usr/share/man/man4d
 file path=usr/share/man/man4d/vio9p.4d
 driver name=vio9p perms="* 0600 root root" \
     alias=pci1af4,9 \
-    alias=pci1af4,1049,p
+    alias=virtio-mmio,1,9p
 license lic_CDDL license=lic_CDDL

@@ -18,7 +18,6 @@ set name=pkg.summary value="libproc Test Suite"
 set name=pkg.description value="libproc Tests"
 set name=info.classification \
     value=org.opensolaris.category.2008:Development/System
-set name=variant.arch value=$(ARCH)
 dir  path=opt/libproc-tests
 dir  path=opt/libproc-tests/bin
 file path=opt/libproc-tests/bin/libproctest mode=0555
@@ -26,16 +25,24 @@ dir  path=opt/libproc-tests/runfiles
 file path=opt/libproc-tests/runfiles/default.run mode=0444
 dir  path=opt/libproc-tests/tests
 dir  path=opt/libproc-tests/tests/agent
+$(MULTILIB_ONLY)dir path=opt/libproc-tests/tests/agent/32
+$(MULTILIB_ONLY)file path=opt/libproc-tests/tests/agent/32/agent_destroy.32 \
+    mode=0555
+$(MULTILIB_ONLY)file path=opt/libproc-tests/tests/agent/32/agent_target.32 \
+    mode=0555
+dir  path=opt/libproc-tests/tests/agent/64
+file path=opt/libproc-tests/tests/agent/64/agent_destroy.64 mode=0555
+file path=opt/libproc-tests/tests/agent/64/agent_target.64 mode=0555
 file path=opt/libproc-tests/tests/agent/agent_destroy mode=0555
-file path=opt/libproc-tests/tests/agent/agent_destroy.32 mode=0555
-file path=opt/libproc-tests/tests/agent/agent_destroy.64 mode=0555
-file path=opt/libproc-tests/tests/agent/agent_target.32 mode=0555
-file path=opt/libproc-tests/tests/agent/agent_target.64 mode=0555
 dir  path=opt/libproc-tests/tests/syscall
+$(MULTILIB_ONLY)dir path=opt/libproc-tests/tests/syscall/32
+$(MULTILIB_ONLY)file path=opt/libproc-tests/tests/syscall/32/pr_inject.32 \
+    mode=0555
+$(MULTILIB_ONLY)file path=opt/libproc-tests/tests/syscall/32/pr_target.32 \
+    mode=0555
+dir  path=opt/libproc-tests/tests/syscall/64
+file path=opt/libproc-tests/tests/syscall/64/pr_inject.64 mode=0555
+file path=opt/libproc-tests/tests/syscall/64/pr_target.64 mode=0555
 file path=opt/libproc-tests/tests/syscall/pr_inject mode=0555
-file path=opt/libproc-tests/tests/syscall/pr_inject.32 mode=0555
-file path=opt/libproc-tests/tests/syscall/pr_inject.64 mode=0555
-file path=opt/libproc-tests/tests/syscall/pr_target.32 mode=0555
-file path=opt/libproc-tests/tests/syscall/pr_target.64 mode=0555
 license lic_CDDL license=lic_CDDL
 depend type=require fmri=system/test/testrunner

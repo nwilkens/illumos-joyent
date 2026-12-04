@@ -22,14 +22,14 @@
 #
 # Copyright (c) 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright (c) 2013 Gary Mills
-# Copyright 2022 Garrett D'Amore <garrett@damore.org>
+# Copyright (c) 2011, 2015 by Delphix. All rights reserved.
 # Copyright 2017 Nexenta Systems, Inc.
 # Copyright 2017 Toomas Soome <tsoome@me.com>
 # Copyright 2019 Peter Tribble.
 # Copyright 2019 Joyent, Inc.
-# Copyright (c) 2011, 2015 by Delphix. All rights reserved.
 # Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
-# Copyright 2026 Oxide Computer Company
+# Copyright 2022 Garrett D'Amore <garrett@damore.org>
+# Copyright 2024 Oxide Computer Company
 #
 
 <include SUNWcs.man1.inc>
@@ -44,7 +44,6 @@ set name=pkg.summary value="Core Solaris"
 set name=pkg.description \
     value="core software for a specific instruction-set architecture"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 link path=bin target=./usr/bin
 dir  path=dev group=sys
 dir  path=etc group=sys
@@ -127,7 +126,7 @@ file path=etc/inet/services group=sys preserve=true
 link path=etc/inetd.conf target=./inet/inetd.conf
 link path=etc/init target=../sbin/init
 dir  path=etc/init.d group=sys
-file path=etc/init.d/PRESERVE group=sys mode=0744 preserve=true
+$(not_aarch64)file path=etc/init.d/PRESERVE group=sys mode=0744 preserve=true
 file path=etc/init.d/README group=sys preserve=true
 file path=etc/init.d/sysetup group=sys mode=0744 preserve=true
 file path=etc/inittab group=sys preserve=true
@@ -190,7 +189,8 @@ link path=etc/rc2 target=../sbin/rc2
 dir  path=etc/rc2.d group=sys
 file path=etc/rc2.d/README group=sys
 hardlink path=etc/rc2.d/S20sysetup target=../../etc/init.d/sysetup
-hardlink path=etc/rc2.d/S89PRESERVE target=../../etc/init.d/PRESERVE
+$(not_aarch64)hardlink path=etc/rc2.d/S89PRESERVE \
+    target=../../etc/init.d/PRESERVE
 link path=etc/rc3 target=../sbin/rc3
 dir  path=etc/rc3.d group=sys
 file path=etc/rc3.d/README group=sys
@@ -307,6 +307,7 @@ file path=lib/svc/bin/lsvcrun group=sys mode=0555
 file path=lib/svc/bin/mfstscan group=sys mode=0555
 file path=lib/svc/bin/restore_repository group=sys mode=0555
 file path=lib/svc/bin/rootisramdisk group=sys mode=0555
+file path=lib/svc/bin/settle group=sys mode=0555
 file path=lib/svc/bin/sqlite group=sys mode=0555
 file path=lib/svc/bin/svc.configd group=sys mode=0555
 file path=lib/svc/bin/svc.ipfd group=sys mode=0555
@@ -333,7 +334,6 @@ file path=lib/svc/manifest/network/forwarding.xml group=sys mode=0444
 file path=lib/svc/manifest/network/inetd-upgrade.xml group=sys mode=0444
 file path=lib/svc/manifest/network/inetd.xml group=sys mode=0444
 dir  path=lib/svc/manifest/network/ipsec group=sys
-file path=lib/svc/manifest/network/ipsec/ike.xml group=sys mode=0444
 file path=lib/svc/manifest/network/ipsec/ipsecalgs.xml group=sys mode=0444
 file path=lib/svc/manifest/network/ipsec/manual-key.xml group=sys mode=0444
 file path=lib/svc/manifest/network/ipsec/policy.xml group=sys mode=0444
@@ -387,7 +387,7 @@ file path=lib/svc/manifest/system/filesystem/local-fs.xml group=sys mode=0444
 file path=lib/svc/manifest/system/filesystem/minimal-fs.xml group=sys mode=0444
 file path=lib/svc/manifest/system/filesystem/root-fs.xml group=sys mode=0444
 file path=lib/svc/manifest/system/filesystem/usr-fs.xml group=sys mode=0444
-$(i386_ONLY)file path=lib/svc/manifest/system/hostid.xml group=sys mode=0444
+file path=lib/svc/manifest/system/hostid.xml group=sys mode=0444
 file path=lib/svc/manifest/system/hotplug.xml group=sys mode=0444
 file path=lib/svc/manifest/system/identity.xml group=sys mode=0444
 file path=lib/svc/manifest/system/idmap.xml group=sys mode=0444
@@ -450,7 +450,7 @@ file path=lib/svc/method/svc-consadm mode=0555
 file path=lib/svc/method/svc-cron mode=0555
 file path=lib/svc/method/svc-dlmgmtd mode=0555
 file path=lib/svc/method/svc-forwarding mode=0555
-$(i386_ONLY)file path=lib/svc/method/svc-hostid mode=0555
+file path=lib/svc/method/svc-hostid mode=0555
 file path=lib/svc/method/svc-hotplug mode=0555
 file path=lib/svc/method/svc-legacy-routing mode=0555
 file path=lib/svc/method/svc-nscd mode=0555
@@ -535,18 +535,18 @@ dir  path=usr/bin
 dir  path=usr/bin/$(ARCH32)
 $(i386_ONLY)file path=usr/bin/$(ARCH32)/amt mode=0555
 dir  path=usr/bin/$(ARCH64)
-file path=usr/bin/$(ARCH64)/amt mode=0555
-file path=usr/bin/$(ARCH64)/crle mode=0555
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/amt mode=0555
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/crle mode=0555
 link path=usr/bin/$(ARCH64)/decrypt target=../../bin/decrypt
 link path=usr/bin/$(ARCH64)/digest target=../../bin/digest
 link path=usr/bin/$(ARCH64)/encrypt target=../../bin/encrypt
-file path=usr/bin/$(ARCH64)/ls mode=0555
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/ls mode=0555
 link path=usr/bin/$(ARCH64)/mac target=../../bin/mac
-file path=usr/bin/$(ARCH64)/moe mode=0555
-link path=usr/bin/$(ARCH64)/newtask target=../../bin/newtask
-link path=usr/bin/$(ARCH64)/nohup target=../../bin/nohup
-link path=usr/bin/$(ARCH64)/prctl target=../../bin/prctl
-link path=usr/bin/$(ARCH64)/prstat target=../../bin/prstat
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/moe mode=0555
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/newtask target=../../bin/newtask
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/nohup target=../../bin/nohup
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/prctl target=../../bin/prctl
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/prstat target=../../bin/prstat
 $(i386_ONLY)file path=usr/bin/addbadsec mode=0555
 file path=usr/bin/amt mode=0555
 file path=usr/bin/arch mode=0555
@@ -580,7 +580,7 @@ file path=usr/bin/cpio mode=0555
 file path=usr/bin/crle mode=0555
 file path=usr/bin/crontab mode=4555
 file path=usr/bin/crypt mode=0555
-link path=usr/bin/csh target=../has/bin/csh mediator=csh \
+$(not_aarch64)link path=usr/bin/csh target=../has/bin/csh mediator=csh \
     mediator-implementation=illumos
 file path=usr/bin/ctrun mode=0555
 file path=usr/bin/ctstat mode=0555
@@ -603,7 +603,7 @@ file path=usr/bin/dumpcs mode=0555
 file path=usr/bin/dumpkeys mode=0555
 file path=usr/bin/echo mode=0555
 file path=usr/bin/ed mode=0555
-hardlink path=usr/bin/edit target=../has/bin/edit
+$(not_aarch64)hardlink path=usr/bin/edit target=../has/bin/edit
 hardlink path=usr/bin/egrep target=../../usr/bin/grep
 file path=usr/bin/eject mode=0555
 hardlink path=usr/bin/encrypt target=../bin/decrypt
@@ -660,7 +660,7 @@ hardlink path=usr/bin/mac target=../bin/digest
 file path=usr/bin/mach mode=0555
 file path=usr/bin/mail group=mail mode=2511
 file path=usr/bin/mailx group=mail mode=2511
-file path=usr/bin/makedev mode=0555
+$(not_aarch64)file path=usr/bin/makedev mode=0555
 file path=usr/bin/mesg mode=0555
 file path=usr/bin/mkdir mode=0555
 file path=usr/bin/mkpwdict mode=0555
@@ -680,7 +680,7 @@ hardlink path=usr/bin/page target=../../usr/bin/more
 file path=usr/bin/pagesize mode=0555
 file path=usr/bin/passwd group=sys mode=6555
 file path=usr/bin/pathchk mode=0555
-file path=usr/bin/pax mode=0555
+$(CLOSED_ONLY)file path=usr/bin/pax mode=0555
 hardlink path=usr/bin/pfbash target=../../usr/bin/pfexec
 hardlink path=usr/bin/pfcsh target=../../usr/bin/pfexec
 file path=usr/bin/pfexec mode=0555
@@ -733,7 +733,7 @@ file path=usr/bin/tic mode=0555
 file path=usr/bin/time mode=0555
 file path=usr/bin/tip owner=uucp mode=4511
 hardlink path=usr/bin/touch target=../../usr/bin/settime
-file path=usr/bin/tpmadm mode=0555
+$(not_aarch64)file path=usr/bin/tpmadm mode=0555
 file path=usr/bin/tput mode=0555
 file path=usr/bin/tr mode=0555
 file path=usr/bin/true mode=0555
@@ -743,7 +743,7 @@ link path=usr/bin/uname target=../../sbin/uname
 hardlink path=usr/bin/uptime target=w
 file path=usr/bin/userattr mode=0555
 file path=usr/bin/uuidgen mode=0555
-hardlink path=usr/bin/vedit target=../has/bin/edit
+$(not_aarch64)hardlink path=usr/bin/vedit target=../has/bin/edit
 file path=usr/bin/vmstat mode=0555
 file path=usr/bin/vtfontcvt mode=0555
 file path=usr/bin/w mode=4555
@@ -760,25 +760,25 @@ dir  path=usr/demo
 dir  path=usr/games
 dir  path=usr/has
 dir  path=usr/has/bin
-file path=usr/has/bin/csh mode=0555
-file path=usr/has/bin/edit mode=0555
-hardlink path=usr/has/bin/ex target=edit
+$(not_aarch64)file path=usr/has/bin/csh mode=0555
+$(not_aarch64)file path=usr/has/bin/edit mode=0555
+$(not_aarch64)hardlink path=usr/has/bin/ex target=edit
 file path=usr/has/bin/file mode=0555
-link path=usr/has/bin/jsh target=sh
-hardlink path=usr/has/bin/pfsh target=../../bin/pfexec
-file path=usr/has/bin/sh mode=0555
-hardlink path=usr/has/bin/vedit target=edit
-hardlink path=usr/has/bin/vi target=edit
-hardlink path=usr/has/bin/view target=edit
-dir  path=usr/has/lib
-link path=usr/has/lib/rsh target=../bin/sh
+$(not_aarch64)link path=usr/has/bin/jsh target=sh
+$(not_aarch64)hardlink path=usr/has/bin/pfsh target=../../bin/pfexec
+$(not_aarch64)file path=usr/has/bin/sh mode=0555
+$(not_aarch64)hardlink path=usr/has/bin/vedit target=edit
+$(not_aarch64)hardlink path=usr/has/bin/vi target=edit
+$(not_aarch64)hardlink path=usr/has/bin/view target=edit
+$(not_aarch64)dir path=usr/has/lib
+$(not_aarch64)link path=usr/has/lib/rsh target=../bin/sh
 dir  path=usr/has/man
 dir  path=usr/has/man/man1has
-file path=usr/has/man/man1has/edit.1has
-file path=usr/has/man/man1has/ex.1has
+$(not_aarch64)file path=usr/has/man/man1has/edit.1has
+$(not_aarch64)file path=usr/has/man/man1has/ex.1has
 file path=usr/has/man/man1has/file.1has
-file path=usr/has/man/man1has/sh.1has
-file path=usr/has/man/man1has/vi.1has
+$(not_aarch64)file path=usr/has/man/man1has/sh.1has
+$(not_aarch64)file path=usr/has/man/man1has/vi.1has
 dir  path=usr/kernel group=sys
 dir  path=usr/kernel/drv group=sys
 dir  path=usr/kernel/drv/$(ARCH64) group=sys
@@ -802,14 +802,14 @@ file path=usr/kernel/drv/pts.conf group=sys
 file path=usr/kernel/drv/timerfd.conf group=sys
 dir  path=usr/kernel/exec group=sys
 dir  path=usr/kernel/exec/$(ARCH64) group=sys
-file path=usr/kernel/exec/$(ARCH64)/javaexec group=sys mode=0755
+$(not_aarch64)file path=usr/kernel/exec/$(ARCH64)/javaexec group=sys mode=0755
 file path=usr/kernel/exec/$(ARCH64)/shbinexec group=sys mode=0755
 dir  path=usr/kernel/fs group=sys
 dir  path=usr/kernel/fs/$(ARCH64) group=sys
 file path=usr/kernel/fs/$(ARCH64)/fdfs group=sys mode=0755
 file path=usr/kernel/fs/$(ARCH64)/pcfs group=sys mode=0755
-dir  path=usr/kernel/pcbe group=sys
-dir  path=usr/kernel/pcbe/$(ARCH64) group=sys
+$(not_aarch64)dir path=usr/kernel/pcbe group=sys
+$(not_aarch64)dir path=usr/kernel/pcbe/$(ARCH64) group=sys
 dir  path=usr/kernel/sched group=sys
 dir  path=usr/kernel/sched/$(ARCH64) group=sys
 file path=usr/kernel/sched/$(ARCH64)/FX group=sys mode=0755
@@ -830,9 +830,10 @@ file path=usr/kernel/sys/$(ARCH64)/sysacct group=sys mode=0755
 dir  path=usr/kvm
 file path=usr/kvm/README group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/ld.so.1 target=../../../lib/$(ARCH64)/ld.so.1
-file path=usr/lib/$(ARCH64)/libshare.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/ld.so.1 \
+    target=../../../lib/$(ARCH64)/ld.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libshare.so.1
 dir  path=usr/lib/audit
 file path=usr/lib/audit/audit_record_attr mode=0444
 dir  path=usr/lib/class
@@ -863,7 +864,8 @@ file path=usr/lib/devfsadm/linkmod/SUNW_fssnap_link.so group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_ieee1394_link.so group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_lofi_link.so group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_misc_link.so group=sys
-file path=usr/lib/devfsadm/linkmod/SUNW_misc_link_$(ARCH).so group=sys
+$(not_aarch64)file path=usr/lib/devfsadm/linkmod/SUNW_misc_link_$(ARCH).so \
+    group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_port_link.so group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_ramdisk_link.so group=sys
 file path=usr/lib/devfsadm/linkmod/SUNW_sgen_link.so group=sys
@@ -873,11 +875,11 @@ file path=usr/lib/devfsadm/linkmod/SUNW_usb_link.so group=sys
 $(i386_ONLY)file path=usr/lib/devfsadm/linkmod/SUNW_xen_link.so group=sys
 file path=usr/lib/diffh mode=0555
 link path=usr/lib/embedded_su target=../bin/su
-file path=usr/lib/expreserve mode=0555
-file path=usr/lib/exrecover mode=0555
+$(not_aarch64)file path=usr/lib/expreserve mode=0555
+$(not_aarch64)file path=usr/lib/exrecover mode=0555
 dir  path=usr/lib/fs group=sys
 dir  path=usr/lib/fs/autofs group=sys
-dir  path=usr/lib/fs/autofs/$(ARCH64) group=sys
+$(MULTILIB_ONLY)dir path=usr/lib/fs/autofs/$(ARCH64) group=sys
 dir  path=usr/lib/fs/bootfs group=sys
 file path=usr/lib/fs/bootfs/mount mode=0555
 dir  path=usr/lib/fs/ctfs group=sys
@@ -896,7 +898,7 @@ file path=usr/lib/fs/lofs/mount mode=0555
 dir  path=usr/lib/fs/mntfs group=sys
 file path=usr/lib/fs/mntfs/mount mode=0555
 dir  path=usr/lib/fs/nfs group=sys
-dir  path=usr/lib/fs/nfs/$(ARCH64) group=sys
+$(MULTILIB_ONLY)dir path=usr/lib/fs/nfs/$(ARCH64) group=sys
 dir  path=usr/lib/fs/objfs group=sys
 file path=usr/lib/fs/objfs/mount mode=0555
 dir  path=usr/lib/fs/proc group=sys
@@ -1141,12 +1143,7 @@ file path=usr/lib/help/profiles/locale/C/RtZoneSecurity.html
 file path=usr/lib/hotplugd mode=0555
 file path=usr/lib/idmapd mode=0555
 dir  path=usr/lib/inet
-dir  path=usr/lib/inet/$(ARCH64)
-file path=usr/lib/inet/$(ARCH64)/in.iked mode=0555
-file path=usr/lib/inet/certdb mode=0555
-file path=usr/lib/inet/certlocal mode=0555
-file path=usr/lib/inet/certrldb mode=0555
-hardlink path=usr/lib/inet/in.iked target=../../../usr/lib/isaexec
+$(MULTILIB_ONLY)dir path=usr/lib/inet/$(ARCH64)
 file path=usr/lib/inet/inetd mode=0555
 file path=usr/lib/intrd mode=0555
 file path=usr/lib/isaexec mode=0555
@@ -1171,7 +1168,7 @@ dir  path=usr/lib/locale/C/LC_TIME
 link path=usr/lib/locale/POSIX target=./C
 file path=usr/lib/makekey mode=0555
 file path=usr/lib/more.help
-dir  path=usr/lib/netsvc group=sys
+$(not_aarch64)dir path=usr/lib/netsvc group=sys
 file path=usr/lib/newsyslog group=sys mode=0555
 file path=usr/lib/passmgmt group=sys mode=0555
 dir  path=usr/lib/pci
@@ -1203,9 +1200,10 @@ file path=usr/lib/saf/nlps_server group=sys mode=0755
 file path=usr/lib/saf/sac group=sys mode=0555
 file path=usr/lib/saf/ttymon group=sys mode=0555
 dir  path=usr/lib/secure
-dir  path=usr/lib/secure/$(ARCH64)
-link path=usr/lib/secure/32 target=.
-link path=usr/lib/secure/64 target=$(ARCH64)
+$(MULTILIB_ONLY)dir path=usr/lib/secure/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/secure/32 target=.
+$(MULTILIB_ONLY)link path=usr/lib/secure/64 target=$(ARCH64)
+$(NOT_MULTILIB)link path=usr/lib/secure/64 target=.
 dir  path=usr/lib/security
 dir  path=usr/lib/spd
 file path=usr/lib/spd/spd mode=0555
@@ -1354,8 +1352,6 @@ file path=usr/sbin/hotplug mode=0555
 file path=usr/sbin/idmap mode=0555
 file path=usr/sbin/if_mpadm mode=0555
 link path=usr/sbin/ifconfig target=../../sbin/ifconfig
-file path=usr/sbin/ikeadm mode=0555
-file path=usr/sbin/ikecert mode=0555
 file path=usr/sbin/inetadm mode=0555
 file path=usr/sbin/inetconv mode=0555
 link path=usr/sbin/inetd target=../lib/inet/inetd
@@ -1364,7 +1360,6 @@ file path=usr/sbin/install mode=0555
 file path=usr/sbin/installboot group=sys mode=0555
 $(i386_ONLY)link path=usr/sbin/installgrub target=../../sbin/installgrub
 file path=usr/sbin/ipaddrsel mode=0555
-link path=usr/sbin/ipadm target=../../sbin/ipadm
 link path=usr/sbin/ipmpstat target=../../sbin/ipmpstat
 file path=usr/sbin/ipsecalgs mode=0555
 file path=usr/sbin/ipsecconf mode=0555
@@ -1405,7 +1400,7 @@ file path=usr/sbin/ping mode=4555
 file path=usr/sbin/pmadm group=sys mode=0555
 hardlink path=usr/sbin/ports target=./devfsadm
 hardlink path=usr/sbin/poweroff target=./halt
-file path=usr/sbin/praudit mode=0555
+$(not_aarch64)file path=usr/sbin/praudit mode=0555
 file path=usr/sbin/prtconf group=sys mode=2555
 $(i386_ONLY)file path=usr/sbin/prtdiag group=sys mode=2755
 file path=usr/sbin/prtvtoc group=sys mode=0555
@@ -1461,7 +1456,7 @@ hardlink path=usr/sbin/tapes target=./devfsadm
 file path=usr/sbin/tar mode=0555
 hardlink path=usr/sbin/tcpkey target=../../usr/sbin/ipseckey
 file path=usr/sbin/traceroute mode=4555
-file path=usr/sbin/trapstat mode=0555
+$(not_aarch64)file path=usr/sbin/trapstat mode=0555
 file path=usr/sbin/ttyadm group=sys mode=0755
 link path=usr/sbin/tunefs target=../lib/fs/ufs/tunefs
 link path=usr/sbin/tzreload target=../../sbin/tzreload
@@ -1488,7 +1483,7 @@ dir  path=usr/share/lib
 dir  path=usr/share/lib/mailx
 file path=usr/share/lib/mailx/mailx.help
 file path=usr/share/lib/mailx/mailx.help.~
-dir  path=usr/share/lib/pub
+$(not_aarch64)dir path=usr/share/lib/pub
 dir  path=usr/share/lib/tabset
 file path=usr/share/lib/tabset/3101
 file path=usr/share/lib/tabset/beehive
@@ -1537,8 +1532,9 @@ dir  path=var/idmap owner=daemon group=daemon
 dir  path=var/inet group=sys
 dir  path=var/ld
 dir  path=var/ld/$(ARCH64)
-link path=var/ld/32 target=.
-link path=var/ld/64 target=$(ARCH64)
+$(MULTILIB_ONLY)link path=var/ld/32 target=.
+$(MULTILIB_ONLY)link path=var/ld/64 target=$(ARCH64)
+$(NOT_MULTILIB)link path=var/ld/64 target=.
 dir  path=var/log group=sys
 file path=var/log/authlog group=sys mode=0600 preserve=true
 file path=var/log/syslog group=sys preserve=true
@@ -1558,7 +1554,7 @@ dir  path=var/spool/cron/atjobs group=sys
 dir  path=var/spool/cron/crontabs group=sys
 file path=var/spool/cron/crontabs/adm group=sys mode=0600 preserve=true
 file path=var/spool/cron/crontabs/root group=sys mode=0600 preserve=true
-dir  path=var/spool/locks owner=uucp group=uucp
+$(not_aarch64)dir path=var/spool/locks owner=uucp group=uucp
 dir  path=var/svc group=sys
 dir  path=var/svc/log group=sys
 dir  path=var/svc/manifest group=sys
@@ -1669,7 +1665,7 @@ depend type=require fmri=shell/ksh93
 #
 # The boot loader package
 #
-depend type=require fmri=system/boot/loader
+$(not_aarch64)depend type=require fmri=system/boot/loader
 #
 # The System Console fonts
 depend type=require fmri=system/data/console/fonts
@@ -1685,6 +1681,10 @@ depend type=require fmri=system/data/terminfo
 # Depend on zoneinfo data.
 #
 depend type=require fmri=system/data/zoneinfo
+#
+# in.iked was moved out of here, and a dependency is required for upgrade
+#
+$(CLOSED_ONLY)depend type=require fmri=system/network/ike
 #
 # The mailx binary calls /usr/lib/sendmail provided by mailwrapper
 #

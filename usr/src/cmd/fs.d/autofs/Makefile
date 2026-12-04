@@ -82,9 +82,10 @@ UNSHAREOBJS=	$(UNSHARE:%=%.o)
 
 POFILE= autofs.po
 
-$(AUTO) :=	LDLIBS += -lnsl -lsldap -lscf
+$(AUTO) :=	LDLIBS += -lnsl -lsldap -lscf -L$(ADJUNCT_PROTO)/usr/lib/mps
 $(MOUNT):=	LDLIBS += -lscf
-$(TYPEPROG) :=	LDLIBS += -lrpcsvc -lsocket -lnsl -lsldap -lkstat -lscf
+$(TYPEPROG) :=	LDLIBS += -lrpcsvc -lsocket -lnsl -lsldap -lkstat -lscf \
+    -L$(ADJUNCT_PROTO)/usr/lib/mps
 
 CSTD=		$(CSTD_GNU99)
 

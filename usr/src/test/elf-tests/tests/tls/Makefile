@@ -14,6 +14,9 @@
 # Copyright 2018 Joyent, Inc.
 #
 
-SUBDIRS = amd64 i386
+SUBDIRS =		\
+	dynamic		\
+	optimization	\
+	static
 
 include $(SRC)/test/Makefile.com

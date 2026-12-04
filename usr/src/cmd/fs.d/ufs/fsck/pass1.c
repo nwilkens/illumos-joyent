@@ -481,7 +481,7 @@ bogus:
 		statemap[inumber] = FCLEAR;
 	}
 	if (reply("CLEAR") == 1) {
-		(void) tdelete((void *)inumber, &limbo_dirs, ino_t_cmp);
+		(void) tdelete((void *)(intptr_t)inumber, &limbo_dirs, ino_t_cmp);
 		freeino(inumber, TI_PARENT);
 		inodirty();
 	} else {

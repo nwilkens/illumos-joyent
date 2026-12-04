@@ -3540,6 +3540,10 @@ ddi_prop_lookup_common(dev_t match_dev, dev_info_t *dip,
 	uint_t		ourflags;
 	prop_handle_t	ph;
 
+#if defined(__aarch64__)
+	ASSERT(match_dev != DDI_DEV_T_NONE);
+#endif
+
 	if ((match_dev == DDI_DEV_T_NONE) ||
 	    (name == NULL) || (strlen(name) == 0))
 		return (DDI_PROP_INVAL_ARG);
@@ -5714,10 +5718,16 @@ ddi_create_minor_common(dev_info_t *dip, const char *name, int spec_type,
 		kmem_free(dmdp, sizeof (struct ddi_minor_data));
 		return (DDI_FAILURE);
 	}
+	if (node_type != NULL &&
+	    (dmdp->ddm_node_type = i_ddi_strdup(node_type,
+	    KM_NOSLEEP)) == NULL) {
+		kmem_free(dmdp->ddm_name, strlen(dmdp->ddm_name) + 1);
+		kmem_free(dmdp, sizeof (struct ddi_minor_data));
+		return (DDI_FAILURE);
+	}
 	dmdp->dip = dip;
 	dmdp->ddm_dev = makedevice(major, minor_num);
 	dmdp->ddm_spec_type = spec_type;
-	dmdp->ddm_node_type = node_type;
 	dmdp->type = mtype;
 	if (flag & CLONE_DEV) {
 		dmdp->type = DDM_ALIAS;
@@ -5807,6 +5817,10 @@ ddi_remove_minor_node(dev_info_t *dip, const char *name)
 					    dmdp->ddm_name);
 				kmem_free(dmdp->ddm_name,
 				    strlen(dmdp->ddm_name) + 1);
+			}
+			if (dmdp->ddm_node_type != NULL) {
+				kmem_free(dmdp->ddm_node_type,
+				    strlen(dmdp->ddm_node_type) + 1);
 			}
 			/*
 			 * Release device privilege, if any.
@@ -9505,9 +9519,8 @@ sid_node_create(dev_info_t *pdip, devi_branch_t *bp, dev_info_t **rdipp)
 		goto fail;
 	}
 
-	len = OBP_MAXDRVNAME;
-	if (ddi_getlongprop_buf(DDI_DEV_T_ANY, dip,
-	    DDI_PROP_DONTPASS | DDI_PROP_NOTPROM, "name", nbuf, &len)
+	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, dip,
+	    DDI_PROP_DONTPASS | DDI_PROP_NOTPROM, "name", &nbuf)
 	    != DDI_PROP_SUCCESS) {
 		cmn_err(CE_WARN, "e_ddi_branch_create: devinfo node %p has"
 		    "no name property", (void *)dip);
@@ -9518,10 +9531,11 @@ sid_node_create(dev_info_t *pdip, devi_branch_t *bp, dev_info_t **rdipp)
 	if (ndi_devi_set_nodename(dip, nbuf, 0) != NDI_SUCCESS) {
 		cmn_err(CE_WARN, "e_ddi_branch_create: cannot set name (%s)"
 		    " for devinfo node %p", nbuf, (void *)dip);
+
 		goto fail;
 	}
 
-	kmem_free(nbuf, OBP_MAXDRVNAME);
+	ddi_prop_free(nbuf);
 
 	/*
 	 * Ignore bind failures just like boot does
@@ -9593,7 +9607,7 @@ sid_node_create(dev_info_t *pdip, devi_branch_t *bp, dev_info_t **rdipp)
 	return (rv);
 fail:
 	(void) ndi_devi_free(dip);
-	kmem_free(nbuf, OBP_MAXDRVNAME);
+	ddi_prop_free(nbuf);
 	return (DDI_WALK_ERROR);
 }
 

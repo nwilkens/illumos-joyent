@@ -22,6 +22,8 @@
 /*
  * Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
  */
 
 /*
@@ -38,7 +40,7 @@
 #include <floatingpoint.h>
 #include "libc.h"
 
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__)
 
 int
 __flt_rounds(void)

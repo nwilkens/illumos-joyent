@@ -38,6 +38,18 @@
  * DDI Mapping
  */
 
+
+/*
+ * Enable DDI_MAP_DEBUG for map debugging messages...
+ * (c.f. rootnex.c)
+ * #define	DDI_MAP_DEBUG
+ */
+
+#ifdef	DDI_MAP_DEBUG
+int ddi_map_debug_flag = 1;
+#define	ddi_map_debug	if (ddi_map_debug_flag) printf
+#endif	/* DDI_MAP_DEBUG */
+
 /*
  * i_ddi_bus_map:
  * Generic bus_map entry point, for byte addressable devices
@@ -47,7 +59,7 @@
 
 int
 i_ddi_bus_map(dev_info_t *dip, dev_info_t *rdip, ddi_map_req_t *mp,
-	off_t offset, off_t len, caddr_t *vaddrp)
+    off_t offset, off_t len, caddr_t *vaddrp)
 {
 	struct regspec tmp_reg, *rp;
 	ddi_map_req_t mr = *mp;		/* Get private copy of request */
@@ -95,8 +107,8 @@ i_ddi_bus_map(dev_info_t *dip, dev_info_t *rdip, ddi_map_req_t *mp,
 
 #ifdef	DDI_MAP_DEBUG
 	cmn_err(CE_CONT,
-	    "i_ddi_bus_map: <%s,%s> <0x%x, 0x%x, 0x%d> "
-	    "offset %d len %d handle 0x%x\n",
+	    "i_ddi_bus_map: <%s,%s> <0x%x, 0x%x, %d> "
+	    "offset %ld len %ld handle 0x%p\n",
 	    ddi_get_name(dip), ddi_get_name(rdip),
 	    rp->regspec_bustype, rp->regspec_addr, rp->regspec_size,
 	    offset, len, mp->map_handlep);
@@ -135,8 +147,8 @@ i_ddi_bus_map(dev_info_t *dip, dev_info_t *rdip, ddi_map_req_t *mp,
 
 #ifdef	DDI_MAP_DEBUG
 	cmn_err(CE_CONT,
-	    "               <%s,%s> <0x%x, 0x%x, 0x%d> "
-	    "offset %d len %d\n",
+	    "               <%s,%s> <0x%x, 0x%x, %d> "
+	    "offset %ld len %ld\n",
 	    ddi_get_name(dip), ddi_get_name(rdip),
 	    rp->regspec_bustype, rp->regspec_addr, rp->regspec_size,
 	    offset, len);
@@ -178,10 +190,10 @@ i_ddi_bus_map(dev_info_t *dip, dev_info_t *rdip, ddi_map_req_t *mp,
 struct regspec *
 i_ddi_rnumber_to_regspec(dev_info_t *dip, int rnumber)
 {
-	if (rnumber >= sparc_pd_getnreg(DEVI(dip)))
+	if (rnumber >= i_ddi_pd_getnreg(DEVI(dip)))
 		return ((struct regspec *)0);
 
-	return (sparc_pd_getreg(DEVI(dip), rnumber));
+	return (i_ddi_pd_getreg(DEVI(dip), rnumber));
 }
 
 /*
@@ -221,7 +233,7 @@ i_ddi_apply_range(dev_info_t *dp, dev_info_t *rdip, struct regspec *rp)
 	static char *out_of_range =
 	    "Out of range register specification from device node <%s>\n";
 
-	nrange = sparc_pd_getnrng(dp);
+	nrange = i_ddi_pd_getnrng(dp);
 	if (nrange == 0)  {
 #ifdef	DDI_MAP_DEBUG
 		ddi_map_debug("    No range.\n");
@@ -235,7 +247,7 @@ i_ddi_apply_range(dev_info_t *dp, dev_info_t *rdip, struct regspec *rp)
 	 * really means a size of 2**(bitsperword).
 	 */
 
-	for (b = 0, rangep = sparc_pd_getrng(dp, 0); b < nrange; ++b, ++rangep)
+	for (b = 0, rangep = i_ddi_pd_getrng(dp, 0); b < nrange; ++b, ++rangep)
 		if (reg_is_enclosed_in_range(rp, rangep))
 			break;		/* found a match */
 
@@ -268,8 +280,8 @@ i_ddi_apply_range(dev_info_t *dp, dev_info_t *rdip, struct regspec *rp)
  */
 int
 i_ddi_map_fault(dev_info_t *dip, dev_info_t *rdip,
-	struct hat *hat, struct seg *seg, caddr_t addr,
-	struct devpage *dp, pfn_t pfn, uint_t prot, uint_t lock)
+    struct hat *hat, struct seg *seg, caddr_t addr,
+    struct devpage *dp, pfn_t pfn, uint_t prot, uint_t lock)
 {
 	dev_info_t *pdip;
 
@@ -284,22 +296,24 @@ i_ddi_map_fault(dev_info_t *dip, dev_info_t *rdip,
 }
 
 /*
- * Return an integer in native machine format from an OBP 1275 integer
- * representation, which is big-endian, with no particular alignment
- * guarantees.  intp points to the OBP data, and n the number of bytes.
+ * Return an integer in native machine format from a PROM-native integer
+ * representation, which has no particular alignment guarantees.  `data`
+ * points to the PROM data, and `n` is the number of bytes.
  *
- * Byte-swapping is needed on intel.
+ * Note that byteswapping is not needed here as the "PROM" on intel is (unlike
+ * IEEE 1275, devicetree.org, etc) storing integers little-endian.
  */
 int
-impl_ddi_prop_int_from_prom(uchar_t *intp, int n)
+impl_ddi_prop_int_from_prom(uchar_t *data, int n)
 {
 	int	i = 0;
 
-	ASSERT(n > 0 && n <= 4);
+	ASSERT3S(n, >, 0);
+	ASSERT3S(n, <=, 4);
 
-	intp += n;
+	data += n;
 	while (n-- > 0) {
-		i = (i << 8) | *(--intp);
+		i = (i << 8) | *(--data);
 	}
 
 	return (i);

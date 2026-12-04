@@ -30,18 +30,18 @@ set name=pkg.summary value="CCS tools bundled with SunOS"
 set name=pkg.description \
     value="software development utilities, including ar, dis, dump, elfdump, elfedit, lex, lorder, mcs, nm, ranlib, rpcgen, size, strip, tsort, and yacc"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/bin
-dir  path=usr/bin/$(ARCH64)
-file path=usr/bin/$(ARCH64)/ar mode=0555
-link path=usr/bin/$(ARCH64)/dump target=../../bin/dump
-link path=usr/bin/$(ARCH64)/elfdump target=../../bin/elfdump
-file path=usr/bin/$(ARCH64)/elfedit mode=0555
-file path=usr/bin/$(ARCH64)/mcs mode=0555
-file path=usr/bin/$(ARCH64)/nm mode=0555
-link path=usr/bin/$(ARCH64)/size target=../../bin/size
-hardlink path=usr/bin/$(ARCH64)/strip target=../../bin/$(ARCH64)/mcs
+$(MULTILIB_ONLY)dir path=usr/bin/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/ar mode=0555
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/dump target=../../bin/dump
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/elfdump target=../../bin/elfdump
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/elfedit mode=0555
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/mcs mode=0555
+$(MULTILIB_ONLY)file path=usr/bin/$(ARCH64)/nm mode=0555
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/size target=../../bin/size
+$(MULTILIB_ONLY)hardlink path=usr/bin/$(ARCH64)/strip \
+    target=../../bin/$(ARCH64)/mcs
 file path=usr/bin/ar mode=0555
 file path=usr/bin/demangle mode=0555
 file path=usr/bin/dis mode=0555
@@ -65,14 +65,21 @@ file path=usr/bin/unifdef mode=0555
 file path=usr/bin/yacc mode=0555
 dir  path=usr/ccs
 dir  path=usr/ccs/bin
-dir  path=usr/ccs/bin/$(ARCH64)
-link path=usr/ccs/bin/$(ARCH64)/ar target=../../../bin/$(ARCH64)/ar
-link path=usr/ccs/bin/$(ARCH64)/dump target=../../../bin/$(ARCH64)/dump
-link path=usr/ccs/bin/$(ARCH64)/elfdump target=../../../bin/$(ARCH64)/elfdump
-link path=usr/ccs/bin/$(ARCH64)/mcs target=../../../bin/$(ARCH64)/mcs
-link path=usr/ccs/bin/$(ARCH64)/nm target=../../../bin/$(ARCH64)/nm
-link path=usr/ccs/bin/$(ARCH64)/size target=../../../bin/$(ARCH64)/size
-link path=usr/ccs/bin/$(ARCH64)/strip target=../../../bin/$(ARCH64)/strip
+$(MULTILIB_ONLY)dir path=usr/ccs/bin/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/ar \
+    target=../../../bin/$(ARCH64)/ar
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/dump \
+    target=../../../bin/$(ARCH64)/dump
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/elfdump \
+    target=../../../bin/$(ARCH64)/elfdump
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/mcs \
+    target=../../../bin/$(ARCH64)/mcs
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/nm \
+    target=../../../bin/$(ARCH64)/nm
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/size \
+    target=../../../bin/$(ARCH64)/size
+$(MULTILIB_ONLY)link path=usr/ccs/bin/$(ARCH64)/strip \
+    target=../../../bin/$(ARCH64)/strip
 link path=usr/ccs/bin/ar target=../../bin/ar
 link path=usr/ccs/bin/dis target=../../bin/dis
 link path=usr/ccs/bin/dump target=../../bin/dump
@@ -94,19 +101,20 @@ link path=usr/ccs/bin/yacc target=../../bin/yacc
 link path=usr/ccs/bin/yaccpar target=../../share/lib/ccs/yaccpar
 dir  path=usr/ccs/lib
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
 dir  path=usr/lib/elfedit
-dir  path=usr/lib/elfedit/$(ARCH64)
-file path=usr/lib/elfedit/$(ARCH64)/cap.so
-file path=usr/lib/elfedit/$(ARCH64)/dyn.so
-file path=usr/lib/elfedit/$(ARCH64)/ehdr.so
-file path=usr/lib/elfedit/$(ARCH64)/phdr.so
-file path=usr/lib/elfedit/$(ARCH64)/shdr.so
-file path=usr/lib/elfedit/$(ARCH64)/str.so
-file path=usr/lib/elfedit/$(ARCH64)/sym.so
-file path=usr/lib/elfedit/$(ARCH64)/syminfo.so
-link path=usr/lib/elfedit/32 target=.
-link path=usr/lib/elfedit/64 target=$(ARCH64)
+$(MULTILIB_ONLY)dir path=usr/lib/elfedit/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/cap.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/dyn.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/ehdr.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/phdr.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/shdr.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/str.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/sym.so
+$(MULTILIB_ONLY)file path=usr/lib/elfedit/$(ARCH64)/syminfo.so
+$(MULTILIB_ONLY)link path=usr/lib/elfedit/32 target=.
+$(MULTILIB_ONLY)link path=usr/lib/elfedit/64 target=$(ARCH64)
+$(NOT_MULTILIB)link path=usr/lib/elfedit/64 target=.
 file path=usr/lib/elfedit/cap.so
 file path=usr/lib/elfedit/dyn.so
 file path=usr/lib/elfedit/ehdr.so
@@ -152,5 +160,5 @@ license cr_Sun license=cr_Sun
 license lic_CDDL license=lic_CDDL
 license usr/src/cmd/backup/dump/THIRDPARTYLICENSE \
     license=usr/src/cmd/backup/dump/THIRDPARTYLICENSE
-depend type=require fmri=developer/macro/cpp
+$(not_aarch64)depend type=require fmri=developer/macro/cpp
 depend type=require fmri=runtime/perl$(PERL_PKGVERS)

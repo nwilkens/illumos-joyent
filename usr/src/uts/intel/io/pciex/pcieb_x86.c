@@ -109,39 +109,6 @@ pcieb_plat_intr_ops(dev_info_t *dip, dev_info_t *rdip, ddi_intr_op_t intr_op,
 	return (i_ddi_intr_ops(dip, rdip, intr_op, hdlp, result));
 }
 
-/* shpc is not supported on x86 */
-/*ARGSUSED*/
-int
-pcieb_plat_pcishpc_probe(dev_info_t *dip, ddi_acc_handle_t config_handle)
-{
-	return (DDI_FAILURE);
-}
-
-/*
- * Dummy functions to get around the fact that there's no shpc module on x86
- * today
- */
-/*ARGSUSED*/
-int
-pcishpc_init(dev_info_t *dip)
-{
-	return (DDI_FAILURE);
-}
-
-/*ARGSUSED*/
-int
-pcishpc_uninit(dev_info_t *dip)
-{
-	return (DDI_FAILURE);
-}
-
-/*ARGSUSED*/
-int
-pcishpc_intr(dev_info_t *dip)
-{
-	return (DDI_INTR_UNCLAIMED);
-}
-
 /*ARGSUSED*/
 boolean_t
 pcieb_plat_pwr_disable(dev_info_t *dip)
@@ -177,15 +144,16 @@ void
 pcieb_plat_initchild(dev_info_t *child)
 {
 	struct ddi_parent_private_data *pdptr;
-	if (ddi_getprop(DDI_DEV_T_NONE, child, DDI_PROP_DONTPASS, "interrupts",
-	    -1) != -1) {
+	if (ddi_prop_exists(DDI_DEV_T_ANY, child, DDI_PROP_DONTPASS,
+	    "interrupts")) {
 		pdptr = kmem_zalloc((sizeof (struct ddi_parent_private_data) +
 		    sizeof (struct intrspec)), KM_SLEEP);
 		pdptr->par_intr = (struct intrspec *)(pdptr + 1);
 		pdptr->par_nintr = 1;
 		ddi_set_parent_data(child, pdptr);
-	} else
+	} else {
 		ddi_set_parent_data(child, NULL);
+	}
 }
 
 void

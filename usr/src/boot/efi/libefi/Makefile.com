@@ -13,7 +13,7 @@
 # Copyright 2016 Toomas Soome <tsoome@me.com>
 #
 
-include $(SRC)/Makefile.master
+include $(SRC)/boot/Makefile.master
 include $(SRC)/boot/Makefile.inc
 
 install:
@@ -49,7 +49,7 @@ CPPFLAGS += -I../../../libsa
 CPPFLAGS += -I$(ZFSSRC)
 CPPFLAGS += -I../../../sys/cddl/boot/zfs
 
-acpi.o := CPPFLAGS += -I$(SRC)/uts/intel/sys/acpi
+acpi.o := CPPFLAGS += -I$(SRC)/uts/common/sys/acpi
 gfx_fb.o := CPPFLAGS += $(DEFAULT_CONSOLE_COLOR) -I$(LZ4)
 pnglite.o := CPPFLAGS += -I$(ZLIB)
 gfx_fb.o pnglite.o efi_console.o := CPPFLAGS += -I$(PNGLITE)

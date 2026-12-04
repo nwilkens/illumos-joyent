@@ -14,16 +14,8 @@
 # Copyright 2026 Oxide Computer Company
 #
 
-../../../has/man/man1has/csh.1has
-	csh.1
-../../../has/man/man1has/ctags.1has
-	ctags.1
-../../../has/man/man1has/edit.1has
-	edit.1
 ../../../has/man/man1has/file.1has
 	file.1
-../../../has/man/man1has/vi.1has
-	vedit.1
 Intro.1
 	intro.1
 alias.1

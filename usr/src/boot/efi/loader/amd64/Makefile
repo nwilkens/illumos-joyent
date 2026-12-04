@@ -14,7 +14,7 @@
 # Copyright 2016 RackTop Systems.
 #
 
-include $(SRC)/Makefile.master
+include $(SRC)/boot/Makefile.master
 
 MACHINE=	$(MACH64)
 EFIPROG=	loader64.efi
@@ -27,7 +27,7 @@ EFI_TARGET=	pei-x86-64
 LDFLAGS +=	-znocombreloc
 
 efi_main.o := CPPFLAGS += -DLOADER_EFI=L\"loader64.efi\"
-CFLAGS +=	-m64 $(CFLAGS64)
+CFLAGS +=	-m64 -_gcc=-mtune=opteron $(CFLAGS64)
 CCASFLAGS +=	-m64
 
 CLEANFILES +=	machine x86 $(EFIPROG)

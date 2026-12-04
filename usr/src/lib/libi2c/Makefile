@@ -32,8 +32,8 @@ TYPELIST = \
 	ui2c_dev_info_t \
 	ui2c_mux_info_t
 
-SUBDIRS = $(MACH)
-$(BUILD64)SUBDIRS += $(MACH64)
+SUBDIRS = $(MACH64)
+$(BUILD32)SUBDIRS += $(MACH)
 
 all := TARGET = all
 clean := TARGET = clean

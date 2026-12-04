@@ -18,7 +18,7 @@ include		../Makefile.lib
 
 HDRS =		termcap.h
 HDRDIR=		common
-SUBDIRS=	$(MACH)
+$(BUILD32)SUBDIRS = $(MACH)
 $(BUILD64)SUBDIRS += $(MACH64)
 
 # Install XPG4v2 header variants so that libtermcap can be used to

@@ -35,6 +35,7 @@ include ../Makefile.cmd
 #
 sparc_SUBDIRS = smf.sparc
 i386_SUBDIRS = smf.i386
+aarch64_SUBDIRS= smf.aarch64
 SUBDIRS = $($(MACH)_SUBDIRS)
 
 ROOTLINKS = $(ROOTUSRSBIN)/poweroff $(ROOTUSRSBIN)/reboot
@@ -48,8 +49,8 @@ CPPFLAGS += -I../../lib/libzpool/common
 CPPFLAGS += -I../../lib/libscf/inc
 CPPFLAGS += -I../../uts/common/fs/zfs
 
-LDLIBS += -lbsm -lscf -lzfs -lgen
-LDLIBS_i386 +=	-lbe
+LDLIBS += -lbsm -lscf
+LDLIBS_i386 +=	-lbe -lzfs -lgen
 LDLIBS +=	$(LDLIBS_$(MACH))
 
 CLOBBERFILES += $(ROOTLINKS) $(ROOTSYMLINKS)

@@ -15,6 +15,8 @@
 
 .PARALLEL: $(SUBDIRS)
 
+include $(SRC)/Makefile.master
+
 SUBDIRS = cmd doc runfiles tests
 CHKSUBDIRS = runfiles
 

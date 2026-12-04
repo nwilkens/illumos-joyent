@@ -25,7 +25,7 @@
 
 include	../Makefile.lib
 
-SUBDIRS=	$(MACH)
+$(BUILD32)SUBDIRS=	$(MACH)
 
 LIBRARY=	extendedFILE.a
 

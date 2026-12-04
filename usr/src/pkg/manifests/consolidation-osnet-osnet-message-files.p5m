@@ -35,7 +35,6 @@ set name=info.classification \
 # it provides messages only.
 #
 set name=org.opensolaris.nodepend value=true
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/lib
 dir  path=usr/lib/help
@@ -267,12 +266,12 @@ file path=usr/lib/help/profiles/locale/RtZoneSecurity.html
 dir  path=usr/lib/locale
 dir  path=usr/lib/locale/C
 dir  path=usr/lib/locale/C/LC_MESSAGES
-file path=usr/lib/locale/C/LC_MESSAGES/AMD.po
+$(i386_ONLY)file path=usr/lib/locale/C/LC_MESSAGES/AMD.po
 file path=usr/lib/locale/C/LC_MESSAGES/DISK.po
 file path=usr/lib/locale/C/LC_MESSAGES/FMD.po
 file path=usr/lib/locale/C/LC_MESSAGES/FMNOTIFY.po
-file path=usr/lib/locale/C/LC_MESSAGES/GMCA.po
-file path=usr/lib/locale/C/LC_MESSAGES/INTEL.po
+$(i386_ONLY)file path=usr/lib/locale/C/LC_MESSAGES/GMCA.po
+$(i386_ONLY)file path=usr/lib/locale/C/LC_MESSAGES/INTEL.po
 file path=usr/lib/locale/C/LC_MESSAGES/NIC.po
 file path=usr/lib/locale/C/LC_MESSAGES/NXGE.po
 file path=usr/lib/locale/C/LC_MESSAGES/PCI.po
@@ -290,7 +289,8 @@ file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_OSCMD.po group=sys
 file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_OSLIB.po group=sys
 file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_SGS.po group=sys
 file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_SYSOSPAM.po group=sys
-file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_UCBCMD.po group=sys
+$(not_aarch64)file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_UCBCMD.po \
+    group=sys
 file path=usr/lib/locale/C/LC_MESSAGES/SUNW_OST_ZONEINFO.po group=sys
 file path=usr/lib/locale/C/LC_MESSAGES/ZFS.po
 file path=usr/lib/locale/C/LC_MESSAGES/libast group=sys
@@ -305,14 +305,16 @@ file path=usr/lib/locale/C/LC_MESSAGES/priv_names group=sys
 file path=usr/lib/locale/C/LC_MESSAGES/uxlibc.src group=sys
 dir  path=usr/lib/locale/C/LC_TIME
 file path=usr/lib/locale/C/LC_TIME/SUNW_OST_OSCMD.po group=sys
-dir  path=usr/share
-dir  path=usr/share/lib
-dir  path=usr/share/lib/locale
-dir  path=usr/share/lib/locale/com
-dir  path=usr/share/lib/locale/com/sun
-dir  path=usr/share/lib/locale/com/sun/slp
-file path=usr/share/lib/locale/com/sun/slp/ClientLib_en.properties group=sys
-file path=usr/share/lib/locale/com/sun/slp/Server_en.properties group=sys
+$(JAVA_ONLY)dir path=usr/share
+$(JAVA_ONLY)dir path=usr/share/lib
+$(JAVA_ONLY)dir path=usr/share/lib/locale
+$(JAVA_ONLY)dir path=usr/share/lib/locale/com
+$(JAVA_ONLY)dir path=usr/share/lib/locale/com/sun
+$(JAVA_ONLY)dir path=usr/share/lib/locale/com/sun/slp
+$(JAVA_ONLY)file path=usr/share/lib/locale/com/sun/slp/ClientLib_en.properties \
+    group=sys
+$(JAVA_ONLY)file path=usr/share/lib/locale/com/sun/slp/Server_en.properties \
+    group=sys
 legacy pkg=SUNW0on arch=all \
     desc="localizable message files for the OS-Networking consolidation" \
     name="Localizable ON message files" version=11.11,REV=2009.11.10

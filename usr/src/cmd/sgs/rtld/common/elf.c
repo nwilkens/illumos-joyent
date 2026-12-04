@@ -29,6 +29,9 @@
  * Copyright (c) 2012, Joyent, Inc.  All rights reserved.
  * Copyright 2022 Oxide Computer Company
  */
+/*
+ * Copyright 2017 Hayashi Naoyuki
+ */
 
 /*
  * Object file dependent support for ELF objects.
@@ -54,7 +57,7 @@
  * Default and secure dependency search paths.
  */
 static Spath_defn _elf_def_dirs[] = {
-#if	defined(_ELF64)
+#if	defined(_ELF64) && defined(_MULTI_DATAMODEL)
 	{ MSG_ORIG(MSG_PTH_LIB_64),		MSG_PTH_LIB_64_SIZE },
 	{ MSG_ORIG(MSG_PTH_USRLIB_64),		MSG_PTH_USRLIB_64_SIZE },
 #else
@@ -65,7 +68,7 @@ static Spath_defn _elf_def_dirs[] = {
 };
 
 static Spath_defn _elf_sec_dirs[] = {
-#if	defined(_ELF64)
+#if	defined(_ELF64) && defined(_MULTI_DATAMODEL)
 	{ MSG_ORIG(MSG_PTH_LIBSE_64),		MSG_PTH_LIBSE_64_SIZE },
 	{ MSG_ORIG(MSG_PTH_USRLIBSE_64),	MSG_PTH_USRLIBSE_64_SIZE },
 #else
@@ -959,7 +962,7 @@ _elf_lookup_filtee(Slookup *slp, Sresult *srp, uint_t *binfo, uint_t ndx,
 			 * our interpretor.  The most common filter is
 			 * libdl.so.1, which is a filter on ld.so.1.
 			 */
-#if	defined(_ELF64)
+#if	defined(_ELF64) && defined(_MULTI_DATAMODEL)
 			if (strcmp(filtee, MSG_ORIG(MSG_PTH_RTLD_64)) == 0) {
 #else
 			if (strcmp(filtee, MSG_ORIG(MSG_PTH_RTLD)) == 0) {
@@ -2407,6 +2410,7 @@ elf_copy_reloc(char *name, Sym *rsym, Rt_map *rlmp, void *radd, Sym *dsym,
 		else
 			return (1);
 	}
+
 	if (!(FLAGS1(dlmp) & FL1_RT_COPYTOOK)) {
 		if (aplist_append(&COPY_S(rlmp), dlmp,
 		    AL_CNT_COPYREL) == NULL) {
@@ -2849,7 +2853,7 @@ elf_lazy_find_sym(Slookup *slp, Sresult *srp, uint_t *binfo, int *in_nfavl)
  * Warning message for bad r_offset.
  */
 void
-elf_reloc_bad(Rt_map *lmp, void *rel, uchar_t rtype, ulong_t roffset,
+elf_reloc_bad(Rt_map *lmp, void *rel, Word rtype, ulong_t roffset,
     ulong_t rsymndx)
 {
 	const char	*name = NULL;
@@ -2893,7 +2897,7 @@ elf_reloc_bad(Rt_map *lmp, void *rel, uchar_t rtype, ulong_t roffset,
  * Resolve a static TLS relocation.
  */
 long
-elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, uchar_t rtype, char *name,
+elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, Word rtype, char *name,
     ulong_t roffset, long value)
 {
 	Lm_list	*lml = LIST(lmp);
@@ -2919,7 +2923,7 @@ elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, uchar_t rtype, char *name,
 	 * any can be obtained.  Enforce that any object using static TLS is
 	 * non-deletable.
 	 */
-	if (TLSSTATOFF(lmp) == 0) {
+	if (HASSTATTLS(lmp) == 0) {
 		FLAGS1(lmp) |= FL1_RT_TLSSTAT;
 		MODE(lmp) |= RTLD_NODELETE;
 
@@ -2948,7 +2952,12 @@ elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, uchar_t rtype, char *name,
 			value = sym->st_value;
 		}
 	}
+
+#if _TLS_VARIANT == 1
+	return ((sizeof (uintptr_t) * 2) + value);
+#else
 	return (-(TLSSTATOFF(lmp) - value));
+#endif
 }
 
 /*

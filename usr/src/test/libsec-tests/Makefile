@@ -13,6 +13,8 @@
 # Copyright 2024 RackTop Systems, Inc.
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS = cmd runfiles tests

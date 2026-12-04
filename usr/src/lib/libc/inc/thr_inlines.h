@@ -25,13 +25,16 @@
  */
 
 /*
+ * Copyright 2017 Hayashi Naoyuki
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2022 Michael van der Westhuizen
  */
 
 #ifndef _THR_INLINES_H
 #define	_THR_INLINES_H
 
 #include <sys/ccompile.h>
+#include <sys/sysmacros.h>
 
 #if !defined(__lint) && defined(__GNUC__)
 
@@ -48,10 +51,23 @@
 #define	SPARC_REG_SPEC	"#scratch"
 #endif
 
+/* Return the ulwp_t of the current thread via the thread register */
 extern __GNU_INLINE ulwp_t *
 _curthread(void)
 {
 	ulwp_t *__value;
+#if defined(__aarch64__)
+	/*
+	 * XXXARM: this "i" input constraint seems like it should be "J" but
+	 * that fails mysteriously.
+	 */
+	__asm__ __volatile__(
+	    "mrs %[value], tpidr_el0\n\t"
+	    "sub %[value], %[value], %[ul_tcb]\n\t"
+	    : [value] "=r"(__value)
+	    : [ul_tcb] "i" (offsetof(ulwp_t, ul_tcb))
+	    : "cc", "memory");
+#else
 	__asm__ __volatile__(
 #if defined(__amd64)
 	    "movq %%fs:0, %0\n\t"
@@ -64,13 +80,45 @@ _curthread(void)
 #error	"port me"
 #endif
 	    : "=r" (__value));
+#endif
 	return (__value);
 }
 
+/*
+ * Return the ulwp_t of the current thread via ul_self, see comments about the
+ * replacement of ulwp's and dead_and_buried().
+ *
+ * In short, we load ul_self because this is a situation (during replacement)
+ * where the ulwp and its ul_self may _differ_ (at least on x86 platforms).
+ *
+ * This is also important during early process startup where the thread
+ * register actually points to a crafted ulwp look-a-like to allow DTrace to
+ * operate before libc_init, where the current thread might be NULL.
+ */
 extern __GNU_INLINE ulwp_t *
 __curthread(void)
 {
-	ulwp_t *__value;
+	ulwp_t *__value = NULL;
+#if defined(__aarch64__)
+	/*
+	 * XXXARM: these "i" input constraints seems like they should be "I" and
+	 * "J" respectively, but that fails mysteriously.
+	 *
+	 * XXXARM: If we're certain that tcb_ulwp is always as valid as ul_self,
+	 * we can just return it without the extra load.
+	 */
+	__asm__ __volatile__(
+	    "mrs %[value], tpidr_el0\n\t" /* value <- thread pointer */
+	    "cbz %[value], 1f\n\t"	/* If tp is 0, return */
+	    "ldr %[value], [%[value], %[tcb_ulwp]]\n\t" /* value <- ulwp */
+	    "cbz %[value], 1f\n\t"	/* if ulwp is 0 we're dtrace_data */
+	    "ldr %[value], [%[value], %[ul_self]]\n\t" /* value <- ul_self */
+	    "1:\n\t"
+	    : [value] "=r"(__value)
+	    : [ul_self] "i" (offsetof(ulwp_t, ul_self)),
+	      [tcb_ulwp] "i" (offsetof(tcb_t, tcb_ulwp))
+	    : "cc", "memory");
+#else
 	__asm__ __volatile__(
 #if defined(__amd64)
 	    "movq %%fs:0, %0\n\t"
@@ -86,6 +134,7 @@ __curthread(void)
 #error	"port me"
 #endif
 	    : "=r" (__value));
+#endif
 	return (__value);
 }
 
@@ -97,6 +146,8 @@ stkptr(void)
 #elif defined(__i386)
 	register greg_t __value __asm__("esp");
 #elif defined(__sparc)
+	register greg_t __value __asm__("sp");
+#elif defined(__aarch64__)
 	register greg_t __value __asm__("sp");
 #else
 #error	"port me"
@@ -118,12 +169,17 @@ set_lock_byte(volatile uint8_t *__lockp)
 	    "ldstub %1, %0\n\t"
 	    "membar #LoadLoad"
 	    : "=r" (__value), "+m" (*__lockp));
+#elif defined(__aarch64__)
+	/* XXXARM: this needs to be implemented properly */
+	__value = (uint8_t)__sync_lock_test_and_set(__lockp, 1);
 #else
 #error	"port me"
 #endif
 	return (__value);
 }
 
+/* XXXARM: this could just be implemented rather than hacked */
+#if !defined(__aarch64__)
 extern __GNU_INLINE uint32_t
 atomic_swap_32(volatile uint32_t *__memory, uint32_t __value)
 {
@@ -272,6 +328,7 @@ atomic_or_32(volatile uint32_t *__memory, uint32_t __bits)
 #error	"port me"
 #endif
 }
+#endif
 
 #if defined(__sparc)	/* only needed on sparc */
 

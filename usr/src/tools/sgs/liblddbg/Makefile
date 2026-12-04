@@ -33,7 +33,7 @@ include		../Makefile.com
 CONVLIBDIR=	-L../libconv
 CPPFLAGS +=	-I$(SRC)/lib/libc/inc
 SGSMSGTARG +=	$(SGSMSG32)
-NATIVE_LIBS +=	libc.so
+ADJUNCT_LIBS +=	libc.so
 LDLIBS +=	$(CONVLIBDIR) -lconv
 
 # A bootstrapping problem means we can't use the regular mapfile just yet

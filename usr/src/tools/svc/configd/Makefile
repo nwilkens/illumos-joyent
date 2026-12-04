@@ -29,7 +29,6 @@
 include $(SRC)/tools/Makefile.tools
 include $(SRC)/cmd/svc/configd/Makefile.shared.com
 
-
 LIBUUTIL	= $(SRC)/lib/libuutil
 LIBSCF		= $(SRC)/lib/libscf
 LIBSQLITE	= $(SRC)/lib/libsqlite
@@ -44,9 +43,9 @@ CPPFLAGS += -DNATIVE_BUILD
 LDFLAGS += $(BDIRECT)
 LDLIBS	+= -L$(NATIVE_ADJUNCT)/lib -R$(NATIVE_ADJUNCT)/lib \
 	-lumem -L$(ROOTONBLDLIBMACH) \
-	-R '$$ORIGIN/../../lib/$(MACH)' -lsqlite-sys -luutil
+	-R '$$ORIGIN/../../lib/$(NATIVE_MACH)' -lsqlite-sys -luutil
 
-NATIVE_LIBS += libumem.so libc.so
+ADJUNCT_LIBS += libumem.so libc.so
 
 include $(SRC)/Makefile.native
 

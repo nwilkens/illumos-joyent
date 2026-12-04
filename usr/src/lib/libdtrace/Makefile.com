@@ -148,6 +148,9 @@ LDLIBS += -lgen -lproc -lrtld_db -lnsl -lsocket -lctf -lelf -lc -lzonecfg
 DRTILDLIBS = $(LDLIBS.lib) -lc
 LIBDAUDITLIBS = $(LDLIBS.lib) -lmapmalloc -lc -lproc $(LDSTACKPROTECT)
 
+# XXXARM: intrinsics
+$(AARCH64_BLD)LDLIBS += -lgcc
+
 yydebug := YYCFLAGS += -DYYDEBUG
 
 LFLAGS = -t -v
@@ -247,12 +250,6 @@ $(LIBDAUDIT): $(LIBDAUDITOBJS)
 	    $(BDIRECT) $(MAPFILE.PGA:%=-Wl,-M%) $(MAPFILE.NED:%=-Wl,-M%) \
 	    $(LIBDAUDITOBJS) $(LIBDAUDITLIBS)
 	$(POST_PROCESS_SO)
-
-$(ROOTDLIBDIR):
-	$(INS.dir)
-
-$(ROOTDLIBDIR64): $(ROOTDLIBDIR)
-	$(INS.dir)
 
 $(ROOTDLIBDIR)/%.d: ../common/%.d
 	$(INS.file)

@@ -29,6 +29,9 @@ timeout = 60
 post =
 outputdir = /var/tmp/test_results
 
-[/opt/nvme-tests/tests/libnvme/set-feature.32]
-[/opt/nvme-tests/tests/libnvme/set-feature.64]
+[/opt/nvme-tests/tests/libnvme/32/set-feature.32]
+arch = i86pc
+
+[/opt/nvme-tests/tests/libnvme/64/set-feature.64]
+
 [/opt/nvme-tests/tests/nvmeadm/nvmeadm_feat]

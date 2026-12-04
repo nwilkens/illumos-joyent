@@ -29,7 +29,6 @@ set name=pkg.description \
     value="utilities providing conformance with XCU4 specifications"
 set name=info.classification \
     value="org.opensolaris.category.2008:Applications/System Utilities"
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/xpg4
 dir  path=usr/xpg4/bin
@@ -46,15 +45,15 @@ link path=usr/xpg4/bin/chown target=../../bin/chown
 link path=usr/xpg4/bin/command target=../../bin/alias
 file path=usr/xpg4/bin/cp mode=0555
 file path=usr/xpg4/bin/crontab mode=4555
-file path=usr/xpg4/bin/ctags mode=0555
+$(not_aarch64)file path=usr/xpg4/bin/ctags mode=0555
 file path=usr/xpg4/bin/date mode=0555
 link path=usr/xpg4/bin/df target=../../sbin/df
 file path=usr/xpg4/bin/du mode=0555
 file path=usr/xpg4/bin/ed mode=0555
-file path=usr/xpg4/bin/edit mode=0555
+$(not_aarch64)file path=usr/xpg4/bin/edit mode=0555
 link path=usr/xpg4/bin/egrep target=../../bin/grep
 file path=usr/xpg4/bin/env mode=0555
-hardlink path=usr/xpg4/bin/ex target=../../../usr/xpg4/bin/edit
+$(not_aarch64)hardlink path=usr/xpg4/bin/ex target=../../../usr/xpg4/bin/edit
 file path=usr/xpg4/bin/expr mode=0555
 link path=usr/xpg4/bin/fc target=../../bin/alias
 link path=usr/xpg4/bin/fg target=../../bin/alias
@@ -73,7 +72,7 @@ file path=usr/xpg4/bin/link mode=0555
 hardlink path=usr/xpg4/bin/ln target=../../../usr/xpg4/bin/cp
 file path=usr/xpg4/bin/ls mode=0555
 file path=usr/xpg4/bin/m4 mode=0555
-file path=usr/xpg4/bin/more mode=0555
+$(CLOSED_ONLY)file path=usr/xpg4/bin/more mode=0555
 hardlink path=usr/xpg4/bin/mv target=../../../usr/xpg4/bin/cp
 file path=usr/xpg4/bin/nice mode=0555
 file path=usr/xpg4/bin/nl mode=0555
@@ -95,9 +94,9 @@ link path=usr/xpg4/bin/type target=../../bin/alias
 link path=usr/xpg4/bin/ulimit target=../../bin/alias
 link path=usr/xpg4/bin/umask target=../../bin/alias
 link path=usr/xpg4/bin/unalias target=../../bin/alias
-hardlink path=usr/xpg4/bin/vedit target=../../../usr/xpg4/bin/edit
-hardlink path=usr/xpg4/bin/vi target=../../../usr/xpg4/bin/edit
-hardlink path=usr/xpg4/bin/view target=../../../usr/xpg4/bin/edit
+$(not_aarch64)hardlink path=usr/xpg4/bin/vedit target=../../../usr/xpg4/bin/edit
+$(not_aarch64)hardlink path=usr/xpg4/bin/vi target=../../../usr/xpg4/bin/edit
+$(not_aarch64)hardlink path=usr/xpg4/bin/view target=../../../usr/xpg4/bin/edit
 link path=usr/xpg4/bin/wait target=../../bin/alias
 file path=usr/xpg4/bin/who mode=0555
 legacy pkg=SUNWxcu4 \

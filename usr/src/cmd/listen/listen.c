@@ -45,6 +45,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
@@ -486,7 +487,7 @@ net_open(void)
 	Free_call_p->cl_tail = (struct callsave *) NULL;
 
 	/* Pending calls are linked in a structure, one per fild descriptor */
-	if ((Priv_call = (struct call_list *) malloc(Ndesc *(sizeof(
+	if ((Priv_call = malloc(Ndesc *(sizeof(
 				struct call_list)))) == NULL)
 		error(E_MALLOC,NOCORE | EXIT);
 
@@ -778,7 +779,7 @@ char **ap;
 		retval = ret->qlen;
 		if (clen == -1) {
 			/* dynamic address */
-			*ap = (char *) malloc(((ret->addr.len) << 1) + 3);
+			*ap = malloc(((ret->addr.len) << 1) + 3);
 			if (*ap) {
 				(*ap)[0] = '\\';
 				(*ap)[1] = 'x';
@@ -787,8 +788,8 @@ char **ap;
 		}
 		else if ( (ret->addr.len != req->addr.len) ||
 		     (memcmp( req->addr.buf, ret->addr.buf, (int) req->addr.len)) )  {
-			p = (char *) malloc(((ret->addr.len) << 1) + 1);
-			q = (char *) malloc(((req->addr.len) << 1) + 1);
+			p = malloc(((ret->addr.len) << 1) + 1);
+			q = malloc(((req->addr.len) << 1) + 1);
 			if (p && q) {
 				nlsaddr2c(p, ret->addr.buf, (int)ret->addr.len);
 				nlsaddr2c(q, req->addr.buf, (int)req->addr.len);
@@ -900,7 +901,7 @@ listen(void)
 
 	DEBUG((9,"in listen, tag %s", Pmmsg.pm_tag));
 
-	if ((Pollfds = (struct pollfd *) malloc(Ndesc * sizeof(struct pollfd)))
+	if ((Pollfds = malloc(Ndesc * sizeof(struct pollfd)))
 			== NULL)
 		error(E_MALLOC,NOCORE | EXIT);
 
@@ -1513,7 +1514,7 @@ struct t_call *call;
 	if (getenv("PATH") == NULL)
 		putenv("PATH=/usr/sbin:/usr/bin");
 
-	if ((p = (char *)malloc(((call->addr.len)<<1) + 18)) == NULL)
+	if ((p = malloc(((call->addr.len)<<1) + 18)) == NULL)
 		return(-1);
 	strcpy(p, NLSADDR);
 	strcat(p, "=");
@@ -1521,7 +1522,7 @@ struct t_call *call;
 	DEBUG((7, "Adding %s to server's environment", p));
 	putenv(p);
 
-	if ((p = (char *)malloc(((call->opt.len)<<1) + 16)) == NULL)
+	if ((p = malloc(((call->opt.len)<<1) + 16)) == NULL)
 		return(-1);
 	strcpy(p, NLSOPT);
 	strcat(p, "=");
@@ -1547,7 +1548,7 @@ struct t_call *call;
 	DEBUG((7, "Adding %s to environment", p));
 	putenv(p);
 
-	if ((p = (char *)malloc(((call->udata.len)<<1) + 20)) == NULL)
+	if ((p = malloc(((call->udata.len)<<1) + 20)) == NULL)
 		return(-1);
 	strcpy(p, NLSUDATA);
 	strcat(p, "=");
@@ -1749,7 +1750,7 @@ dbf_t *dbp;
 	temp_pend->cl_head = (struct callsave *) NULL;
 	temp_pend->cl_tail = (struct callsave *) NULL;
 	for (j=0; j < maxcon; ++j)  {
-		if ((tmp = (struct callsave *) malloc(sizeof(struct callsave))) == NULL)  {
+		if ((tmp = malloc(sizeof(struct callsave))) == NULL)  {
 			error (E_MALLOC, NOCORE | EXIT);
 		}
 		if ((tmp->c_cp = (struct t_call *) t_alloc(bindfd, T_CALL,

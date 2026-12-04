@@ -29,8 +29,6 @@
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
 /*	  All Rights Reserved	*/
 
-#define	_SYSCALL32
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -167,7 +165,9 @@ show_utimens(private_t *pri, long offset)
 		if (Pread(Proc, &utimbuf, sizeof (utimbuf), offset)
 		    != sizeof (utimbuf))
 			return;
-	} else {
+	}
+#if defined(_MULTI_DATAMODEL)
+	else {
 		struct {
 			timespec32_t atime;
 			timespec32_t mtime;
@@ -180,6 +180,7 @@ show_utimens(private_t *pri, long offset)
 		TIMESPEC32_TO_TIMESPEC(&utimbuf.atime, &utimbuf32.atime);
 		TIMESPEC32_TO_TIMESPEC(&utimbuf.mtime, &utimbuf32.mtime);
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	/* print access and modification times */
 	if (utimbuf.atime.tv_nsec == UTIME_OMIT)
@@ -209,7 +210,9 @@ show_timeofday(private_t *pri)
 		if (Pread(Proc, &tod, sizeof (tod), offset)
 		    != sizeof (tod))
 			return;
-	} else {
+	}
+#if defined(_MULTI_DATAMODEL)
+	else {
 		struct timeval32 tod32;
 
 		if (Pread(Proc, &tod32, sizeof (tod32), offset)
@@ -218,6 +221,7 @@ show_timeofday(private_t *pri)
 
 		TIMEVAL32_TO_TIMEVAL(&tod, &tod32);
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	prtimeval(pri, "time: ", &tod);
 }
@@ -234,7 +238,9 @@ show_itimerval(private_t *pri, long offset, const char *name)
 		if (Pread(Proc, &itimerval, sizeof (itimerval), offset)
 		    != sizeof (itimerval))
 			return;
-	} else {
+	}
+#if defined(_MULTI_DATAMODEL)
+	else {
 		struct itimerval32 itimerval32;
 
 		if (Pread(Proc, &itimerval32, sizeof (itimerval32), offset)
@@ -243,6 +249,7 @@ show_itimerval(private_t *pri, long offset, const char *name)
 
 		ITIMERVAL32_TO_ITIMERVAL(&itimerval, &itimerval32);
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	(void) printf(
 	    "%s\t%s:  interval: %4ld.%6.6ld sec  value: %4ld.%6.6ld sec\n",
@@ -266,7 +273,9 @@ show_timeval(private_t *pri, long offset, const char *name)
 		if (Pread(Proc, &timeval, sizeof (timeval), offset)
 		    != sizeof (timeval))
 			return;
-	} else {
+	}
+#if defined(_MULTI_DATAMODEL)
+	else {
 		struct timeval32 timeval32;
 
 		if (Pread(Proc, &timeval32, sizeof (timeval32), offset)
@@ -275,6 +284,7 @@ show_timeval(private_t *pri, long offset, const char *name)
 
 		TIMEVAL32_TO_TIMEVAL(&timeval, &timeval32);
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	(void) printf(
 	    "%s\t%s: %ld.%6.6ld sec\n",
@@ -296,7 +306,9 @@ show_timestruc(private_t *pri, long offset, const char *name)
 		if (Pread(Proc, &timestruc, sizeof (timestruc), offset)
 		    != sizeof (timestruc))
 			return;
-	} else {
+	}
+#if defined(_MULTI_DATAMODEL)
+	else {
 		timestruc32_t timestruc32;
 
 		if (Pread(Proc, &timestruc32, sizeof (timestruc32), offset)
@@ -305,6 +317,7 @@ show_timestruc(private_t *pri, long offset, const char *name)
 
 		TIMESPEC32_TO_TIMESPEC(&timestruc, &timestruc32);
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	(void) printf(
 	    "%s\t%s: %ld.%9.9ld sec\n",
@@ -337,7 +350,9 @@ show_times(private_t *pri)
 		if (Pread(Proc, &tms, sizeof (tms), offset)
 		    != sizeof (tms))
 			return;
-	} else {
+	}
+#if defined(_MULTI_DATAMODEL)
+	else {
 		struct tms32 tms32;
 
 		if (Pread(Proc, &tms32, sizeof (tms32), offset)
@@ -355,6 +370,7 @@ show_times(private_t *pri)
 		tms.tms_cutime = (unsigned)tms32.tms_cutime;
 		tms.tms_cstime = (unsigned)tms32.tms_cstime;
 	}
+#endif	/* _MULTI_DATAMODEL */
 
 	(void) printf(
 	    "%s\tutim=%-6lu stim=%-6lu cutim=%-6lu cstim=%-6lu (HZ=%ld)\n",
@@ -411,6 +427,7 @@ show_ustat(private_t *pri, long offset)
 	}
 }
 
+#if defined(_MULTI_DATAMODEL)
 void
 show_ustat32(private_t *pri, long offset)
 {
@@ -427,6 +444,7 @@ show_ustat32(private_t *pri, long offset)
 		    ubuf.f_fpack);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_fusers(private_t *pri, long offset, long nproc)
@@ -475,6 +493,7 @@ show_utssys(private_t *pri, long r0)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_utssys32(private_t *pri, long r0)
 {
@@ -492,6 +511,7 @@ show_utssys32(private_t *pri, long r0)
 		}
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_cladm(private_t *pri, int code, int function, long offset)
@@ -821,6 +841,7 @@ show_strioctl(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_strioctl32(private_t *pri, long offset)
 {
@@ -842,6 +863,7 @@ show_strioctl32(private_t *pri, long offset)
 		--pri->recur;
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 print_strbuf(private_t *pri, struct strbuf *sp, const char *name, int dump)
@@ -878,6 +900,7 @@ print_strbuf(private_t *pri, struct strbuf *sp, const char *name, int dump)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 print_strbuf32(private_t *pri, struct strbuf32 *sp, const char *name, int dump)
 {
@@ -912,6 +935,7 @@ print_strbuf32(private_t *pri, struct strbuf32 *sp, const char *name, int dump)
 			showbuffer(pri, (long)sp->buf, (long)sp->len);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 /* strpeek and strfdinsert flags word */
 const char *
@@ -951,6 +975,7 @@ show_strpeek(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_strpeek32(private_t *pri, long offset)
 {
@@ -967,6 +992,7 @@ show_strpeek32(private_t *pri, long offset)
 		    strflags(pri, strpeek.flags));
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_strfdinsert(private_t *pri, long offset)
@@ -987,6 +1013,7 @@ show_strfdinsert(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_strfdinsert32(private_t *pri, long offset)
 {
@@ -1005,6 +1032,7 @@ show_strfdinsert32(private_t *pri, long offset)
 		    strfdinsert.offset);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_strrecvfd(private_t *pri, long offset)
@@ -1051,6 +1079,7 @@ show_strlist(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_strlist32(private_t *pri, long offset)
 {
@@ -1079,6 +1108,7 @@ show_strlist32(private_t *pri, long offset)
 		}
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_jwinsize(private_t *pri, long offset)
@@ -1298,9 +1328,12 @@ show_audio_info(private_t *pri, long offset)
 void
 show_ioctl(private_t *pri, int code, long offset)
 {
+#ifdef _MULTI_DATAMODEL
 	int lp64 = (data_model == PR_MODEL_LP64);
+#endif
 	int err = pri->Errno;	/* don't display output parameters */
 				/* for a failed system call */
+
 	if (offset == 0)
 		return;
 
@@ -1405,22 +1438,34 @@ show_ioctl(private_t *pri, int code, long offset)
 		break;
 		/* these all point to structures */
 	case I_STR:
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_strioctl(pri, offset);
 		else
 			show_strioctl32(pri, offset);
+#else
+		show_strioctl(pri, offset);
+#endif
 		break;
 	case I_PEEK:
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_strpeek(pri, offset);
 		else
 			show_strpeek32(pri, offset);
+#else
+		show_strpeek(pri, offset);
+#endif
 		break;
 	case I_FDINSERT:
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_strfdinsert(pri, offset);
 		else
 			show_strfdinsert32(pri, offset);
+#else
+		show_strfdinsert(pri, offset);
+#endif
 		break;
 	case I_RECVFD:
 		if (err)
@@ -1430,10 +1475,14 @@ show_ioctl(private_t *pri, int code, long offset)
 	case I_LIST:
 		if (err)
 			break;
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_strlist(pri, offset);
 		else
 			show_strlist32(pri, offset);
+#else
+		show_strlist(pri, offset);
+#endif
 		break;
 	case JWINSIZE:
 		if (err)
@@ -1519,6 +1568,7 @@ show_statvfs(private_t *pri)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_statvfs32(private_t *pri)
 {
@@ -1563,7 +1613,9 @@ show_statvfs32(private_t *pri)
 		    statvfs.f_fstr);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
+#ifdef _MULTI_DATAMODEL
 void
 show_statvfs64(private_t *pri)
 {
@@ -1608,6 +1660,7 @@ show_statvfs64(private_t *pri)
 		    statvfs.f_fstr);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_statfs(private_t *pri)
@@ -1634,6 +1687,7 @@ show_statfs(private_t *pri)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_statfs32(private_t *pri)
 {
@@ -1658,7 +1712,9 @@ show_statfs32(private_t *pri)
 		    statfs.f_fpack);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
+#if defined(_MULTI_DATAMODEL)
 void
 show_flock32(private_t *pri, long offset)
 {
@@ -1699,6 +1755,7 @@ show_flock32(private_t *pri, long offset)
 		    flock.l_pid);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_flock64(private_t *pri, long offset)
@@ -1853,10 +1910,14 @@ show_fcntl(private_t *pri)
 	case F_OFD_SETLKW:
 	case F_FLOCK:
 	case F_FLOCKW:
-		if (data_model == PR_MODEL_LP64)
+		if (data_model == PR_MODEL_LP64) {
 			show_flock64(pri, offset);
-		else
+		}
+#if defined(_MULTI_DATAMODEL)
+		else {
 			show_flock32(pri, offset);
+		}
+#endif	/* _MULTI_DATAMODEL */
 		break;
 	case 33:	/* F_GETLK64 */
 	case 34:	/* F_SETLK64 */
@@ -1887,6 +1948,7 @@ show_strbuf(private_t *pri, long offset, const char *name, int dump)
 		print_strbuf(pri, &strbuf, name, dump);
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_strbuf32(private_t *pri, long offset, const char *name, int dump)
 {
@@ -1895,6 +1957,7 @@ show_strbuf32(private_t *pri, long offset, const char *name, int dump)
 	if (Pread(Proc, &strbuf, sizeof (strbuf), offset) == sizeof (strbuf))
 		print_strbuf32(pri, &strbuf, name, dump);
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_gp_msg(private_t *pri, int what)
@@ -1920,6 +1983,7 @@ show_gp_msg(private_t *pri, int what)
 	if (dump)
 		Eserialize();
 
+#ifdef _MULTI_DATAMODEL
 	if (pri->sys_nargs >= 2 && (offset = pri->sys_args[1]) != 0) {
 		if (data_model == PR_MODEL_LP64)
 			show_strbuf(pri, offset, "ctl", dump);
@@ -1932,6 +1996,12 @@ show_gp_msg(private_t *pri, int what)
 		else
 			show_strbuf32(pri, offset, "dat", dump);
 	}
+#else  /* _MULTI_DATAMODEL */
+	if (pri->sys_nargs >= 2 && (offset = pri->sys_args[1]) != 0)
+		show_strbuf(pri, offset, "ctl", dump);
+	if (pri->sys_nargs >= 3 && (offset = pri->sys_args[2]) != 0)
+		show_strbuf(pri, offset, "dat", dump);
+#endif	/* _MULTI_DATAMODEL */
 
 	/* exit region of lengthy output */
 	if (dump)
@@ -2111,6 +2181,7 @@ show_perm(private_t *pri, struct ipc_perm *ip)
 	    ip->key);
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_perm32(private_t *pri, struct ipc_perm32 *ip)
 {
@@ -2125,6 +2196,7 @@ show_perm32(private_t *pri, struct ipc_perm32 *ip)
 	    ip->seq,
 	    ip->key);
 }
+#endif	/* _MULTI_DATAMODEL */
 
 static void
 show_msgctl64(private_t *pri, long offset)
@@ -2173,6 +2245,7 @@ show_msgctl(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_msgctl32(private_t *pri, long offset)
 {
@@ -2196,6 +2269,7 @@ show_msgctl32(private_t *pri, long offset)
 		prtime(pri, "    ct = ", msgq.msg_ctime);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_msgbuf(private_t *pri, long offset, long msgsz)
@@ -2221,6 +2295,7 @@ show_msgbuf(private_t *pri, long offset, long msgsz)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_msgbuf32(private_t *pri, long offset, long msgsz)
 {
@@ -2244,7 +2319,9 @@ show_msgbuf32(private_t *pri, long offset, long msgsz)
 			Xserialize();
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
+#ifdef _MULTI_DATAMODEL
 void
 show_msgsys(private_t *pri, long msgsz)
 {
@@ -2300,6 +2377,49 @@ show_msgsys(private_t *pri, long msgsz)
 		break;
 	}
 }
+#else	/* _MULTI_DATAMODEL */
+void
+show_msgsys(private_t *pri, long msgsz)
+{
+	switch (pri->sys_args[0]) {
+	case 0:			/* msgget() */
+		break;
+	case 1:			/* msgctl() */
+		if (pri->sys_nargs > 3) {
+			switch (pri->sys_args[2]) {
+			case IPC_STAT:
+				if (pri->Errno)
+					break;
+				/*FALLTHROUGH*/
+			case IPC_SET:
+				show_msgctl(pri, (long)pri->sys_args[3]);
+				break;
+			case IPC_STAT64:
+				if (pri->Errno)
+					break;
+				/*FALLTHROUGH*/
+			case IPC_SET64:
+				show_msgctl64(pri, (long)pri->sys_args[3]);
+				break;
+			}
+		}
+		break;
+	case 2:			/* msgrcv() */
+		if (!pri->Errno && pri->sys_nargs > 2)
+			show_msgbuf(pri, pri->sys_args[2], msgsz);
+		break;
+	case 3:			/* msgsnd() */
+		if (pri->sys_nargs > 3)
+			show_msgbuf(pri, pri->sys_args[2],
+			    pri->sys_args[3]);
+		break;
+	case 4:			/* msgids() */
+	case 5:			/* msgsnap() */
+	default:		/* unexpected subcode */
+		break;
+	}
+}
+#endif	/* _MULTI_DATAMODEL */
 
 static void
 show_semctl64(private_t *pri, long offset)
@@ -2335,6 +2455,7 @@ show_semctl(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_semctl32(private_t *pri, long offset)
 {
@@ -2352,6 +2473,7 @@ show_semctl32(private_t *pri, long offset)
 		prtime(pri, "    ct = ", semds.sem_ctime);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_semop(private_t *pri, long offset, long nsops, long timeout)
@@ -2398,12 +2520,16 @@ show_semsys(private_t *pri)
 					break;
 				/*FALLTHROUGH*/
 			case IPC_SET:
+#ifdef _MULTI_DATAMODEL
 				if (data_model == PR_MODEL_LP64)
 					show_semctl(pri,
 					    (long)pri->sys_args[4]);
 				else
 					show_semctl32(pri,
 					    (long)pri->sys_args[4]);
+#else
+				show_semctl(pri, (long)pri->sys_args[4]);
+#endif
 				break;
 			case IPC_STAT64:
 				if (pri->Errno)
@@ -2482,6 +2608,7 @@ show_shmctl(private_t *pri, long offset)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_shmctl32(private_t *pri, long offset)
 {
@@ -2505,6 +2632,7 @@ show_shmctl32(private_t *pri, long offset)
 		prtime(pri, "    ct = ", shmds.shm_ctime);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_shmsys(private_t *pri)
@@ -2520,12 +2648,16 @@ show_shmsys(private_t *pri)
 					break;
 				/*FALLTHROUGH*/
 			case IPC_SET:
+#ifdef _MULTI_DATAMODEL
 				if (data_model == PR_MODEL_LP64)
 					show_shmctl(pri,
 					    (long)pri->sys_args[3]);
 				else
 					show_shmctl32(pri,
 					    (long)pri->sys_args[3]);
+#else
+				show_shmctl(pri, (long)pri->sys_args[3]);
+#endif
 				break;
 			case IPC_STAT64:
 				if (pri->Errno)
@@ -2602,6 +2734,7 @@ show_sigset(private_t *pri, long offset, const char *name)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_sigaltstack32(private_t *pri, long offset, const char *name)
 {
@@ -2618,16 +2751,19 @@ show_sigaltstack32(private_t *pri, long offset, const char *name)
 		    altstack.ss_flags);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_sigaltstack(private_t *pri, long offset, const char *name)
 {
 	struct sigaltstack altstack;
 
+#ifdef _MULTI_DATAMODEL
 	if (data_model != PR_MODEL_LP64) {
 		show_sigaltstack32(pri, offset, name);
 		return;
 	}
+#endif
 	if (offset != 0 &&
 	    Pread(Proc, &altstack, sizeof (altstack), offset) ==
 	    sizeof (altstack)) {
@@ -2640,6 +2776,7 @@ show_sigaltstack(private_t *pri, long offset, const char *name)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_sigaction32(private_t *pri, long offset, const char *name, long odisp)
 {
@@ -2660,16 +2797,20 @@ show_sigaction32(private_t *pri, long offset, const char *name, long odisp)
 		    sigaction.sa_flags);
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_sigaction(private_t *pri, long offset, const char *name, long odisp)
 {
 	struct sigaction sigaction;
 
+#ifdef _MULTI_DATAMODEL
 	if (data_model != PR_MODEL_LP64) {
 		show_sigaction32(pri, offset, name, odisp);
 		return;
 	}
+#endif
+
 	if (offset != 0 &&
 	    Pread(Proc, &sigaction, sizeof (sigaction), offset) ==
 	    sizeof (sigaction)) {
@@ -2686,6 +2827,7 @@ show_sigaction(private_t *pri, long offset, const char *name, long odisp)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 print_siginfo32(private_t *pri, const siginfo32_t *sip)
 {
@@ -2840,6 +2982,7 @@ print_siginfo32(private_t *pri, const siginfo32_t *sip)
 
 	(void) fputc('\n', stdout);
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 print_siginfo(private_t *pri, const siginfo_t *sip)
@@ -2998,6 +3141,7 @@ print_siginfo(private_t *pri, const siginfo_t *sip)
 	(void) fputc('\n', stdout);
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_siginfo32(private_t *pri, long offset)
 {
@@ -3007,16 +3151,19 @@ show_siginfo32(private_t *pri, long offset)
 	    Pread(Proc, &siginfo, sizeof (siginfo), offset) == sizeof (siginfo))
 		print_siginfo32(pri, &siginfo);
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_siginfo(private_t *pri, long offset)
 {
 	struct siginfo siginfo;
 
+#ifdef _MULTI_DATAMODEL
 	if (data_model != PR_MODEL_LP64) {
 		show_siginfo32(pri, offset);
 		return;
 	}
+#endif
 	if (offset != 0 &&
 	    Pread(Proc, &siginfo, sizeof (siginfo), offset) == sizeof (siginfo))
 		print_siginfo(pri, &siginfo);
@@ -3053,6 +3200,7 @@ show_bool(private_t *pri, long offset, int count)
 		Xserialize();
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_iovec32(private_t *pri, long offset, int niov, int showbuf, long count)
 {
@@ -3091,6 +3239,7 @@ show_iovec32(private_t *pri, long offset, int niov, int showbuf, long count)
 			Xserialize();
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_iovec(private_t *pri, long offset, long niov, int showbuf, long count)
@@ -3100,10 +3249,13 @@ show_iovec(private_t *pri, long offset, long niov, int showbuf, long count)
 	long nb;
 	int serial = (count > MYBUFSIZ / 4 && showbuf);
 
+#ifdef _MULTI_DATAMODEL
 	if (data_model != PR_MODEL_LP64) {
 		show_iovec32(pri, offset, niov, showbuf, count);
 		return;
 	}
+#endif
+
 	if (niov > 16)		/* is this the real limit? */
 		niov = 16;
 
@@ -3135,6 +3287,7 @@ show_iovec(private_t *pri, long offset, long niov, int showbuf, long count)
 	}
 }
 
+#if defined(_MULTI_DATAMODEL)
 void
 show_dents32(private_t *pri, long offset, long count)
 {
@@ -3192,6 +3345,7 @@ show_dents32(private_t *pri, long offset, long count)
 	if (serial)
 		Xserialize();
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_dents64(private_t *pri, long offset, long count)
@@ -3251,6 +3405,7 @@ show_dents64(private_t *pri, long offset, long count)
 		Xserialize();
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_rlimit32(private_t *pri, long offset)
 {
@@ -3289,6 +3444,7 @@ show_rlimit32(private_t *pri, long offset)
 		}
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
 
 void
 show_rlimit64(private_t *pri, long offset)
@@ -3449,6 +3605,7 @@ show_msghdr(private_t *pri, long offset)
 
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_msghdr32(private_t *pri, long offset)
 {
@@ -3484,6 +3641,7 @@ show_msghdr32(private_t *pri, long offset)
 	show_iovec32(pri, (long)msg.msg_iov, msg.msg_iovlen, showbuf, nb);
 
 }
+#endif	/* _MULTI_DATAMODEL */
 
 static void
 show_doorargs(private_t *pri, long offset)
@@ -3613,7 +3771,7 @@ show_doorparam(private_t *pri, long offset)
 	}
 }
 
-
+#ifdef _MULTI_DATAMODEL
 static void
 show_doorargs32(private_t *pri, long offset)
 {
@@ -3646,17 +3804,21 @@ show_doorparam32(private_t *pri, long offset)
 		    val);
 	}
 }
-
+#endif	/* _MULTI_DATAMODEL */
 
 static void
 show_doors(private_t *pri)
 {
 	switch (pri->sys_args[5]) {
 	case DOOR_CALL:
+#ifdef _MULTI_DATAMODEL
 		if (data_model == PR_MODEL_LP64)
 			show_doorargs(pri, (long)pri->sys_args[1]);
 		else
 			show_doorargs32(pri, (long)pri->sys_args[1]);
+#else
+		show_doorargs(pri, (long)pri->sys_args[1]);
+#endif
 		break;
 	case DOOR_UCRED:
 		if (!pri->Errno)
@@ -3668,10 +3830,14 @@ show_doors(private_t *pri)
 		break;
 	case DOOR_GETPARAM:
 		if (!pri->Errno) {
+#ifdef _MULTI_DATAMODEL
 			if (data_model == PR_MODEL_LP64)
 				show_doorparam(pri, (long)pri->sys_args[2]);
 			else
 				show_doorparam32(pri, (long)pri->sys_args[2]);
+#else
+			show_doorparam(pri, (long)pri->sys_args[2]);
+#endif
 		}
 		break;
 	}
@@ -3695,7 +3861,7 @@ show_portargs(private_t *pri, long offset)
 }
 
 
-
+#ifdef _MULTI_DATAMODEL
 static void
 show_portargs32(private_t *pri, long offset)
 {
@@ -3712,24 +3878,28 @@ show_portargs32(private_t *pri, long offset)
 		    args.portev_user);
 	}
 }
-
+#endif	/* _MULTI_DATAMODEL */
 
 static void
 show_ports(private_t *pri)
 {
 	switch (pri->sys_args[0]) {
 	case PORT_GET:
+#ifdef _MULTI_DATAMODEL
 		if (data_model == PR_MODEL_LP64)
 			show_portargs(pri, (long)pri->sys_args[2]);
 		else
 			show_portargs32(pri, (long)pri->sys_args[2]);
+#else
+		show_portargs(pri, (long)pri->sys_args[2]);
+#endif
 		break;
 	}
 }
 
 #define	MAX_SNDFL_PRD 16
 
-
+#ifdef _MULTI_DATAMODEL
 static void
 show_ksendfilevec32(private_t *pri, int fd,
     ksendfilevec32_t *sndvec, int sfvcnt)
@@ -3815,7 +3985,7 @@ show_ksendfilevec64(private_t *pri, int fd,
 	}
 	Xserialize();
 }
-
+#endif /* _MULTI_DATAMODEL */
 
 /*ARGSUSED*/
 static void
@@ -3824,11 +3994,13 @@ show_sendfilevec(private_t *pri, int fd, sendfilevec_t *sndvec, int sfvcnt)
 	sendfilevec_t *snd_ptr, snd[MAX_SNDFL_PRD];
 	size_t cpy_rqst;
 
+#ifdef _MULTI_DATAMODEL
 	if (data_model != PR_MODEL_LP64) {
 		show_ksendfilevec32(pri, fd,
 		    (ksendfilevec32_t *)sndvec, sfvcnt);
 		return;
 	}
+#endif
 	Eserialize();
 	while (sfvcnt > 0) {
 		cpy_rqst = MIN(sfvcnt, MAX_SNDFL_PRD);
@@ -3871,11 +4043,13 @@ show_sendfilevec64(private_t *pri, int fd, sendfilevec64_t *sndvec, int sfvcnt)
 	sendfilevec64_t *snd_ptr, snd[MAX_SNDFL_PRD];
 	size_t cpy_rqst;
 
+#ifdef _MULTI_DATAMODEL
 	if (data_model != PR_MODEL_LP64) {
 		show_ksendfilevec64(pri, fd,
 		    (ksendfilevec64_t *)sndvec, sfvcnt);
 		return;
 	}
+#endif
 
 	Eserialize();
 	while (sfvcnt > 0) {
@@ -3937,7 +4111,7 @@ show_memcntl_mha(private_t *pri, long offset)
 	}
 }
 
-
+#ifdef _MULTI_DATAMODEL
 static void
 show_memcntl_mha32(private_t *pri, long offset)
 {
@@ -3962,7 +4136,7 @@ show_memcntl_mha32(private_t *pri, long offset)
 			    mha32.mha_pagesize);
 	}
 }
-
+#endif	/* _MULTI_DATAMODEL */
 
 static void
 show_memcntl(private_t *pri)
@@ -3970,10 +4144,15 @@ show_memcntl(private_t *pri)
 
 	if ((int)pri->sys_args[2] != MC_HAT_ADVISE)
 		return;
+
+#ifdef _MULTI_DATAMODEL
 	if (data_model == PR_MODEL_LP64)
 		show_memcntl_mha(pri, (long)pri->sys_args[3]);
 	else
 		show_memcntl_mha32(pri, (long)pri->sys_args[3]);
+#else
+	show_memcntl_mha(pri, (long)pri->sys_args[3]);
+#endif
 }
 
 void
@@ -4026,7 +4205,9 @@ show_ntp_gettime(private_t *pri)
 		if (Pread(Proc, &ntv, sizeof (ntv), offset)
 		    != sizeof (ntv))
 			return;
-	} else {
+	}
+#ifdef _MULTI_DATAMODEL
+	else {
 		struct ntptimeval32 ntv32;
 
 		if (Pread(Proc, &ntv32, sizeof (ntv32), offset)
@@ -4037,6 +4218,7 @@ show_ntp_gettime(private_t *pri)
 		ntv.maxerror = ntv32.maxerror;
 		ntv.esterror = ntv32.esterror;
 	}
+#endif
 
 	(void) printf("\ttime:     %ld.%6.6ld sec\n",
 	    ntv.time.tv_sec, ntv.time.tv_usec);
@@ -4190,6 +4372,7 @@ show_getrusage(long offset)
 	    r.ru_nivcsw);
 }
 
+#ifdef _MULTI_DATAMODEL
 void
 show_getrusage32(long offset)
 {
@@ -4231,6 +4414,7 @@ show_getrusage32(long offset)
 	(void) printf("\tinv cntxt swtchs: %d\n",
 	    r.ru_nivcsw);
 }
+#endif
 
 /*
  * Utility function to print a packed nvlist by unpacking
@@ -4350,7 +4534,7 @@ show_zone_create_args(private_t *pri, long offset)
 }
 
 
-
+#ifdef _MULTI_DATAMODEL
 static void
 show_zone_create_args32(private_t *pri, long offset)
 {
@@ -4431,17 +4615,21 @@ show_zone_create_args32(private_t *pri, long offset)
 			free(zone_zfs);
 	}
 }
-
+#endif
 
 static void
 show_zones(private_t *pri)
 {
 	switch (pri->sys_args[0]) {
 	case ZONE_CREATE:
+#ifdef _MULTI_DATAMODEL
 		if (data_model == PR_MODEL_LP64)
 			show_zone_create_args(pri, (long)pri->sys_args[1]);
 		else
 			show_zone_create_args32(pri, (long)pri->sys_args[1]);
+#else
+		show_zone_create_args(pri, (long)pri->sys_args[1]);
+#endif
 		break;
 	}
 }
@@ -4561,6 +4749,7 @@ show_utimesys(private_t *pri)
 	}
 }
 
+#ifdef _MULTI_DATAMODEL
 static void
 show_sockconfig_filter_prop32(private_t *pri, long addr)
 {
@@ -4612,6 +4801,8 @@ show_sockconfig_filter_prop32(private_t *pri, long addr)
 			}
 	}
 }
+#endif	/* _MULTI_DATAMODEL */
+
 static void
 show_sockconfig_filter_prop(private_t *pri, long addr)
 {
@@ -4669,12 +4860,16 @@ show_sockconfig(private_t *pri)
 {
 	switch (pri->sys_args[0]) {
 	case SOCKCONFIG_ADD_FILTER:
+#ifdef _MULTI_DATAMODEL
 		if (data_model == PR_MODEL_LP64)
 			show_sockconfig_filter_prop(pri,
 			    (long)pri->sys_args[2]);
 		else
 			show_sockconfig_filter_prop32(pri,
 			    (long)pri->sys_args[2]);
+#else
+		show_sockconfig_filter_prop(pri, (long)pri->sys_args[2]);
+#endif
 		break;
 	default:
 		break;
@@ -4950,10 +5145,13 @@ void
 expound(private_t *pri, long r0, int raw)
 {
 	const lwpstatus_t *Lsp = pri->lwpstat;
+#ifdef _MULTI_DATAMODEL
 	int lp64 = (data_model == PR_MODEL_LP64);
+#endif
 	int what = Lsp->pr_what;
 	int err = pri->Errno;		/* don't display output parameters */
 					/* for a failed system call */
+
 	/* for reporting sleeping system calls */
 	if (what == 0 && (Lsp->pr_flags & (PR_ASLEEP|PR_VFORKP)))
 		what = Lsp->pr_syscall;
@@ -4986,10 +5184,14 @@ expound(private_t *pri, long r0, int raw)
 	case SYS_utssys:
 		if (err)
 			break;
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_utssys(pri, r0);
 		else
 			show_utssys32(pri, r0);
+#else
+		show_utssys(pri, r0);
+#endif
 		break;
 	case SYS_ioctl:
 		if (pri->sys_nargs >= 3) /* each case must decide for itself */
@@ -5000,46 +5202,58 @@ expound(private_t *pri, long r0, int raw)
 		if (!err && pri->sys_nargs >= 3)
 			show_stat(pri, (long)pri->sys_args[2]);
 		break;
+#ifdef _MULTI_DATAMODEL
 	case SYS_fstatat64:
 		if (!err && pri->sys_nargs >= 3)
 			show_stat64_32(pri, (long)pri->sys_args[2]);
 		break;
+#endif
 	case SYS_stat:
 	case SYS_fstat:
 	case SYS_lstat:
 		if (!err && pri->sys_nargs >= 2)
 			show_stat(pri, (long)pri->sys_args[1]);
 		break;
+#ifdef _MULTI_DATAMODEL
 	case SYS_stat64:
 	case SYS_fstat64:
 	case SYS_lstat64:
 		if (!err && pri->sys_nargs >= 2)
 			show_stat64_32(pri, (long)pri->sys_args[1]);
 		break;
+#endif
 	case SYS_statvfs:
 	case SYS_fstatvfs:
 		if (err)
 			break;
+#ifdef _MULTI_DATAMODEL
 		if (!lp64) {
 			show_statvfs32(pri);
 			break;
 		}
+#endif
 		show_statvfs(pri);
 		break;
+#ifdef _MULTI_DATAMODEL
 	case SYS_statvfs64:
 	case SYS_fstatvfs64:
 		if (err)
 			break;
 		show_statvfs64(pri);
 		break;
+#endif
 	case SYS_statfs:
 	case SYS_fstatfs:
 		if (err)
 			break;
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_statfs(pri);
 		else
 			show_statfs32(pri);
+#else
+		show_statfs(pri);
+#endif
 		break;
 	case SYS_fcntl:
 		show_fcntl(pri);
@@ -5056,10 +5270,16 @@ expound(private_t *pri, long r0, int raw)
 	case SYS_getdents:
 		if (err || pri->sys_nargs <= 1 || r0 <= 0)
 			break;
-		if (!lp64) {
+		/*
+		 * Be wary of the fall through to ...dents64 here for native
+		 * 64bit
+		 */
+#if defined(_MULTI_DATAMODEL)
+		if (data_model == PR_MODEL_ILP32) {
 			show_dents32(pri, (long)pri->sys_args[1], r0);
 			break;
 		}
+#endif
 		/* FALLTHROUGH */
 	case SYS_getdents64:
 		if (err || pri->sys_nargs <= 1 || r0 <= 0)
@@ -5178,10 +5398,15 @@ expound(private_t *pri, long r0, int raw)
 	case SYS_setrlimit:
 		if (pri->sys_nargs <= 1)
 			break;
-		if (lp64)
+
+		if (data_model == PR_MODEL_NATIVE) {
 			show_rlimit64(pri, (long)pri->sys_args[1]);
-		else
+		}
+#if defined(_MULTI_DATAMODEL)
+		else {
 			show_rlimit32(pri, (long)pri->sys_args[1]);
+		}
+#endif
 		break;
 	case SYS_getrlimit64:
 		if (err)
@@ -5325,10 +5550,14 @@ expound(private_t *pri, long r0, int raw)
 	case SYS_sendmsg:
 		if (pri->sys_nargs <= 2)
 			break;
+#ifdef _MULTI_DATAMODEL
 		if (lp64)
 			show_msghdr(pri, pri->sys_args[1]);
 		else
 			show_msghdr32(pri, pri->sys_args[1]);
+#else
+		show_msghdr(pri, pri->sys_args[1]);
+#endif
 		break;
 	case SYS_door:
 		show_doors(pri);
@@ -5374,10 +5603,14 @@ expound(private_t *pri, long r0, int raw)
 	case SYS_rusagesys:
 		if (!err)
 			if (pri->sys_args[0] == _RUSAGESYS_GETRUSAGE) {
+#ifdef _MULTI_DATAMODEL
 				if (!lp64)
 					show_getrusage32(pri->sys_args[1]);
 				else
 					show_getrusage(pri->sys_args[1]);
+#else
+				show_getrusage(pri->sys_args[1]);
+#endif
 			}
 		break;
 	case SYS_port:

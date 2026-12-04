@@ -49,6 +49,9 @@ CERRWARN +=	$(CNOWARN_UNINIT)
 # not linted
 SMATCH=off
 
+# XXXARM: This is ugly, but I'm not having better ideas
+$(AARCH64_BLD)COMPILE.d = $(COMPILE64.d)
+
 all:		$(TYPEPROG) $(TESTPROG)
 
 $(TYPEPROG):	$(OBJS) $(DSRC)

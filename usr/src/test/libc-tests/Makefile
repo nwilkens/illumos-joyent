@@ -14,6 +14,8 @@
 # Copyright 2014 Garrett D'Amore <garrett@damore.org>
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS = cmd runfiles tests doc

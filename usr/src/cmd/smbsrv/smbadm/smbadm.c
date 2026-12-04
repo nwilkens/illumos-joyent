@@ -975,7 +975,7 @@ smbadm_lookup(int argc, char **argv)
 {
 	int i;
 	boolean_t parsable = B_FALSE;
-	char option;
+	int option;
 
 	if (argc < 2) {
 		(void) fprintf(stderr, gettext("missing account name\n"));

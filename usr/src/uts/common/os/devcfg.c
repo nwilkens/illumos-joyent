@@ -1642,7 +1642,7 @@ i_ndi_config_node(dev_info_t *dip, ddi_node_state_t state, uint_t flag)
 			break;
 		default:
 			/* should never reach here */
-			ASSERT("unknown devinfo state");
+			panic("unknown devinfo state");
 		}
 	}
 
@@ -1720,7 +1720,7 @@ i_ndi_unconfig_node(dev_info_t *dip, ddi_node_state_t state, uint_t flag)
 				i_ddi_set_node_state(dip, DS_ATTACHED);
 			break;
 		default:
-			ASSERT("unknown devinfo state");
+			panic("unknown devinfo state");
 		}
 	}
 	da_log_enter(dip);
@@ -2882,7 +2882,7 @@ ddi_compatible_driver_major(dev_info_t *dip, char **formp)
 	 * virtualized environment.  Prevent its use.  This is only used by
 	 * Xen and (previously) by sun4v LDOMs.  See pcie_init_dom().
 	 */
-	if (ddi_prop_exists(DDI_DEV_T_NONE, dip, DDI_PROP_DONTPASS,
+	if (ddi_prop_exists(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
 	    "ddi-assigned")) {
 		major = ddi_name_to_major("nulldriver");
 		return (major);
@@ -4214,7 +4214,7 @@ i_ddi_prompath_to_devfspath(char *prompath, char *devfspath)
 	error = resolve_pathname(prompath, &dip, &devt, &spectype);
 	if (error)
 		return (DDI_FAILURE);
-	ASSERT(dip && devt != NODEV);
+	ASSERT(dip != NULL && devt != NODEV);
 
 	/*
 	 * Get in-kernel devfs pathname
@@ -4223,9 +4223,10 @@ i_ddi_prompath_to_devfspath(char *prompath, char *devfspath)
 
 	ndi_devi_enter(dip);
 	minor_name = i_ddi_devtspectype_to_minorname(dip, devt, spectype);
-	if (minor_name) {
-		(void) strcat(devfspath, ":");
-		(void) strcat(devfspath, minor_name);
+
+	if (minor_name != NULL) {
+		(void) strlcat(devfspath, ":", MAXPATHLEN);
+		(void) strlcat(devfspath, minor_name, MAXPATHLEN);
 	} else {
 		/*
 		 * If minor_name is NULL, we have an alias minor node.

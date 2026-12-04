@@ -30,7 +30,6 @@ set name=pkg.summary value="Multicast DNS and Service Discovery"
 set name=pkg.description \
     value="Root components for Multicast DNS daemon and service discovery support"
 set name=info.classification value=org.opensolaris.category.2008:System/Services
-set name=variant.arch value=$(ARCH)
 dir  path=lib
 dir  path=lib/svc
 dir  path=lib/svc/manifest group=sys
@@ -43,10 +42,10 @@ file path=usr/bin/dns-sd mode=0555
 dir  path=usr/include
 file path=usr/include/dns_sd.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libdns_sd.so target=libdns_sd.so.1
-file path=usr/lib/$(ARCH64)/libdns_sd.so.1
-file path=usr/lib/$(ARCH64)/nss_mdns.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libdns_sd.so target=libdns_sd.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libdns_sd.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/nss_mdns.so.1
 dir  path=usr/lib/inet
 file path=usr/lib/inet/mdnsd mode=0555
 link path=usr/lib/libdns_sd.so target=libdns_sd.so.1

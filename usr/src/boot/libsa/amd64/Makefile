@@ -14,7 +14,7 @@
 # Copyright 2016 RackTop Systems.
 #
 
-include $(SRC)/Makefile.master
+include $(SRC)/boot/Makefile.master
 
 MACHINE=	$(MACH64)
 DYNLIB=		libsa_pics.a
@@ -27,7 +27,7 @@ include ../Makefile.com
 
 ASFLAGS +=	$(amd64_XARCH) -I$(SRC)/uts/common -I$(ROOT)/usr/include -D_ASM
 ASFLAGS64 +=	$(amd64_XARCH) -I$(SRC)/uts/common -I$(ROOT)/usr/include -D_ASM
-CFLAGS +=	-m64 $(CFLAGS64)
+CFLAGS +=	-m64 -_gcc=-mtune=opteron $(CFLAGS64)
 CCASFLAGS +=	-m64
 
 # _setjmp/_longjmp

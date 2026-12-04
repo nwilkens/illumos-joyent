@@ -28,7 +28,6 @@ set name=pkg.fmri value=pkg:/service/storage/media-volume-manager@$(PKGVERS)
 set name=pkg.summary value="Removable volume manager"
 set name=pkg.description value="Non-graphical removable volume manager"
 set name=info.classification value=org.opensolaris.category.2008:System/Media
-set name=variant.arch value=$(ARCH)
 dir  path=lib variant.opensolaris.zone=global
 dir  path=lib/svc variant.opensolaris.zone=global
 dir  path=lib/svc/manifest group=sys variant.opensolaris.zone=global
@@ -41,7 +40,7 @@ dir  path=lib/svc/method variant.opensolaris.zone=global
 file path=lib/svc/method/svc-rmvolmgr mode=0555 variant.opensolaris.zone=global
 dir  path=usr group=sys
 dir  path=usr/bin
-file path=usr/bin/rmformat mode=4555
+$(not_aarch64)file path=usr/bin/rmformat mode=4555
 file path=usr/bin/rmmount mode=0555
 link path=usr/bin/rmumount target=./rmmount
 file path=usr/bin/volcheck mode=0555

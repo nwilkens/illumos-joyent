@@ -36,7 +36,7 @@ set name=pkg.description value="Support for the 'lx' Brand"
 set name=pkg.summary value="lx Brand"
 set name=info.classification \
     value="org.opensolaris.category.2008:Applications/System Utilities"
-set name=variant.arch value=i386
+set name=org.illumos.for-arch value=i386
 dir path=etc group=sys
 dir path=etc/zones group=sys
 dir path=usr group=sys

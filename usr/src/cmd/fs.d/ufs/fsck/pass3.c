@@ -227,7 +227,7 @@ pass3a(void)
 			 * != orphan, since there's no dynamic memory
 			 * to free here.
 			 */
-			if (tsearch((void *)orphan, &limbo_dirs,
+			if (tsearch((void *)(intptr_t)orphan, &limbo_dirs,
 				    ino_t_cmp) == NULL)
 				errexit("out of memory");
 			statemap[orphan] |= INORPHAN;

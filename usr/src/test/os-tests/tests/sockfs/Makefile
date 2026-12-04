@@ -20,12 +20,14 @@
 include $(SRC)/cmd/Makefile.cmd
 include $(SRC)/test/Makefile.com
 
-# These test programs are built as both 32- and 64-bit variants
+# These test programs are potentially built as both 32- and 64-bit variants
 PROGDA = rights recvmsg timeouts
 
 PROG =	conn dgram drop_priv nosignal sockpair \
-	$(PROGDA:%=%.32) $(PROGDA:%=%.64) \
 	so_protocol
+
+PROG64 = $(PROGDA:%=%.64)
+$(BUILD32)PROG32 = $(PROGDA:%=%.32)
 
 LDLIBS += -lsocket
 LDLIBS64 += -lsocket
@@ -43,7 +45,7 @@ rights.64 := LDLIBS64 += -lproc
 ROOTOPTPKG = $(ROOT)/opt/os-tests
 TESTDIR = $(ROOTOPTPKG)/tests/sockfs
 
-CMDS = $(PROG:%=$(TESTDIR)/%)
+CMDS = $(PROG:%=$(TESTDIR)/%) $(PROG32:%=$(TESTDIR)/32/%) $(PROG64:%=$(TESTDIR)/64/%)
 $(CMDS) := FILEMODE = 0555
 
 all: $(PROG)
@@ -60,7 +62,19 @@ $(CMDS): $(TESTDIR) $(PROG)
 $(TESTDIR):
 	$(INS.dir)
 
+$(TESTDIR)/32:
+	$(INS.dir)
+
+$(TESTDIR)/64:
+	$(INS.dir)
+
 $(TESTDIR)/%: %
+	$(INS.file)
+
+$(TESTDIR)/32/%: % $(TESTDIR)/32
+	$(INS.file)
+
+$(TESTDIR)/64/%: % $(TESTDIR)/64
 	$(INS.file)
 
 %.64: %.c

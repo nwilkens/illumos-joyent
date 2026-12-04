@@ -52,18 +52,28 @@ user = root
 user = root
 
 [/opt/util-tests/tests/libsff/libsff]
-[/opt/util-tests/tests/libjedec_vendors.32]
-[/opt/util-tests/tests/libjedec_temp.32]
-[/opt/util-tests/tests/libjedec_spd.32]
-[/opt/util-tests/tests/libjedec_hex2spd.32]
-[/opt/util-tests/tests/libjedec_vendors.64]
-[/opt/util-tests/tests/libjedec_temp.64]
-[/opt/util-tests/tests/libjedec_spd.64]
-[/opt/util-tests/tests/libjedec_hex2spd.64]
-[/opt/util-tests/tests/libofmt_print.32]
-[/opt/util-tests/tests/libofmt_print.64]
-[/opt/util-tests/tests/smbios.32]
-[/opt/util-tests/tests/smbios.64]
+
+[/opt/util-tests/tests/32]
+arch = i86pc
+tests = [
+	'libjedec_vendors.32',
+	'libjedec_temp.32',
+	'libjedec_spd.32',
+	'libjedec_hex2spd.32',
+	'libofmt_print.32',
+	'smbios.32',
+	]
+
+[/opt/util-tests/tests/64]
+tests = [
+	'libjedec_vendors.64',
+	'libjedec_temp.64',
+	'libjedec_spd.64',
+	'libjedec_hex2spd.64',
+	'libofmt_print.64',
+	'smbios.64',
+	]
+
 
 #
 # The sleep tests require destructive DTrace. Therefore they must be run
@@ -84,8 +94,10 @@ tests = ['json_00_blank', 'json_01_boolean', 'json_02_numbers',
     'json_03_empty_arrays', 'json_04_number_arrays', 'json_05_strings',
     'json_06_nested', 'json_07_nested_arrays']
 
-[/opt/util-tests/tests/libdhcputil.32]
-[/opt/util-tests/tests/libdhcputil.64]
+[/opt/util-tests/tests/32/libdhcputil.32]
+arch = i86pc
+
+[/opt/util-tests/tests/64/libdhcputil.64]
 
 #
 # The awk tests have a number of individual tests which can take several
@@ -127,9 +139,13 @@ user=root
 tests = ['sed_addr', 'multi_test']
 
 [/opt/util-tests/tests/pcidbtest]
+
 [/opt/util-tests/tests/pcieadmtest]
+timeout = 120
+
 [/opt/util-tests/tests/pcieadm-priv]
 user = root
+timeout = 120
 
 [/opt/util-tests/tests/ar/artest]
 [/opt/util-tests/tests/cpio/cpio_test]

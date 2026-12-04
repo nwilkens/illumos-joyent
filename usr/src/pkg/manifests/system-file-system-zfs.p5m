@@ -28,12 +28,13 @@
 # Copyright 2025 Edgecast Cloud LLC.
 #
 
+$(JAVA_ONLY)$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzfs_jni.so target=libzfs_jni.so.1
+$(JAVA_ONLY)$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libzfs_jni.so.1
 set name=pkg.fmri value=pkg:/system/file-system/zfs@$(PKGVERS)
 set name=pkg.summary value=ZFS
 set name=pkg.description value="ZFS libraries and commands"
 set name=info.classification \
     value="org.opensolaris.category.2008:System/File System"
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys
 dir  path=etc/fs group=sys
 dir  path=etc/fs/zfs group=sys
@@ -57,13 +58,13 @@ dir  path=kernel/kmdb group=sys
 dir  path=kernel/kmdb/$(ARCH64) group=sys
 file path=kernel/kmdb/$(ARCH64)/zfs group=sys mode=0555
 dir  path=lib
-dir  path=lib/$(ARCH64)
-link path=lib/$(ARCH64)/libzfs.so target=libzfs.so.1
-file path=lib/$(ARCH64)/libzfs.so.1
-link path=lib/$(ARCH64)/libzfs_core.so target=libzfs_core.so.1
-file path=lib/$(ARCH64)/libzfs_core.so.1
-link path=lib/$(ARCH64)/libzutil.so target=libzutil.so.1
-file path=lib/$(ARCH64)/libzutil.so.1
+$(MULTILIB_ONLY)dir path=lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=lib/$(ARCH64)/libzfs.so target=libzfs.so.1
+$(MULTILIB_ONLY)file path=lib/$(ARCH64)/libzfs.so.1
+$(MULTILIB_ONLY)link path=lib/$(ARCH64)/libzfs_core.so target=libzfs_core.so.1
+$(MULTILIB_ONLY)file path=lib/$(ARCH64)/libzfs_core.so.1
+$(MULTILIB_ONLY)link path=lib/$(ARCH64)/libzutil.so target=libzutil.so.1
+$(MULTILIB_ONLY)file path=lib/$(ARCH64)/libzutil.so.1
 link path=lib/libzfs.so target=libzfs.so.1
 file path=lib/libzfs.so.1
 link path=lib/libzfs_core.so target=libzfs_core.so.1
@@ -75,23 +76,23 @@ file path=sbin/zfs mode=0555
 file path=sbin/zpool mode=0555
 dir  path=usr group=sys
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libzfs.so target=../../../lib/$(ARCH64)/libzfs.so.1
-link path=usr/lib/$(ARCH64)/libzfs.so.1 \
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzfs.so \
     target=../../../lib/$(ARCH64)/libzfs.so.1
-link path=usr/lib/$(ARCH64)/libzfs_core.so \
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzfs.so.1 \
+    target=../../../lib/$(ARCH64)/libzfs.so.1
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzfs_core.so \
     target=../../../lib/$(ARCH64)/libzfs_core.so.1
-link path=usr/lib/$(ARCH64)/libzfs_core.so.1 \
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzfs_core.so.1 \
     target=../../../lib/$(ARCH64)/libzfs_core.so.1
-link path=usr/lib/$(ARCH64)/libzfs_jni.so target=libzfs_jni.so.1
-file path=usr/lib/$(ARCH64)/libzfs_jni.so.1
-link path=usr/lib/$(ARCH64)/libzfsbootenv.so target=libzfsbootenv.so.1
-file path=usr/lib/$(ARCH64)/libzfsbootenv.so.1
-link path=usr/lib/$(ARCH64)/libzpool.so target=libzpool.so.1
-file path=usr/lib/$(ARCH64)/libzpool.so.1
-link path=usr/lib/$(ARCH64)/libzutil.so \
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzfsbootenv.so \
+    target=libzfsbootenv.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libzfsbootenv.so.1
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzpool.so target=libzpool.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libzpool.so.1
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzutil.so \
     target=../../../lib/$(ARCH64)/libzutil.so.1
-link path=usr/lib/$(ARCH64)/libzutil.so.1 \
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libzutil.so.1 \
     target=../../../lib/$(ARCH64)/libzutil.so.1
 dir  path=usr/lib/devfsadm group=sys
 dir  path=usr/lib/devfsadm/linkmod group=sys
@@ -107,12 +108,12 @@ link path=usr/lib/libzfs.so target=../../lib/libzfs.so.1
 link path=usr/lib/libzfs.so.1 target=../../lib/libzfs.so.1
 link path=usr/lib/libzfs_core.so target=../../lib/libzfs_core.so.1
 link path=usr/lib/libzfs_core.so.1 target=../../lib/libzfs_core.so.1
-link path=usr/lib/libzfs_jni.so target=libzfs_jni.so.1
-file path=usr/lib/libzfs_jni.so.1
+$(JAVA_ONLY)link path=usr/lib/libzfs_jni.so target=libzfs_jni.so.1
+$(JAVA_ONLY)file path=usr/lib/libzfs_jni.so.1
 link path=usr/lib/libzfsbootenv.so target=libzfsbootenv.so.1
 file path=usr/lib/libzfsbootenv.so.1
-$(i386_ONLY)link path=usr/lib/libzpool.so target=libzpool.so.1
-$(i386_ONLY)file path=usr/lib/libzpool.so.1
+link path=usr/lib/libzpool.so target=libzpool.so.1
+file path=usr/lib/libzpool.so.1
 link path=usr/lib/libzutil.so target=../../lib/libzutil.so.1
 link path=usr/lib/libzutil.so.1 target=../../lib/libzutil.so.1
 dir  path=usr/lib/mdb group=sys
@@ -122,12 +123,12 @@ file path=usr/lib/mdb/kvm/$(ARCH64)/zfs.so group=sys mode=0555
 dir  path=usr/lib/mdb/proc group=sys
 dir  path=usr/lib/mdb/proc/$(ARCH64)
 file path=usr/lib/mdb/proc/$(ARCH64)/libzpool.so group=sys mode=0555
-file path=usr/lib/mdb/proc/libzpool.so group=sys mode=0555
+$(MULTILIB_ONLY)file path=usr/lib/mdb/proc/libzpool.so group=sys mode=0555
 dir  path=usr/lib/sysevent
 dir  path=usr/lib/sysevent/modules
 file path=usr/lib/sysevent/modules/zfs_mod.so group=sys
 dir  path=usr/lib/zfs
-file path=usr/lib/zfs/availdevs mode=0555
+$(JAVA_ONLY)file path=usr/lib/zfs/availdevs mode=0555
 dir  path=usr/sbin
 $(i386_ONLY)dir path=usr/sbin/$(ARCH32)
 dir  path=usr/sbin/$(ARCH64)

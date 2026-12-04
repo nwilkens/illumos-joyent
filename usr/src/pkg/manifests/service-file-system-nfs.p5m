@@ -29,7 +29,6 @@ set name=pkg.summary value="Network File System (NFS) server support"
 set name=pkg.description value="Network File System (NFS) server support"
 set name=info.classification \
     value="org.opensolaris.category.2008:System/File System"
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys
 dir  path=etc/default group=sys
 file path=etc/default/nfslogd group=sys \
@@ -55,8 +54,8 @@ dir  path=usr group=sys
 dir  path=usr/lib
 dir  path=usr/lib/fs group=sys
 dir  path=usr/lib/fs/nfs group=sys
-dir  path=usr/lib/fs/nfs/$(ARCH64) group=sys
-file path=usr/lib/fs/nfs/$(ARCH64)/libshare_nfs.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/fs/nfs/$(ARCH64) group=sys
+$(MULTILIB_ONLY)file path=usr/lib/fs/nfs/$(ARCH64)/libshare_nfs.so.1
 file path=usr/lib/fs/nfs/libshare_nfs.so.1
 dir  path=usr/lib/nfs group=sys
 dir  path=usr/lib/nfs/dtrace group=bin
@@ -67,9 +66,10 @@ file path=usr/lib/nfs/nfsd mode=0555
 file path=usr/lib/nfs/nfslogd mode=0555
 file path=usr/lib/nfs/rquotad mode=0555
 dir  path=usr/lib/reparse group=bin
-dir  path=usr/lib/reparse/$(ARCH64) group=sys
-link path=usr/lib/reparse/$(ARCH64)/libnfs_basic.so target=./libnfs_basic.so.1
-file path=usr/lib/reparse/$(ARCH64)/libnfs_basic.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/reparse/$(ARCH64) group=sys
+$(MULTILIB_ONLY)link path=usr/lib/reparse/$(ARCH64)/libnfs_basic.so \
+    target=./libnfs_basic.so.1
+$(MULTILIB_ONLY)file path=usr/lib/reparse/$(ARCH64)/libnfs_basic.so.1
 link path=usr/lib/reparse/libnfs_basic.so target=./libnfs_basic.so.1
 file path=usr/lib/reparse/libnfs_basic.so.1
 dir  path=usr/sbin

@@ -14,7 +14,7 @@
 # Copyright 2016 RackTop Systems.
 #
 
-include $(SRC)/Makefile.master
+include $(SRC)/boot/Makefile.master
 
 MACHINE=	$(MACH64)
 DYNLIB=		libficl_pics.a
@@ -23,7 +23,7 @@ all install: $(DYNLIB)
 
 include ../Makefile.com
 
-CFLAGS += -m64 $(CFLAGS64)
+CFLAGS += -m64 -_gcc=-mtune=opteron $(CFLAGS64)
 
 include $(BOOTSRC)/Makefile.lib
 

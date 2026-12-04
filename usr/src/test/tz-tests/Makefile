@@ -13,6 +13,8 @@
 # Copyright 2026 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 .PARALLEL: $(SUBDIRS)
 
 SUBDIRS = cmd doc runfiles tests

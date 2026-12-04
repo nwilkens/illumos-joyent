@@ -22,6 +22,7 @@
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  *
+ * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Oxide Computer Company
  */
 
@@ -779,7 +780,7 @@ get_boot_dev_var(struct openpromio *opp)
 	return (0);
 }
 
-#ifndef __sparc
+#if defined(__x86)
 static FILE *
 open_diskmap(void)
 {
@@ -861,7 +862,7 @@ devfs_bootdev_get_list(const char *default_root,
 	}
 
 	/* get the boot-device variable */
-#if defined(sparc)
+#if !defined(__x86)
 	i = get_boot_dev_var(opp);
 #else
 	i = find_x86_boot_device(opp);
@@ -992,10 +993,10 @@ static int
 process_minor_name(char *dev_path, const char *root)
 {
 	char *cp;
-#if defined(sparc)
-	const char *default_minor_name = "a";
-#else
+#if defined(__x86)
 	const char *default_minor_name = "q";
+#else
+	const char *default_minor_name = "a";
 #endif
 	int n;
 	struct stat stat_buf;

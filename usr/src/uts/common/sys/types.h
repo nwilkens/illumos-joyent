@@ -593,7 +593,8 @@ typedef	unsigned int	uint;
 typedef	unsigned long	ulong;
 /* END CSTYLED */
 
-#if defined(_KERNEL) || defined(_FAKE_KERNEL)
+#if defined(_KERNEL) || defined(_FAKE_KERNEL) || \
+	(defined(__aarch64__) && defined(_BOOT))
 
 #define	CHAR_BIT	8		/* max # of bits in a "char" */
 #define	SCHAR_MIN	(-128)		/* min value of a "signed char" */
@@ -659,9 +660,12 @@ typedef	unsigned long	ulong;
 
 #ifndef NODEV
 #define	NODEV	(dev_t)(-1l)
-#ifdef _SYSCALL32
+
+#if defined(_KERNEL) || defined(_SYSCALL32)
+/* XXXARM: Could just be under _SYSCALL32 except for DEVCMPL() macrology */
 #define	NODEV32	(dev32_t)(-1)
-#endif	/* _SYSCALL32 */
+#endif	/* _KERNEL */
+
 #endif	/* NODEV */
 
 /*

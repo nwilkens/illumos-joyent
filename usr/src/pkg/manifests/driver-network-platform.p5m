@@ -31,7 +31,7 @@
 <include global_zone_only_component>
 set name=pkg.fmri value=pkg:/driver/network/platform@$(PKGVERS)
 set name=pkg.renamed value=true
-set name=variant.arch value=i386
+set name=org.illumos.for-arch value=i386
 # dnet moved out of this package, so create a dependency for upgraded systems
 depend type=require fmri=driver/network/dnet
 # elxl moved out of this package, so create a dependency for upgraded systems

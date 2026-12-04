@@ -22,14 +22,12 @@
 # Copyright (c) 1998, 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2019 Joyent, Inc.
 #
-# lib/cfgadm_plugins/Makefile
-#
 
 include $(SRC)/Makefile.master
 
-COMMON_SUBDIRS= scsi pci usb ib fp shp sbd ccid
+COMMON_SUBDIRS= scsi pci usb ib fp shp ccid
+$(NOT_AARCH64_BLD)COMMON_SUBDIRS += sbd
 sparc_SUBDIRS=	ac sysctrl
-
 i386_SUBDIRS= sata
 
 SUBDIRS= $(COMMON_SUBDIRS) $($(MACH)_SUBDIRS)

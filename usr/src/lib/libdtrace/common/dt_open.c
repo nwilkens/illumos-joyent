@@ -23,6 +23,7 @@
  * Copyright (c) 2003, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright (c) 2012, 2016 by Delphix. All rights reserved.
+ * Copyright 2017 Hayashi Naoyuki
  */
 
 #include <sys/types.h>
@@ -1020,7 +1021,7 @@ alloc:
 	else if (flags & DTRACE_O_ILP32)
 		dtp->dt_conf.dtc_ctfmodel = CTF_MODEL_ILP32;
 
-#ifdef __sparc
+#if defined(__sparc)
 	/*
 	 * On SPARC systems, __sparc is always defined for <sys/isa_defs.h>
 	 * and __sparcv9 is defined if we are doing a 64-bit compile.
@@ -1031,9 +1032,7 @@ alloc:
 	if (dtp->dt_conf.dtc_ctfmodel == CTF_MODEL_LP64 &&
 	    dt_cpp_add_arg(dtp, "-D__sparcv9") == NULL)
 		return (set_open_errno(dtp, errp, EDT_NOMEM));
-#endif
-
-#ifdef __x86
+#elif defined(__x86)
 	/*
 	 * On x86 systems, __i386 is defined for <sys/isa_defs.h> for 32-bit
 	 * compiles and __amd64 is defined for 64-bit compiles.  Unlike SPARC,
@@ -1046,6 +1045,11 @@ alloc:
 		if (dt_cpp_add_arg(dtp, "-D__i386") == NULL)
 			return (set_open_errno(dtp, errp, EDT_NOMEM));
 	}
+#elif defined(__aarch64__)
+	if (dt_cpp_add_arg(dtp, "-D__aarch64__") == NULL)
+		return (set_open_errno(dtp, errp, EDT_NOMEM));
+#else
+#error Unknown ISA
 #endif
 
 	if (dtp->dt_conf.dtc_difversion < DIF_VERSION)
@@ -1330,6 +1334,9 @@ alloc:
 
 	if (libpath != NULL)
 		free(libpath);
+
+	if (dtrace_setopt(dtp, "sysroot", "/") != 0)
+		return (set_open_errno(dtp, errp, dtp->dt_errno));
 
 	return (dtp);
 }

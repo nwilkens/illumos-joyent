@@ -17,7 +17,7 @@
 
 #include "defs.h"
 #include <string.h>
-#include <strings.h>
+#include <stdlib.h>
 
 #define	GAVSIZ	NCARGS / 6
 #define	LC '{'

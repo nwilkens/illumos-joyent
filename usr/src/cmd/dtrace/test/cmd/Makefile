@@ -26,5 +26,6 @@
 
 include $(SRC)/Makefile.master
 
-SUBDIRS = scripts baddof badioctl chkargs jdtrace
+SUBDIRS = scripts baddof badioctl chkargs
+$(ENABLE_JAVA)SUBDIRS += jdtrace
 include ../Makefile.subdirs

@@ -24,7 +24,7 @@ include		$(SRC)/Makefile.master
 
 MANSECT=	4d
 
-_MANFILES=	aac.4d		\
+MANFILES=	aac.4d		\
 		afe.4d		\
 		at24c.4d	\
 		audio.4d	\
@@ -50,7 +50,6 @@ _MANFILES=	aac.4d		\
 		e1000g.4d	\
 		ee100x.4d	\
 		ehci.4d		\
-		ena.4d		\
 		fasttrap.4d	\
 		fbt.4d		\
 		fcip.4d		\
@@ -59,7 +58,6 @@ _MANFILES=	aac.4d		\
 		fcoet.4d	\
 		fcp.4d		\
 		fctl.4d		\
-		fd.4d		\
 		fp.4d		\
 		full.4d		\
 		gld.4d		\
@@ -68,7 +66,6 @@ _MANFILES=	aac.4d		\
 		hid.4d		\
 		hme.4d		\
 		hubd.4d		\
-		hxge.4d		\
 		ib.4d		\
 		ibcm.4d		\
 		ibd.4d		\
@@ -81,7 +78,6 @@ _MANFILES=	aac.4d		\
 		ipnet.4d	\
 		iscsi.4d	\
 		iser.4d		\
-		ismt.4d		\
 		ixgbe.4d	\
 		kgpio.4d	\
 		kmdb.4d		\
@@ -100,16 +96,12 @@ _MANFILES=	aac.4d		\
 		msglog.4d	\
 		mt.4d		\
 		mxfe.4d		\
-		myri10ge.4d	\
 		null.4d		\
 		nulldriver.4d	\
 		nxge.4d		\
 		ohci.4d		\
 		openprom.4d	\
 		pca954x.4d	\
-		pcic.4d		\
-		pchsmbus.4d	\
-		pcmcia.4d	\
 		physmem.4d	\
 		pm.4d		\
 		poll.4d		\
@@ -126,7 +118,6 @@ _MANFILES=	aac.4d		\
 		scsa1394.4d	\
 		scsa2usb.4d	\
 		sd.4d		\
-		sdp.4d		\
 		sdt.4d		\
 		ses.4d		\
 		sfe.4d		\
@@ -187,7 +178,6 @@ i386_MANFILES=	ahci.4d		\
 		audioixp.4d	\
 		audiosolo.4d	\
 		audiovia823x.4d \
-		bcm_sata.4d	\
 		bfe.4d		\
 		cmdk.4d		\
 		coretemp.4d	\
@@ -196,21 +186,29 @@ i386_MANFILES=	ahci.4d		\
 		ecpp.4d		\
 		efi.4d		\
 		elxl.4d		\
+		ena.4d		\
+		fd.4d		\
+		hxge.4d		\
 		i40e.4d		\
 		imc.4d		\
 		imcstub.4d	\
 		ipmi.4d		\
 		iprb.4d		\
 		ipw.4d		\
+		ismt.4d		\
 		iwh.4d		\
 		iwi.4d		\
 		iwn.4d		\
 		mega_sas.4d	\
 		mlxcx.4d	\
+		myri10ge.4d	\
 		npe.4d		\
 		ntxn.4d		\
 		nv_sata.4d	\
 		nvme.4d		\
+		pcic.4d		\
+		pcmcia.4d	\
+		pchsmbus.4d	\
 		pchtemp.4d	\
 		pcn.4d		\
 		pvscsi.4d	\
@@ -242,7 +240,66 @@ i386_MANFILES=	ahci.4d		\
 		zen_udf.4d	\
 		zyd.4d
 
-MANFILES=	$(_MANFILES) $($(MACH)_MANFILES)
+$(HAVE_CLOSED_BINS)i386_MANFILES +=	\
+	bcm_sata.4d			\
+	sdp.4d
+
+aarch64_MANFILES=	acpipcc.4d		\
+			ahci.4d			\
+			arn.4d			\
+			asy.4d			\
+			atge.4d			\
+			atu.4d			\
+			audio810.4d		\
+			audiocmi.4d		\
+			audiocmihd.4d		\
+			audioemu10k.4d		\
+			audiohd.4d		\
+			audioixp.4d		\
+			audiosolo.4d		\
+			audiovia823x.4d		\
+			bcm2711_pcie.4d		\
+			bcm2711_sensors.4d	\
+			bfe.4d			\
+			devfdt.4d		\
+			ecam.4d			\
+			elxl.4d			\
+			ena.4d			\
+			iprb.4d			\
+			ipw.4d			\
+			iwh.4d			\
+			iwi.4d			\
+			iwn.4d			\
+			mega_sas.4d		\
+			ntxn.4d			\
+			nvme.4d			\
+			pcn.4d			\
+			qede.4d			\
+			ral.4d			\
+			rtw.4d			\
+			rum.4d			\
+			rwd.4d			\
+			rwn.4d			\
+			sda.4d			\
+			sdhost.4d		\
+			sfxge.4d		\
+			si3124.4d		\
+			simple-bus.4d		\
+			skd.4d			\
+			smbios.4d		\
+			uath.4d			\
+			ural.4d			\
+			urtw.4d			\
+			vio9p.4d		\
+			vioblk.4d		\
+			vioif.4d		\
+			viommionex.4d		\
+			virtio.4d		\
+			wpi.4d			\
+			xhci.4d			\
+			zyd.4d
+
+MANFILES +=	$($(MACH)_MANFILES)
 
 i386_MANLINK_SRC=	Manlink.i386
 

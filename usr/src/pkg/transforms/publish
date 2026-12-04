@@ -23,6 +23,8 @@
 # Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
 #
+# Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
+#
 
 #
 # Only publish packages for the currently specified architecture
@@ -30,15 +32,31 @@
 # This is somewhat nonintuitive.  In English:
 #
 #	For any action of type "set",
-#	if the "name" property matches the regex "variant.arch",
-#	and *every* occurrence of the "value" property does not match
+#	if the "name" property matches the regex "org.illumos.for-arch",
+#	and *every* occurrence of the "value" property does *not* match
 #		$ARCH, then don't publish it.
 #
 # ...in other words, if *any* occurrence of "value" matches $(ARCH),
 # then the negative lookahead assertion in the regex will fail, and we
 # won't abort based on the action.
 #
-<transform set name=variant.arch value=^(?!$(ARCH)).+$ -> abort>
+<transform set name=org.illumos.for-arch value=^(?!$(ARCH)).+$ -> abort>
+<transform set name=org.illumos.for-arch -> drop>
+
+# variant.arch should always be for _this_ arch alone.
+set name=variant.arch value=$(ARCH)
+
+# if there's an org.illumos.closed-only property, this should only build when
+# closed-bins are available.  If we're not doing a such a build and see a
+# closed-only attribute, don't publish.
+$(NOT_CLOSED)<transform set name=org.illumos.closed-only -> abort>
+<transform set name=org.illumos.closed-only -> drop>
+
+# if there's an org.illumos.java-only attribute, this should only build when
+# Java is enabled.  If we're not doing a java-enabled build and see a
+# java-only attribute, don't publish.
+$(NO_JAVA)<transform set name=org.illumos.java-only -> abort>
+<transform set name=org.illumos.java-only -> drop>
 
 #
 # Catch don't-publish settings from manifest-embedded transforms

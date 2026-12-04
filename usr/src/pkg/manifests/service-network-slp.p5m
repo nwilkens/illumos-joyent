@@ -30,7 +30,6 @@ set name=pkg.summary value=SLP
 set name=pkg.description \
     value="Usr filesystem portion of the Service Location Protocol (SLP) framework. Included are C and Java developer libraries and a daemon which can act as a directory agent (DA)."
 set name=info.classification value=org.opensolaris.category.2008:System/Services
-set name=variant.arch value=$(ARCH)
 dir  path=etc group=sys
 dir  path=etc/inet group=sys
 file path=etc/inet/slp.conf.example group=sys
@@ -45,18 +44,18 @@ dir  path=usr group=sys
 dir  path=usr/include
 file path=usr/include/slp.h
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-link path=usr/lib/$(ARCH64)/libslp.so target=libslp.so.1
-file path=usr/lib/$(ARCH64)/libslp.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)link path=usr/lib/$(ARCH64)/libslp.so target=libslp.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libslp.so.1
 dir  path=usr/lib/inet
 file path=usr/lib/inet/slpd mode=0555
 link path=usr/lib/libslp.so target=libslp.so.1
 file path=usr/lib/libslp.so.1
-dir  path=usr/share
-dir  path=usr/share/lib
-dir  path=usr/share/lib/slp
-file path=usr/share/lib/slp/slp.jar group=sys
-file path=usr/share/lib/slp/slpd.jar group=sys mode=0600
+$(JAVA_ONLY)dir path=usr/share
+$(JAVA_ONLY)dir path=usr/share/lib
+$(JAVA_ONLY)dir path=usr/share/lib/slp
+$(JAVA_ONLY)file path=usr/share/lib/slp/slp.jar group=sys
+$(JAVA_ONLY)file path=usr/share/lib/slp/slpd.jar group=sys mode=0600
 dir  path=usr/share/man
 dir  path=usr/share/man/man3lib
 file path=usr/share/man/man3lib/libslp.3lib

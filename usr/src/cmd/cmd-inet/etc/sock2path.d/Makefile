@@ -21,15 +21,16 @@
 # Copyright (c) 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2022 Garrett D'Amore
 #
-# cmd/cmd-inet/etc/sock2path.d/Makefile
-#
+
+include $(SRC)/Makefile.master
 
 SOCK2PATHFILES= \
     driver%2Fnetwork%2Fbpf \
     driver%2Fnetwork%2Frds \
     driver%2Fnetwork%2Frdsv3 \
-    driver%2Fnetwork%2Fsdp \
     system%2Fkernel
+
+$(HAVE_CLOSED_BINS)SOCK2PATHFILES +=     driver%2Fnetwork%2Fsdp
 
 include ../../../Makefile.cmd
 

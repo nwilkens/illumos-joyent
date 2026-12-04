@@ -17,7 +17,6 @@ set name=pkg.summary value="Parallel make(1) build tool"
 set name=pkg.description value="Parallel make(1) build tool"
 set name=info.classification \
     value="org.opensolaris.category.2008:Development/Source Code Management"
-set name=variant.arch value=$(ARCH)
 link path=usr/bin/dmake target=make
 file path=usr/bin/make mode=0555
 dir  path=usr/ccs
@@ -25,8 +24,8 @@ dir  path=usr/ccs/bin
 link path=usr/ccs/bin/make target=../../bin/make
 dir  path=usr/ccs/lib
 link path=usr/ccs/lib/svr4.make target=../../bin/make
-dir  path=usr/lib/$(ARCH64)
-file path=usr/lib/$(ARCH64)/libmakestate.so.1
+$(MULTILIB_ONLY)dir  path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libmakestate.so.1
 file path=usr/lib/libmakestate.so.1
 link path=usr/lib/svr4.make target=../bin/make
 dir  path=usr/share

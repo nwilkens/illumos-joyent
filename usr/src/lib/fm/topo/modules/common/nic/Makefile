@@ -15,6 +15,7 @@
 
 include $(SRC)/Makefile.master
 
-SUBDIRS = $(MACH) $(MACH64)
+SUBDIRS = $(MACH64)
+$(BUILD32)SUBDIRS += $(MACH)
 
 include ../../../../Makefile.subdirs

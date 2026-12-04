@@ -13,16 +13,18 @@
 # Copyright 2026 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 PROGS = \
 	spawn-syscall
 
-PROGS32 = $(PROGS:%=%.32)
+$(BUILD32)PROGS32 = $(PROGS:%=%.32)
 PROGS64 = $(PROGS:%=%.64)
 
 ROOTOPTDIR = $(ROOT)/opt/os-tests/tests
 ROOTOPTSPAWN = $(ROOTOPTDIR)/spawn
-ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTSPAWN)/%) \
-	$(PROGS64:%=$(ROOTOPTSPAWN)/%)
+ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTSPAWN)/32/%) \
+	$(PROGS64:%=$(ROOTOPTSPAWN)/64/%)
 
 include $(SRC)/cmd/Makefile.cmd
 
@@ -46,6 +48,18 @@ $(ROOTOPTDIR):
 
 $(ROOTOPTSPAWN): $(ROOTOPTDIR)
 	$(INS.dir)
+
+$(ROOTOPTSPAWN)/32: $(ROOTOPTSPAWN)
+	$(INS.dir)
+
+$(ROOTOPTSPAWN)/64: $(ROOTOPTSPAWN)
+	$(INS.dir)
+
+$(ROOTOPTSPAWN)/32/%: % $(ROOTOPTSPAWN)/32
+	$(INS.file)
+
+$(ROOTOPTSPAWN)/64/%: % $(ROOTOPTSPAWN)/64
+	$(INS.file)
 
 $(ROOTOPTSPAWN)/%: %
 	$(INS.file)

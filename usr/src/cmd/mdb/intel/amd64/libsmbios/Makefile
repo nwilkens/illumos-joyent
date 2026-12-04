@@ -23,5 +23,5 @@ include ../../../../Makefile.cmd.64
 include ../../Makefile.amd64
 include ../../../Makefile.module
 
-MODSRCS_DIR = ../../modules/smbios
+MODSRCS_DIR = ../../../common/modules/smbios
 LDLIBS += -lsmbios

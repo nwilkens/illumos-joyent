@@ -24,6 +24,8 @@
  * Copyright 2016 Joyent, Inc.
  * Copyright (c) 2016 by Delphix. All rights reserved.
  * Copyright 2022 Tintri by DDN, Inc. All rights reserved.
+ * Copyright 2017 Hayashi Naoyuki
+ * Copyright 2022 Michael van der Westhuizen
  */
 
 #ifndef _SYS_DDI_IMPLDEFS_H
@@ -637,9 +639,15 @@ int	i_ddi_set_devi_class(dev_info_t *, const char *, int);
  * device. It is used in an array for devices with multiple address windows.
  */
 struct regspec {
+#if defined(__aarch64__)
+	uint64_t regspec_bustype;	/* cookie for bus type it's on */
+	uint64_t regspec_addr;		/* address of reg relative to bus */
+	uint64_t regspec_size;		/* size of this register set */
+#else
 	uint_t regspec_bustype;		/* cookie for bus type it's on */
 	uint_t regspec_addr;		/* address of reg relative to bus */
 	uint_t regspec_size;		/* size of this register set */
+#endif
 };
 
 /*
@@ -659,11 +667,19 @@ struct regspec64 {
  * to define the childs offsets in the parents bus space.
  */
 struct rangespec {
+#if defined(__aarch64__)
+	uint64_t rng_cbustype;		/* Child's address, hi order */
+	uint64_t rng_coffset;		/* Child's address, lo order */
+	uint64_t rng_bustype;		/* Parent's address, hi order */
+	uint64_t rng_offset;		/* Parent's address, lo order */
+	uint64_t rng_size;		/* size of space for this entry */
+#else
 	uint_t rng_cbustype;		/* Child's address, hi order */
 	uint_t rng_coffset;		/* Child's address, lo order */
 	uint_t rng_bustype;		/* Parent's address, hi order */
 	uint_t rng_offset;		/* Parent's address, lo order */
 	uint_t rng_size;		/* size of space for this entry */
+#endif
 };
 
 #ifdef _KERNEL
@@ -716,7 +732,7 @@ struct ddi_minor {
 	dev_t		dev;		/* device number */
 	int		spec_type;	/* block or char */
 	int		flags;		/* access flags */
-	const char	*node_type;	/* block, byte, serial, network */
+	char		*node_type;	/* block, byte, serial, network */
 	struct devplcy	*node_priv;	/* privilege for this minor */
 	mode_t		priv_mode;	/* default apparent privilege mode */
 };
@@ -785,12 +801,12 @@ struct ddi_parent_private_data {
 #define	DEVI_PD(d)	\
 	((struct ddi_parent_private_data *)DEVI((d))->devi_parent_data)
 
-#define	sparc_pd_getnreg(dev)		(DEVI_PD(dev)->par_nreg)
-#define	sparc_pd_getnintr(dev)		(DEVI_PD(dev)->par_nintr)
-#define	sparc_pd_getnrng(dev)		(DEVI_PD(dev)->par_nrng)
-#define	sparc_pd_getreg(dev, n)		(&DEVI_PD(dev)->par_reg[(n)])
-#define	sparc_pd_getintr(dev, n)	(&DEVI_PD(dev)->par_intr[(n)])
-#define	sparc_pd_getrng(dev, n)		(&DEVI_PD(dev)->par_rng[(n)])
+#define	i_ddi_pd_getnreg(dev)		(DEVI_PD(dev)->par_nreg)
+#define	i_ddi_pd_getnintr(dev)		(DEVI_PD(dev)->par_nintr)
+#define	i_ddi_pd_getnrng(dev)		(DEVI_PD(dev)->par_nrng)
+#define	i_ddi_pd_getreg(dev, n)		(&DEVI_PD(dev)->par_reg[(n)])
+#define	i_ddi_pd_getintr(dev, n)	(&DEVI_PD(dev)->par_intr[(n)])
+#define	i_ddi_pd_getrng(dev, n)		(&DEVI_PD(dev)->par_rng[(n)])
 
 #ifdef _KERNEL
 /*
@@ -925,6 +941,29 @@ typedef struct ddi_dma_impl {
 	dev_info_t	*dmai_rdip;	/* original requester's dev_info_t */
 
 	ddi_dma_attr_t	dmai_attr;	/* DMA attributes */
+
+	int		(*dmai_fault_check)(struct ddi_dma_impl *handle);
+	void		(*dmai_fault_notify)(struct ddi_dma_impl *handle);
+	int		dmai_fault;
+	ndi_err_t	dmai_error;
+} ddi_dma_impl_t;
+
+#elif defined(__aarch64__)
+
+typedef struct ddi_dma_impl {
+	ddi_dma_cookie_t *dmai_cookie;
+	uint_t		dmai_ncookies;
+	uint_t		dmai_curcookie;
+	void		*dmai_private;
+
+	uint_t		dmai_minxfer;
+	uint_t		dmai_burstsizes;
+	uint_t		dmai_rflags;
+	uint_t		dmai_nwin;
+	dev_info_t	*dmai_rdip;
+	ddi_dma_attr_t	dmai_attr;
+
+	ddi_dma_obj_t	dmai_object;
 
 	int		(*dmai_fault_check)(struct ddi_dma_impl *handle);
 	void		(*dmai_fault_notify)(struct ddi_dma_impl *handle);

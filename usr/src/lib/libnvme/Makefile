@@ -31,8 +31,8 @@ TYPELIST = \
 	nvme_ioctl_lock_t	\
 	nvme_ioctl_unlock_t
 
-SUBDIRS = $(MACH)
-$(BUILD64)SUBDIRS += $(MACH64)
+$(BUILD32)SUBDIRS = $(MACH)
+SUBDIRS += $(MACH64)
 
 all := TARGET = all
 clean := TARGET = clean

@@ -42,6 +42,10 @@
 
 #include <i386/machdep_x86.h>
 
+#elif defined(__aarch64__)
+
+#include <aarch64/machdep_aarch64.h>
+
 #else
 
 #error "machdep.h does not understand current machine"

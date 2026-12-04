@@ -57,6 +57,11 @@ i386_HDRS=			\
 	pcic_reg.h		\
 	pcic_var.h
 
+aarch64_HDRS=			\
+	asy.h			\
+	avintr.h		\
+	gfx_private.h		\
+	nvme.h
 
 sparc_HDRS=			\
 	mouse.h			\
@@ -90,6 +95,7 @@ CHKHDRS=			\
 	autoconf.h		\
 	auxv.h			\
 	auxv_386.h		\
+	auxv_aarch64.h		\
 	auxv_SPARC.h		\
 	avl.h			\
 	avl_impl.h		\
@@ -212,11 +218,13 @@ CHKHDRS=			\
 	dtrace_impl.h		\
 	dumpadm.h		\
 	dumphdr.h		\
+	ecppsys.h		\
 	edonr.h			\
 	efi_partition.h		\
 	efiio.h			\
 	elf.h			\
 	elf_386.h		\
+	elf_aarch64.h		\
 	elf_SPARC.h		\
 	elf_notes.h		\
 	elf_amd64.h		\

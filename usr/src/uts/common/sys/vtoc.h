@@ -19,19 +19,18 @@
  * CDDL HEADER END
  */
 
-/*
- * Copyright 2014 Garrett D'Amore <garrett@damore.org>
- *
- * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
- * Use is subject to license terms.
- * Copyright 2015 Nexenta Systems, Inc. All rights reserved.
- * Copyright 2016 Toomas Soome <tsoome@me.com>
- */
-
-
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
 /*	  All Rights Reserved	*/
 
+/*
+ * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
+ * Use is subject to license terms.
+ *
+ * Copyright 2014 Garrett D'Amore <garrett@damore.org>
+ * Copyright 2015 Nexenta Systems, Inc. All rights reserved.
+ * Copyright 2016 Toomas Soome <tsoome@me.com>
+ * Copyright 2017 Hayashi Naoyuki
+ */
 
 #ifndef _SYS_VTOC_H
 #define	_SYS_VTOC_H
@@ -61,7 +60,7 @@ extern "C" {
  *	See  dklabel.h, read_vtoc(), and write_vtoc().
  */
 
-#define	V_NUMPAR 	NDKMAP		/* The number of partitions */
+#define	V_NUMPAR	NDKMAP		/* The number of partitions */
 					/* (from dkio.h) */
 
 #define	VTOC_SANE	0x600DDEEE	/* Indicates a sane VTOC */
@@ -102,6 +101,10 @@ extern "C" {
 #define	V_FREEBSD_VINUM		0x0903
 #define	V_FREEBSD_ZFS		0x0904
 #define	V_FREEBSD_NANDFS	0x0905
+
+#define	V_UBOOT_ENV		0x0102
+#define	V_UBOOT_DTB		0x0103
+#define	V_UBOOT_FIT		0x0104
 
 #define	V_UNKNOWN	0xffff		/* Unknown partition */
 
@@ -214,7 +217,10 @@ struct extvtoc {
 	}
 #endif /* _KERNEL */
 
-#if defined(_SYSCALL32)
+/*
+ * These may appear to be 32-bit compatibility in the _SYSCALL32 sense, but
+ * they are not.  We need to read the 32bit types for on-disk compatibility
+ */
 struct partition32	{
 	uint16_t	p_tag;		/* ID tag of partition */
 	uint16_t	p_flag;		/* permission flags */
@@ -308,7 +314,7 @@ struct vtoc32 {
 	for (i = 0; i < V_NUMPAR; i++) {		\
 		if (v.timestamp[i] > TIME32_MAX)	\
 			v32.timestamp[i] = TIME32_MAX;	\
-		else 					\
+		else					\
 			v32.timestamp[i] = (time32_t)v.timestamp[i];	\
 	}						\
 	bcopy(v.v_asciilabel, v32.v_asciilabel, LEN_DKL_ASCII);		\
@@ -337,14 +343,11 @@ struct vtoc32 {
 	for (i = 0; i < V_NUMPAR; i++) {		\
 		if (extv.timestamp[i] > TIME32_MAX)	\
 			v32.timestamp[i] = TIME32_MAX;	\
-		else 					\
+		else					\
 			v32.timestamp[i] = (time32_t)extv.timestamp[i];	\
 	}						\
 	bcopy(extv.v_asciilabel, v32.v_asciilabel, LEN_DKL_ASCII);	\
 	}
-
-
-#endif /* _SYSCALL32 */
 
 /*
  * These defines are the mode parameter for the checksum routines.

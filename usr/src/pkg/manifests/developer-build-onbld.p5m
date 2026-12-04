@@ -28,6 +28,7 @@
 # Copyright 2019 Joyent, Inc.
 # Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2022 Jason King
+# Copyright 2025 Michael van der Westhuizen
 #
 
 set name=pkg.fmri value=pkg:/developer/build/onbld@$(PKGVERS)
@@ -35,18 +36,21 @@ set name=pkg.summary value="OS-Net Build Tools"
 set name=pkg.description value="tools used to build the OS-Net consolidation"
 set name=info.classification \
     value="org.opensolaris.category.2008:Development/Distribution Tools"
-
+# XXXARM: This is built and packaged native for the build machine which
+# obviously doesn't work for aarch64 right now.  We need to do something
+# smarter here (it is in fact whether we're cross-building that matters, not
+# whether we're aarch64)
+set name=org.illumos.for-arch value=i386
 #
 # This package should not be incorporated.  This allows the tools
 # to be upgraded without upgrading the entire system.
 #
 set name=org.opensolaris.noincorp value=true
-set name=variant.arch value=$(ARCH)
 dir  path=opt group=sys
 dir  path=opt/onbld
 dir  path=opt/onbld/bin
 dir  path=opt/onbld/bin/$(ARCH)
-$(i386_ONLY)file path=opt/onbld/bin/$(ARCH)/btxld mode=0555
+file path=opt/onbld/bin/$(ARCH)/btxld mode=0555
 $(i386_ONLY)file path=opt/onbld/bin/$(ARCH)/cpcgen mode=0555
 file path=opt/onbld/bin/$(ARCH)/cscope-fast mode=0555
 file path=opt/onbld/bin/$(ARCH)/ctfconvert mode=0555
@@ -85,6 +89,7 @@ file path=opt/onbld/bin/cstyle mode=0555
 file path=opt/onbld/bin/elfcmp mode=0555
 file path=opt/onbld/bin/findcrypto mode=0555
 file path=opt/onbld/bin/flg.flp mode=0555
+file path=opt/onbld/bin/genassym mode=0555
 file path=opt/onbld/bin/genoffsets mode=0555
 link path=opt/onbld/bin/git-nits target=git-pbchk
 file path=opt/onbld/bin/git-pbchk mode=0555 \
@@ -248,7 +253,7 @@ file \
 dir  path=opt/onbld/man
 dir  path=opt/onbld/man/man1onbld
 file path=opt/onbld/man/man1onbld/bldenv.1onbld
-$(i386_ONLY)file path=opt/onbld/man/man1onbld/btxld.1onbld
+file path=opt/onbld/man/man1onbld/btxld.1onbld
 file path=opt/onbld/man/man1onbld/cddlchk.1onbld
 file path=opt/onbld/man/man1onbld/check_rtime.1onbld
 file path=opt/onbld/man/man1onbld/checkpaths.1onbld

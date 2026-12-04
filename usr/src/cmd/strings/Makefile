@@ -23,14 +23,14 @@
 # Use is subject to license terms.
 #
 
-PROG= strings
+PROG = strings
 
 include ../Makefile.cmd
 include ../Makefile.cmd.64
 
 LDLIBS += -lelf
 
-ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
+$(NOT_AARCH64_BLD)ROOTLINK = $(PROG:%=$(ROOTBIN64)/%)
 
 CFLAGS += $(CCVERBOSE)
 CERRWARN += -_gcc=-Wno-switch

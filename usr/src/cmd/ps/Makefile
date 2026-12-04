@@ -34,6 +34,9 @@ include ../Makefile.ctf
 
 LDLIBS += -lproject
 
+i386_CPPFLAGS += -D_SYSCALL32
+CPPFLAGS += $($(MACH)_CPPFLAGS)
+
 XGETFLAGS += -a -x ps.xcl
 
 DCFILE= $(PROG).dc
@@ -48,9 +51,13 @@ $(PROG): $(OBJS)
 	$(LINK.c) -o $@ $(OBJS) $(LDLIBS)
 	$(POST_PROCESS)
 
-install:	$(PROG) $(ROOTPROG)
+$(ROOTUCBPROG): FRC
 	-$(RM) $(ROOTUCBPROG)
 	-$(LN) $(ROOTPROG) $(ROOTUCBPROG)
+
+install:	$(PROG) $(ROOTPROG)
+
+$(NOT_AARCH64_BLD)install: $(ROOTUCBPROG)
 
 clean:
 	$(RM) $(OBJS)
@@ -62,4 +69,8 @@ $(DCFILE): $(PROG).c
 	$(SED) -e '/^domain/d' messages.po > $@
 	$(RM) messages.po
 
+SMOFF += indenting
+
 include ../Makefile.targ
+
+FRC:

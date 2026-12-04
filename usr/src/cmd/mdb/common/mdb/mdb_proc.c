@@ -22,10 +22,9 @@
 /*
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
- */
-/*
- * Copyright 2018 Joyent, Inc.
+ *
  * Copyright (c) 2014 by Delphix. All rights reserved.
+ * Copyright 2018 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
  */
 
@@ -275,7 +274,7 @@ thr_check(mdb_tgt_t *t, const prmap_t *pmp, const char *name)
 	path[0] = '\0';
 	(void) strlcat(path, mdb.m_root, sizeof (path));
 	(void) strlcat(path, tdb_map[libn].tm_db_dir, sizeof (path));
-#if !defined(_ILP32)
+#if !defined(_ILP32) && defined(_MULTI_DATAMODEL)
 	(void) strlcat(path, "64/", sizeof (path));
 #endif /* !_ILP32 */
 	(void) strlcat(path, tdb_map[libn].tm_db_name, sizeof (path));
@@ -1040,7 +1039,7 @@ pt_frame(void *argp, uintptr_t pc, uint_t argc, const long *argv,
 	mdb_stack_frame_hdl_t *hdl = argp;
 	uint64_t bp;
 
-#if defined(__i386) || defined(__amd64)
+#if defined(__x86) || defined(__aarch64__)
 	bp = gregs->gregs[R_FP];
 #else
 	bp = gregs->gregs[R_SP];
@@ -1401,7 +1400,8 @@ pt_findstack(uintptr_t tid, uint_t flags, int argc, const mdb_arg_t *argv)
 	}
 
 	pc = gregs.gregs[R_PC];
-#if defined(__i386) || defined(__amd64)
+
+#if defined(__x86) || defined(__aarch64__)
 	sp = gregs.gregs[R_FP];
 #else
 	sp = gregs.gregs[R_SP];
@@ -4788,7 +4788,6 @@ pt_auxv(mdb_tgt_t *t, const auxv_t **auxvp)
 
 	return (set_errno(EMDB_NOPROC));
 }
-
 
 static const mdb_tgt_ops_t proc_ops = {
 	.t_setflags = pt_setflags,

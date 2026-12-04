@@ -29,7 +29,6 @@ set name=pkg.summary value="SVr4 packaging commands"
 set name=pkg.description value="Solaris System V Release 4 Packaging Commands"
 set name=info.classification \
     value=org.opensolaris.category.2008:System/Packaging
-set name=variant.arch value=$(ARCH)
 dir  path=lib
 dir  path=lib/svc
 dir  path=lib/svc/manifest group=sys
@@ -45,8 +44,8 @@ file path=usr/bin/pkgparam group=sys mode=0555
 file path=usr/bin/pkgproto mode=0555
 file path=usr/bin/pkgtrans mode=0555
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-file path=usr/lib/$(ARCH64)/libinstzones.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/libinstzones.so.1
 file path=usr/lib/libinstzones.so.1
 link path=usr/lib/libpkg.so target=./libpkg.so.1
 file path=usr/lib/libpkg.so.1

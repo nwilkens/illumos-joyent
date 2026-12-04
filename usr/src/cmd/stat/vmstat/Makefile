@@ -25,6 +25,8 @@
 # Copyright (c) 2018, Joyent, Inc.
 # Copyright 2025 Hans Rosenfeld
 
+include $(SRC)/Makefile.master
+
 PROG = vmstat
 OBJS = vmstat.o
 SRCS =$(OBJS:%.o=%.c) $(COMMON_SRCS)
@@ -35,6 +37,8 @@ include $(SRC)/cmd/Makefile.cmd
 include $(SRC)/cmd/stat/Makefile.stat
 
 LDLIBS += -ldevinfo -lkstat -lavl
+# XXXARM: intrinsics
+$(AARCH64_BLD) LDLIBS += -lgcc
 CFLAGS += $(CCVERBOSE)
 CERRWARN += -_gcc=-Wno-switch
 CERRWARN += -_gcc=-Wno-parentheses

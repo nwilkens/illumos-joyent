@@ -23,18 +23,22 @@
 # Copyright 2023 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 SUBDIRS = \
 	cpu \
 	dev \
 	fmd \
 	hc  \
 	legacy-hc \
-	mem \
 	mod \
 	pcie \
 	pkg \
 	sw \
 	svc \
 	zfs
+
+# XXXARM: Not ported
+$(NOT_AARCH64_BLD)SUBDIRS += mem
 
 include ../Makefile.subdirs

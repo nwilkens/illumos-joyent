@@ -27,6 +27,7 @@
  * Copyright 2012 DEY Storage Systems, Inc.  All rights reserved.
  * Copyright (c) 2013 by Delphix. All rights reserved.
  * Copyright 2015, Joyent, Inc.
+ * Copyright 2017 Hayashi Naoyuki
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2026 Oxide Computer Company
  */
@@ -64,6 +65,7 @@
 #include "Pcontrol.h"
 #include "Putil.h"
 #include "P32ton.h"
+#include "Pisadep.h"
 
 int	_libproc_debug;		/* set non-zero to enable debugging printfs */
 int	_libproc_no_qsort;	/* set non-zero to inhibit sorting */
@@ -2044,7 +2046,7 @@ Pstopstatus(struct ps_prochandle *P,
 	switch (P->status.pr_lwp.pr_why) {
 	case PR_SYSENTRY:
 	case PR_SYSEXIT:
-		if (Pissyscall_prev(P, P->status.pr_lwp.pr_reg[R_PC],
+		if (Pissyscall_prev_indirect(P, P->status.pr_lwp.pr_reg[R_PC],
 		    &P->sysaddr) == 0)
 			P->sysaddr = P->status.pr_lwp.pr_reg[R_PC];
 		break;
@@ -3883,7 +3885,7 @@ Lstack(struct ps_lwphandle *L, stack_t *stkp)
 	if (P->status.pr_dmodel == PR_MODEL_NATIVE) {
 		if (Pread(P, stkp, sizeof (*stkp), addr) != sizeof (*stkp))
 			return (-1);
-#ifdef _LP64
+#if defined(_LP64) && defined(_MULTI_DATAMODEL)
 	} else {
 		stack32_t stk32;
 
@@ -3919,7 +3921,7 @@ Lmain_stack(struct ps_lwphandle *L, stack_t *stkp)
 		if (Pread(P, stkp, sizeof (*stkp),
 		    (uintptr_t)&ctxp->uc_stack) != sizeof (*stkp))
 			return (-1);
-#ifdef _LP64
+#if defined(_LP64) && defined(_MULTI_DATAMODEL)
 	} else {
 		ucontext32_t *ctxp = (void *)L->lwp_status.pr_oldcontext;
 		stack32_t stk32;

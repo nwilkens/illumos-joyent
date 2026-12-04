@@ -23,4 +23,5 @@ pkglint.exclude = \
 	pkg.lint.pkglint_manifest.PkgManifestChecker.naming \
 	pkg.lint.pkglint_manifest.PkgManifestChecker.duplicate_deps
 
+# This is not an error
 pkglint.action005.1.missing-deps = \

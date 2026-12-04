@@ -75,7 +75,11 @@ static vm_offset_t loadaddr = 0;
 #if defined(LOADER_FDT_SUPPORT)
 static const char *default_searchpath = "/boot/kernel;/boot/modules;/boot/dtb";
 #else
+#if defined(__aarch64__)
+static const char *default_searchpath = "/platform/armv8";
+#else
 static const char *default_searchpath = "/platform/i86pc";
+#endif
 #endif
 
 static STAILQ_HEAD(, moduledir) moduledir_list =
@@ -823,6 +827,15 @@ mod_load(char *modname, struct mod_depend *verinfo, int argc, char *argv[])
 	struct kernel_module *mp;
 	int err;
 	char *filename;
+
+	/*
+	 * On aarch64 systems the first loaded module must be the kernel.
+	 */
+#if defined(__aarch64__)
+	if (file_findfile(NULL, NULL) == NULL) {
+		return (mod_loadkld(modname, argc, argv));
+	}
+#endif
 
 	if (file_havepath(modname)) {
 		printf("Warning: mod_load() called instead of mod_loadkld() "

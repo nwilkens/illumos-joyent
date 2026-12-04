@@ -24,20 +24,22 @@ set -o pipefail
 
 at_arg0=$(basename $0)
 at_dir=$(dirname $0)
-at_prog32="$at_dir/agent_destroy.32"
-at_prog64="$at_dir/agent_destroy.64"
-at_targ32="$at_dir/agent_target.32"
-at_targ64="$at_dir/agent_target.64"
+at_prog32="$at_dir/32/agent_destroy.32"
+at_prog64="$at_dir/64/agent_destroy.64"
+at_targ32="$at_dir/32/agent_target.32"
+at_targ64="$at_dir/64/agent_target.64"
 at_exit=0
 
-printf "Running 32-bit controller against 32-bit target\n"
-if ! $at_prog32 $at_targ32; then
-	at_exit=1
-fi
+if [[ $(mach) != "aarch64" ]]; then
+	printf "Running 32-bit controller against 32-bit target\n"
+	if ! $at_prog32 $at_targ32; then
+		at_exit=1
+	fi
 
-printf "\nRunning 64-bit controller against 32-bit target\n"
-if ! $at_prog64 $at_targ32; then
-	at_exit=1
+	printf "\nRunning 64-bit controller against 32-bit target\n"
+	if ! $at_prog64 $at_targ32; then
+		at_exit=1
+	fi
 fi
 
 printf "\nRunning 64-bit controller against 64-bit target\n"

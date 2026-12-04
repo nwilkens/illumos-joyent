@@ -26,7 +26,8 @@
 # Copyright 2022 Garrett D'Amore
 #
 
-i386_SUBDIRS = i86pc
+i386_SUBDIRS	= i86pc
+aarch64_SUBDIRS	= armv8
 
 SUBDIRS = common $($(MACH)_SUBDIRS)
 

@@ -109,7 +109,8 @@ virtio_htog64(uint64_t val, bool modern)
 	return (modern ? LE_64(val) : val);
 }
 
-#define	viq_modern(q) ((q)->viq_virtio->vio_mode != VIRTIO_MODE_LEGACY)
+#define	viq_modern(q) ((q)->viq_virtio->vio_mode == VIRTIO_MODE_MODERN || \
+	(q)->viq_virtio->vio_mode == VIRTIO_MODE_TRANSITIONAL)
 #define	viq_htog16(q, x) virtio_htog16((x), viq_modern(q))
 #define	viq_htog32(q, x) virtio_htog32((x), viq_modern(q))
 #define	viq_htog64(q, x) virtio_htog64((x), viq_modern(q))

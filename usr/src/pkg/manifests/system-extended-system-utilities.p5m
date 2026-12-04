@@ -31,33 +31,32 @@ set name=pkg.summary value="Extended System Utilities"
 set name=pkg.description \
     value="additional UNIX system utilities, including awk, bc, cal, compress, diff, dos2unix, last, rup, sort, spell, uniq, and uuencode"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/bin
 dir  path=usr/bin/$(ARCH64)
-link path=usr/bin/$(ARCH64)/pargs target=../../bin/pargs
-link path=usr/bin/$(ARCH64)/pauxv target=../../bin/pauxv
-link path=usr/bin/$(ARCH64)/pcred target=../../bin/pcred
-link path=usr/bin/$(ARCH64)/penv target=../../bin/penv
-link path=usr/bin/$(ARCH64)/pfiles target=../../bin/pfiles
-link path=usr/bin/$(ARCH64)/pflags target=../../bin/pflags
-link path=usr/bin/$(ARCH64)/pldd target=../../bin/pldd
-link path=usr/bin/$(ARCH64)/plgrp target=../../bin/plgrp
-link path=usr/bin/$(ARCH64)/pmadvise target=../../bin/pmadvise
-link path=usr/bin/$(ARCH64)/pmap target=../../bin/pmap
-link path=usr/bin/$(ARCH64)/ppgsz target=../../bin/ppgsz
-link path=usr/bin/$(ARCH64)/ppriv target=../../bin/ppriv
-link path=usr/bin/$(ARCH64)/preap target=../../bin/preap
-link path=usr/bin/$(ARCH64)/prun target=../../bin/prun
-link path=usr/bin/$(ARCH64)/psecflags target=../../bin/psecflags
-link path=usr/bin/$(ARCH64)/psig target=../../bin/psig
-link path=usr/bin/$(ARCH64)/pstack target=../../bin/pstack
-link path=usr/bin/$(ARCH64)/pstop target=../../bin/pstop
-link path=usr/bin/$(ARCH64)/ptime target=../../bin/ptime
-link path=usr/bin/$(ARCH64)/ptree target=../../bin/ptree
-link path=usr/bin/$(ARCH64)/pwait target=../../bin/pwait
-link path=usr/bin/$(ARCH64)/pwdx target=../../bin/pwdx
-link path=usr/bin/$(ARCH64)/sort target=../../bin/sort
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pargs target=../../bin/pargs
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pauxv target=../../bin/pauxv
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pcred target=../../bin/pcred
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/penv target=../../bin/penv
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pfiles target=../../bin/pfiles
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pflags target=../../bin/pflags
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pldd target=../../bin/pldd
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/plgrp target=../../bin/plgrp
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pmadvise target=../../bin/pmadvise
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pmap target=../../bin/pmap
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/ppgsz target=../../bin/ppgsz
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/ppriv target=../../bin/ppriv
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/preap target=../../bin/preap
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/prun target=../../bin/prun
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/psecflags target=../../bin/psecflags
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/psig target=../../bin/psig
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pstack target=../../bin/pstack
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pstop target=../../bin/pstop
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/ptime target=../../bin/ptime
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/ptree target=../../bin/ptree
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pwait target=../../bin/pwait
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/pwdx target=../../bin/pwdx
+$(MULTILIB_ONLY)link path=usr/bin/$(ARCH64)/sort target=../../bin/sort
 file path=usr/bin/asa mode=0555
 file path=usr/bin/awk mode=0555
 file path=usr/bin/banner mode=0555
@@ -87,7 +86,7 @@ hardlink path=usr/bin/nawk target=../../usr/bin/awk
 file path=usr/bin/newform mode=0555
 file path=usr/bin/news mode=0555
 file path=usr/bin/nl mode=0555
-file path=usr/bin/oawk mode=0555
+$(not_aarch64)file path=usr/bin/oawk mode=0555
 file path=usr/bin/pack mode=0555
 file path=usr/bin/pargs mode=0555
 hardlink path=usr/bin/pauxv target=../bin/pargs
@@ -125,22 +124,22 @@ file path=usr/bin/unexpand mode=0555
 file path=usr/bin/units mode=0555
 file path=usr/bin/unix2dos mode=0555
 file path=usr/bin/unpack mode=0555
-file path=usr/bin/uudecode group=uucp mode=0555
-file path=usr/bin/uuencode group=uucp mode=0555
+$(not_aarch64)file path=usr/bin/uudecode group=uucp mode=0555
+$(not_aarch64)file path=usr/bin/uuencode group=uucp mode=0555
 file path=usr/bin/yes mode=0555
 hardlink path=usr/bin/zcat target=../../usr/bin/compress
-link path=usr/dict target=./share/lib/dict
+$(not_aarch64)link path=usr/dict target=./share/lib/dict
 dir  path=usr/lib
-dir  path=usr/lib/$(ARCH64)
-file path=usr/lib/$(ARCH64)/madv.so.1
-file path=usr/lib/$(ARCH64)/mpss.so.1
+$(MULTILIB_ONLY)dir path=usr/lib/$(ARCH64)
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/madv.so.1
+$(MULTILIB_ONLY)file path=usr/lib/$(ARCH64)/mpss.so.1
 dir  path=usr/lib/adb group=sys
-dir  path=usr/lib/adb/$(ARCH64) group=sys
-file path=usr/lib/adb/$(ARCH64)/adbsub.o group=sys
-file path=usr/lib/adb/adbgen group=sys mode=0755
-file path=usr/lib/adb/adbgen1 group=sys mode=0755
-file path=usr/lib/adb/adbgen3 group=sys mode=0755
-file path=usr/lib/adb/adbgen4 group=sys mode=0755
+$(MULTILIB_ONLY)dir path=usr/lib/adb/$(ARCH64) group=sys
+$(MULTILIB_ONLY)file path=usr/lib/adb/$(ARCH64)/adbsub.o group=sys
+$(not_aarch64)file path=usr/lib/adb/adbgen group=sys mode=0755
+$(not_aarch64)file path=usr/lib/adb/adbgen1 group=sys mode=0755
+$(not_aarch64)file path=usr/lib/adb/adbgen3 group=sys mode=0755
+$(not_aarch64)file path=usr/lib/adb/adbgen4 group=sys mode=0755
 file path=usr/lib/adb/adbsub.o group=sys
 file path=usr/lib/diff3prog mode=0555
 dir  path=usr/lib/fs group=sys

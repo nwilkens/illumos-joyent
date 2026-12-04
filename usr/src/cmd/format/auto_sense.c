@@ -25,6 +25,7 @@
  * Use is subject to license terms.
  * Copyright 2015 Nexenta Systems, Inc. All rights reserved.
  * Copyright 2016 Igor Kozhukhov <ikozhukhov@gmail.com>
+ * Copyright 2017 Hayashi Naoyuki
  */
 
 /*
@@ -834,7 +835,7 @@ auto_sense(
 		return (NULL);
 	}
 	if (option_msg && diag_msg) {
-		err_print("blocks:  %llu (0x%llx)\n",
+		err_print("blocks:  %"PRIu64" (0x%"PRIx64")\n",
 		    capacity.sc_capacity, capacity.sc_capacity);
 		err_print("blksize: %u\n", capacity.sc_lbasize);
 	}
@@ -1534,7 +1535,7 @@ build_default_partition(
 		}
 		return (0);
 	}
-#if defined(i386)
+#if defined(i386) || defined(__aarch64__)
 	/*
 	 * Set the default boot partition to 1 cylinder
 	 */

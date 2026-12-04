@@ -266,7 +266,6 @@ MANFILES=	acctcom.1			\
 		passwd.1			\
 		paste.1				\
 		pathchk.1			\
-		pax.1				\
 		pfexec.1			\
 		pg.1				\
 		pgrep.1				\
@@ -418,6 +417,10 @@ MANFILES=	acctcom.1			\
 		zlogin.1			\
 		zonename.1			\
 		zonestat.1
+
+$(HAVE_CLOSED_BINS)MANFILES += pax.1
+
+i386_MANLINK_SRC=	Manlink.i386
 
 .KEEP_STATE:
 

@@ -84,7 +84,7 @@ CTASSERT(sizeof (Rtc_id) == 16);
  * A more complete implementation would introduce an id_machinehi into the
  * padding, to hold the high byte.
  */
-#if !defined(__x86) && !defined(__sparc__)
+#if !defined(__x86) && !defined(__sparc__) && !defined(__aarch64__)
 #error "Ensure machine constant fits in a byte. Format may require revision."
 #endif
 

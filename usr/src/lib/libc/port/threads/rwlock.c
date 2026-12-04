@@ -27,7 +27,6 @@
 
 #include "lint.h"
 #include "thr_uberdata.h"
-#include <sys/sdt.h>
 
 #define	TRY_FLAG		0x10
 #define	READ_LOCK		0
@@ -40,6 +39,8 @@
 #define	ASSERT_CONSISTENT_STATE(readers)		\
 	ASSERT(!((readers) & URW_WRITE_LOCKED) ||	\
 		((readers) & ~URW_HAS_WAITERS) == URW_WRITE_LOCKED)
+
+#include <sys/sdt.h>
 
 /*
  * Find/allocate an entry for rwlp in our array of rwlocks held for reading.

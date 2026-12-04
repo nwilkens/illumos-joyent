@@ -20,7 +20,7 @@
  * CDDL HEADER END
  */
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
-/*	  All Rights Reserved  	*/
+/*	  All Rights Reserved	*/
 
 
 /*
@@ -61,6 +61,7 @@ void **root = NULL;
 
 void output(void);
 void enter(struct ptmp *);
+extern char *uidtonam(uid_t);
 
 int
 main(int argc, char **argv)
@@ -142,10 +143,10 @@ enter(struct ptmp *p)
 	}
 
 	if (*pt != ub) {
-        	(*pt)->ut_cpu[0] += MINT(p->pt_cpu[0]);
-        	(*pt)->ut_cpu[1] += MINT(p->pt_cpu[1]);
-        	(*pt)->ut_kcore[0] += memk * MINT(p->pt_cpu[0]);
-        	(*pt)->ut_kcore[1] += memk * MINT(p->pt_cpu[1]);
+		(*pt)->ut_cpu[0] += MINT(p->pt_cpu[0]);
+		(*pt)->ut_cpu[1] += MINT(p->pt_cpu[1]);
+		(*pt)->ut_kcore[0] += memk * MINT(p->pt_cpu[0]);
+		(*pt)->ut_kcore[1] += memk * MINT(p->pt_cpu[1]);
 		(*pt)->ut_pc++;
 		free(ub);
         }
@@ -155,7 +156,7 @@ void print_node(const void *node, VISIT order, int level) {
 
 	if (order == postorder || order == leaf) {
 		tb.ta_uid = (*(struct utab **)node)->ut_uid;
-		CPYN(tb.ta_name, (char *)uidtonam((*(struct utab **)node)->ut_uid));
+		CPYN(tb.ta_name, uidtonam((*(struct utab **)node)->ut_uid));
 		tb.ta_cpu[0] = (*(struct utab **)node)->ut_cpu[0];
 		tb.ta_cpu[1] = (*(struct utab **)node)->ut_cpu[1];
                 tb.ta_kcore[0] = (*(struct utab **)node)->ut_kcore[0];

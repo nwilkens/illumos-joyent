@@ -1083,15 +1083,22 @@ prom_extract_u16(nvlist_t *nvl, const char *name, uint16_t *valp)
 		return (B_FALSE);
 	}
 
+	(void) memcpy(&u32, value, sizeof (u32));
+
 	/*
 	 * The current PROM code puts values in the native-endianness for x86
 	 * and SPARC as opposed to always translating into what 1275 wants of
 	 * big endian. It is unclear what'll happen for subsequent platforms.
+	 *
+	 * XXXARM: AArch64 follows 1275 -- at present -- but also has no PCI
+	 * on current platforms.
 	 */
-#if !defined(__x86)
-#error "determine endianness of the platform's openprom interface"
+#if defined(__aarch64__)
+	u32 = ntohl(u32);
+#elif !defined(__x86)
+#error "cannot determine endianness of the platform's openprom interface"
 #endif
-	(void) memcpy(&u32, value, sizeof (u32));
+
 	if (u32 > UINT16_MAX) {
 		return (B_FALSE);
 	}

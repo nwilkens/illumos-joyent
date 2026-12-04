@@ -67,6 +67,7 @@ CSTD=	$(CSTD_GNU99)
 STACKPROTECT = none
 
 SUBDIR64_i386		= amd64
+SUBDIR64_aarch64	= aarch64
 SUBDIR64		= $(SUBDIR64_$(MACH))
 
 #
@@ -126,6 +127,7 @@ $(KCTLTGTS) := CPPFLAGS += -D_KERNEL
 $(KCTLTGTS) := ASFLAGS += -D_KERNEL
 
 ffs.o := CPPFLAGS += -Dffs=mdb_ffs
+fls.o := CPPFLAGS += -Dfls=mdb_fls
 
 $(ROOTMISC) $(ROOTMISC64) := FILEMODE = 0755
 

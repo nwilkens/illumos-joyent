@@ -21,7 +21,7 @@ TESTDIR = $(ROOTOPTPKG)/tests
 SRCS = libdhcputil.c
 PROG = libdhcputil
 
-PROG32 = $(PROG:%=%.32)
+$(BUILD32)PROG32 = $(PROG:%=%.32)
 PROG64 = $(PROG:%=%.64)
 
 OBJS32 = $(SRCS:%.c=%.32.o)
@@ -31,7 +31,7 @@ include $(SRC)/cmd/Makefile.cmd
 include $(SRC)/cmd/Makefile.ctf
 include $(SRC)/test/Makefile.com
 
-CMDS = $(PROG32:%=$(TESTDIR)/%) $(PROG64:%=$(TESTDIR)/%)
+CMDS = $(PROG32:%=$(TESTDIR)/32/%) $(PROG64:%=$(TESTDIR)/64/%)
 $(CMDS) := FILEMODE = 0555
 
 CSTD = $(CSTD_GNU17)
@@ -73,5 +73,17 @@ $(CMDS): $(TESTDIR) $(PROG32) $(PROG64)
 $(TESTDIR):
 	$(INS.dir)
 
+$(TESTDIR)/32:
+	$(INS.dir)
+
+$(TESTDIR)/64:
+	$(INS.dir)
+
 $(TESTDIR)/%: %
+	$(INS.file)
+
+$(TESTDIR)/32/%: % $(TESTDIR)/32
+	$(INS.file)
+
+$(TESTDIR)/64/%: % $(TESTDIR)/64
 	$(INS.file)

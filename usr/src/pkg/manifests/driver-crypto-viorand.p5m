@@ -11,7 +11,7 @@
 
 #
 # Copyright 2023 Toomas Soome <tsoome@me.com>
-# Copyright 2025 Oxide Computer Company
+# Copyright 2024 Michael van der Westhuizen
 #
 
 <include global_zone_only_component>
@@ -20,12 +20,11 @@ set name=pkg.summary value="VirtIO Random number Driver"
 set name=pkg.description value="VirtIO Random number Driver"
 set name=info.classification \
     value="org.opensolaris.category.2008:Drivers/Other Peripherals"
-set name=variant.arch value=$(ARCH)
 dir  path=kernel group=sys
 dir  path=kernel/drv group=sys
 dir  path=kernel/drv/$(ARCH64) group=sys
 file path=kernel/drv/$(ARCH64)/viorand group=sys
 driver name=viorand \
     alias=pci1af4,1005 \
-    alias=pci1af4,1044,p
+    alias=virtio-mmio,1,rng
 license lic_CDDL license=lic_CDDL

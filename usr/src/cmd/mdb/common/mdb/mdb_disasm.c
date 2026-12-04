@@ -505,6 +505,26 @@ sparcv9plus_create(mdb_disasm_t *dp)
 }
 #endif
 
+#if defined(__aarch64__)
+static int
+a64_create(mdb_disasm_t *dp)
+{
+	return (libdisasm_create(dp,
+	    "a64",
+	    "ARM 64-bit disassembler",
+	    DIS_ARM_64));
+}
+
+static int
+a32_create(mdb_disasm_t *dp)
+{
+	return (libdisasm_create(dp,
+	    "a32",
+	    "ARM 32-bit disassembler",
+	    DIS_ARM_32));
+}
+#endif
+
 /*ARGSUSED*/
 static void
 defdis_destroy(mdb_disasm_t *dp)
@@ -569,6 +589,11 @@ mdb_dis_ctor_f *const mdb_dis_builtins[] = {
 	sparcv8_create,
 	sparcv9_create,
 	sparcv9plus_create,
+#elif defined(__aarch64__)
+	a32_create,
+	a64_create,
+#else
+#error Unknown ISA
 #endif
 	NULL
 };

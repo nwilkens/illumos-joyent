@@ -2660,6 +2660,8 @@ mp_err mp_read_variable_radix(mp_int *a, const char * str, int default_radix)
 
 /* {{{ mp_radix_size(mp, radix) */
 
+/* XXXARM: Needs floating point registers in s_mp_outlen() */
+#if !(defined(__aarch64__) && defined(_KERNEL))
 int    mp_radix_size(mp_int *mp, int radix)
 {
   int  bits;
@@ -2672,6 +2674,7 @@ int    mp_radix_size(mp_int *mp, int radix)
   return s_mp_outlen(bits, radix);
 
 } /* end mp_radix_size() */
+#endif
 
 /* }}} */
 
@@ -4666,11 +4669,14 @@ char     s_mp_todigit(mp_digit val, int r, int low)
    r representation of a number with 'bits' significant bits, plus an
    extra for a zero terminator (assuming C style strings here)
  */
+/* XXXARM: Needs FP regs for 'double', can't have them */
+#if !(defined(__aarch64__) && defined(_KERNEL))
 int      s_mp_outlen(int bits, int r)
 {
   return (int)((double)bits * LOG_V_2(r) + 1.5) + 1;
 
 } /* end s_mp_outlen() */
+#endif
 
 /* }}} */
 

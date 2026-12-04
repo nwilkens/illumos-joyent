@@ -20,6 +20,7 @@
  * meaningful beyond that they are replicated.
  */
 
+#include <sys/inttypes.h>
 #include "smbios_test.h"
 
 static const uint16_t smbios_addinfo_ent0_hdl = 0x7777;

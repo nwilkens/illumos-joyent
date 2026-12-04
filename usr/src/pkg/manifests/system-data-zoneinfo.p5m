@@ -23,7 +23,6 @@ set name=pkg.summary value="Timezone Information"
 set name=pkg.description value="timezone information"
 set name=info.classification value=org.opensolaris.category.2008:System/Core
 set name=org.opensolaris.incorp-facet value=true
-set name=variant.arch value=$(ARCH)
 dir  path=usr group=sys
 dir  path=usr/lib
 dir  path=usr/share
@@ -663,7 +662,7 @@ hardlink path=usr/share/lib/zoneinfo/Universal target=Etc/UTC
 hardlink path=usr/share/lib/zoneinfo/W-SU target=Europe/Moscow
 hardlink path=usr/share/lib/zoneinfo/WET target=Europe/Lisbon
 hardlink path=usr/share/lib/zoneinfo/Zulu target=Etc/UTC
-link path=usr/share/lib/zoneinfo/posixrules target=./US/Eastern
+$(not_aarch64)link path=usr/share/lib/zoneinfo/posixrules target=./US/Eastern
 dir  path=usr/share/lib/zoneinfo/src
 file path=usr/share/lib/zoneinfo/src/README
 file path=usr/share/lib/zoneinfo/src/africa

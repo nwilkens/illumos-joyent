@@ -50,8 +50,8 @@ include $(SRC)/lib/Makefile.lib
 # install this library in the root filesystem
 include $(SRC)/lib/Makefile.rootfs
 
-SRCDIR = ../src
-TOOLDIR = ../tool
+SRCDIR = $(SRC)/lib/libsqlite/src
+TOOLDIR = $(SRC)/lib/libsqlite/tool
 $(DYNLIB) := LDLIBS += -lc
 
 LIBS = $(DYNLIB)
@@ -142,7 +142,6 @@ TCLBASE = /usr/sfw
 TCLVERS = tcl8.3
 
 testfixture := MYCPPFLAGS += -I$(TCLBASE)/include -DTCLSH -DSQLITE_TEST=1
-
 testfixture := LDLIBS += -R$(TCLBASE)/lib -L$(TCLBASE)/lib -l$(TCLVERS) -lm -ldl
 
 CLEANFILES += \

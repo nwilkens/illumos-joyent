@@ -32,6 +32,7 @@
 #include <netinet/in.h>
 #include <netinet/if_ether.h>
 #include <string.h>
+#include <strings.h>
 #include "cache.h"
 
 #define	host_db	ctx->nsc_db[0]

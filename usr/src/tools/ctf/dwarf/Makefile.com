@@ -103,9 +103,10 @@ CERRWARN +=	-_gcc=-Wno-implicit-function-declaration
 # libdwarf not clean
 SMATCH=off
 
-DYNFLAGS += '-R$$ORIGIN/../../lib/$(MACH)'
-LDLIBS = -L$(ADJUNCT_PROTO)/lib -R$(ADJUNCT_PROTO)/lib -lelf -lc -lz
-NATIVE_LIBS += libelf.so libc.so libz.so
+DYNFLAGS += '-R$$ORIGIN/../../lib/$(NATIVE_MACH)'
+LDLIBS = -lelf -lc -lz
+$(NATIVE_BLD)LDLIBS = -L$(ADJUNCT_PROTO)/lib -R$(ADJUNCT_PROTO)/lib -lelf -lc -lz
+ADJUNCT_LIBS += libelf.so libc.so libz.so
 
 .KEEP_STATE:
 .PARALLEL:

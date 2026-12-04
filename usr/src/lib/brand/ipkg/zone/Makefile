@@ -22,12 +22,14 @@
 #
 # Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
+
+#
+# Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
 #
 # Copyright 2019 Joyent, Inc.
 #
 
 TEMPLATES=	SUNWblank.xml
-XMLDOCS=	config.xml platform.xml
 CLOBBERFILES=	$(ROOTXMLDOCS) $(ROOTTEMPLATES)
 
 all:
@@ -35,7 +37,7 @@ all:
 include $(SRC)/cmd/Makefile.cmd
 include ../Makefile.ipkg
 
-install: $(ROOTXMLDOCS) $(ROOTTEMPLATES)
+install: $(ROOTTEMPLATES)
 
 clean:
 

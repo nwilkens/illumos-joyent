@@ -13,10 +13,12 @@
 # Copyright 2026 Oxide Computer Company
 #
 
+include $(SRC)/Makefile.master
+
 PROGS = \
 	memlist_test
 
-PROGS32 = $(PROGS:%=%.32)
+$(BUILD32)PROGS32 = $(PROGS:%=%.32)
 PROGS64 = $(PROGS:%=%.64)
 
 COMOBJS = memlist_new.o
@@ -25,7 +27,8 @@ COMOBJS64 = $(COMOBJS:.o=.64.o)
 
 ROOTOPTDIR = $(ROOT)/opt/os-tests/tests
 ROOTOPTMEMLIST = $(ROOTOPTDIR)/memlist
-ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTMEMLIST)/%) $(PROGS64:%=$(ROOTOPTMEMLIST)/%)
+ROOTOPTPROGS = $(PROGS32:%=$(ROOTOPTMEMLIST)/32/%) \
+	$(PROGS64:%=$(ROOTOPTMEMLIST)/64/%)
 
 include $(SRC)/cmd/Makefile.cmd
 include $(SRC)/cmd/Makefile.ctf
@@ -58,7 +61,16 @@ $(ROOTOPTDIR):
 $(ROOTOPTMEMLIST): $(ROOTOPTDIR)
 	$(INS.dir)
 
-$(ROOTOPTMEMLIST)/%: %
+$(ROOTOPTMEMLIST)/32: $(ROOTOPTMEMLIST)
+	$(INS.dir)
+
+$(ROOTOPTMEMLIST)/64: $(ROOTOPTMEMLIST)
+	$(INS.dir)
+
+$(ROOTOPTMEMLIST)/32/%: % $(ROOTOPTMEMLIST)/32
+	$(INS.file)
+
+$(ROOTOPTMEMLIST)/64/%: % $(ROOTOPTMEMLIST)/64
 	$(INS.file)
 
 %.32: %.c $(COMOBJS32)
