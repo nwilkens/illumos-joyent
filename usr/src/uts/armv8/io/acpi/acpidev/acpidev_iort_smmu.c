@@ -28,6 +28,7 @@
 #include <sys/ddi_subrdefs.h>
 #include <sys/ddi_impldefs.h>
 #include <sys/kmem.h>
+#include <sys/machparam.h>
 #include <sys/cmn_err.h>
 #include <sys/stddef.h>
 #include <sys/obpdefs.h>
@@ -59,6 +60,7 @@
 /* Flags, descriptor count and descriptor offset; 20 byte descriptors. */
 #define	IORT_RMR_SIZE		(3 * sizeof (uint32_t))
 #define	IORT_RMR_DESC_SIZE	20
+#define	IORT_RMR_MAXDESC	64
 
 typedef void (*iort_node_cb_t)(ACPI_TABLE_IORT *, ACPI_IORT_NODE *, uint32_t);
 
@@ -248,8 +250,9 @@ iort_payload_ok(ACPI_IORT_NODE *node)
 		bcopy(node->NodeData, rmr, sizeof (rmr));
 		desc_first = rmr[2];
 		if (desc_first < IORT_NODE_HDRSIZE + IORT_RMR_SIZE ||
-		    desc_first > node->Length || rmr[1] >
-		    (node->Length - desc_first) / IORT_RMR_DESC_SIZE) {
+		    desc_first > node->Length || rmr[1] > IORT_RMR_MAXDESC ||
+		    rmr[1] > (node->Length - desc_first) /
+		    IORT_RMR_DESC_SIZE) {
 			return (B_FALSE);
 		}
 		desc_end = desc_first + rmr[1] * IORT_RMR_DESC_SIZE;
@@ -261,6 +264,62 @@ iort_payload_ok(ACPI_IORT_NODE *node)
 	}
 }
 
+/*
+ * Copy the memory ranges of a reserved memory range node, which
+ * iort_payload_ok() has checked, sorted by address with adjacent and
+ * overlapping ranges merged.  Returns B_FALSE if a range is not page
+ * aligned, is empty or wraps.
+ */
+static boolean_t
+iort_rmr_ranges(ACPI_IORT_NODE *node, acpidev_iort_stream_t *st)
+{
+	uint32_t rmr[3];
+	acpidev_iort_rmr_t *r;
+	uint_t n = 0, m = 0;
+
+	bcopy(node->NodeData, rmr, sizeof (rmr));
+	st->ais_rmr_flags = rmr[0];
+	if (rmr[1] == 0)
+		return (B_TRUE);
+
+	r = kmem_zalloc(rmr[1] * sizeof (*r), KM_SLEEP);
+	for (uint32_t d = 0; d < rmr[1]; d++) {
+		uint64_t desc[2];
+		uint_t i;
+
+		bcopy((char *)node + rmr[2] + d * IORT_RMR_DESC_SIZE, desc,
+		    sizeof (desc));
+		if (desc[1] == 0 || ((desc[0] | desc[1]) & MMU_PAGEOFFSET) ||
+		    desc[1] > UINT64_MAX - desc[0]) {
+			kmem_free(r, rmr[1] * sizeof (*r));
+			return (B_FALSE);
+		}
+
+		for (i = n; i > 0 && r[i - 1].airm_base > desc[0]; i--)
+			r[i] = r[i - 1];
+		r[i].airm_base = desc[0];
+		r[i].airm_len = desc[1];
+		n++;
+	}
+
+	for (uint_t i = 1; i < n; i++) {
+		uint64_t end = r[m].airm_base + r[m].airm_len;
+
+		if (r[i].airm_base <= end) {
+			end = MAX(end, r[i].airm_base + r[i].airm_len);
+			r[m].airm_len = end - r[m].airm_base;
+		} else {
+			r[++m] = r[i];
+		}
+	}
+
+	st->ais_nrmr = m + 1;
+	st->ais_rmr = kmem_alloc(st->ais_nrmr * sizeof (*r), KM_SLEEP);
+	bcopy(r, st->ais_rmr, st->ais_nrmr * sizeof (*r));
+	kmem_free(r, rmr[1] * sizeof (*r));
+	return (B_TRUE);
+}
+
 static void
 iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
     uint32_t offset)
@@ -268,6 +327,7 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 	ACPI_IORT_ID_MAPPING *map;
 	acpidev_iort_stream_type_t type;
 	uint32_t segment = 0;
+	boolean_t ats = B_FALSE;
 
 	switch (node->Type) {
 	case ACPI_IORT_NODE_PCI_ROOT_COMPLEX:
@@ -294,8 +354,11 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 	}
 
 	if (type == ACPIDEV_IORT_STREAM_PCI) {
-		segment = ((ACPI_IORT_ROOT_COMPLEX *)
-		    node->NodeData)->PciSegmentNumber;
+		ACPI_IORT_ROOT_COMPLEX *rc =
+		    (ACPI_IORT_ROOT_COMPLEX *)node->NodeData;
+
+		segment = rc->PciSegmentNumber;
+		ats = (rc->AtsAttribute & ACPI_IORT_ATS_SUPPORTED) != 0;
 	}
 
 	map = (ACPI_IORT_ID_MAPPING *)((uintptr_t)node + node->MappingOffset);
@@ -364,8 +427,17 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 		}
 
 		st = kmem_zalloc(sizeof (*st), KM_SLEEP);
+		if (type == ACPIDEV_IORT_STREAM_RMR &&
+		    !iort_rmr_ranges(node, st)) {
+			cmn_err(CE_WARN, "acpidev: IORT node at offset 0x%x "
+			    "has an invalid reserved memory range", offset);
+			kmem_free(st, sizeof (*st));
+			iort_smmu_bad = B_TRUE;
+			return;
+		}
 		st->ais_type = type;
 		st->ais_single = single;
+		st->ais_ats = ats;
 		st->ais_segment = segment;
 		st->ais_in_first = in_first;
 		st->ais_in_last = in_first + in_count;
@@ -469,6 +541,10 @@ acpidev_iort_smmu_fini(void)
 
 		while ((st = smmu->aiu_streams) != NULL) {
 			smmu->aiu_streams = st->ais_next;
+			if (st->ais_rmr != NULL) {
+				kmem_free(st->ais_rmr,
+				    st->ais_nrmr * sizeof (acpidev_iort_rmr_t));
+			}
 			kmem_free(st, sizeof (*st));
 		}
 		kmem_free(smmu, sizeof (*smmu));

@@ -53,19 +53,34 @@ typedef enum acpidev_iort_stream_type {
 } acpidev_iort_stream_type_t;
 
 /*
+ * A reserved memory range: memory that the firmware's use of a device
+ * needs to stay mapped 1:1 for the streams of its node.
+ */
+typedef struct acpidev_iort_rmr {
+	uint64_t			airm_base;
+	uint64_t			airm_len;
+} acpidev_iort_rmr_t;
+
+/*
  * A range of StreamIDs that the IORT routes to one SMMUv3.  For a PCI
  * range, ais_in_first is the requester ID that maps to ais_sid_first and
  * ais_in_last the last requester ID covered; if ais_single is set they all
- * map to ais_sid_first.
+ * map to ais_sid_first.  ais_ats is the ATS attribute of the root complex.
+ * A reserved memory range node has its merged ranges in ais_rmr and its
+ * node flags in ais_rmr_flags.
  */
 typedef struct acpidev_iort_stream {
 	acpidev_iort_stream_type_t	ais_type;
 	boolean_t			ais_single;
+	boolean_t			ais_ats;
 	uint32_t			ais_segment;
 	uint32_t			ais_in_first;
 	uint32_t			ais_in_last;
 	uint32_t			ais_sid_first;
 	uint32_t			ais_sid_last;
+	uint32_t			ais_rmr_flags;
+	uint_t				ais_nrmr;
+	acpidev_iort_rmr_t		*ais_rmr;
 	struct acpidev_iort_stream	*ais_next;
 } acpidev_iort_stream_t;
 
