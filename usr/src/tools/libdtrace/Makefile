@@ -129,7 +129,7 @@ SMATCH=off
 YYCFLAGS =
 LDFLAGS64 += -L$(ROOTONBLDLIBMACH64)
 LDLIBS += -L$(ROOTONBLDLIBMACH64)
-LDLIBS += -lgen -lproc -lrtld_db -lnsl -lsocket -lctf -lelf
+LDLIBS += -lgen -lproc -lrtld_db -lnsl -lsocket -lctf -lelf -lzonecfg
 # XXXARM: intrinsics
 $(AARCH64_BLD)LDLIBS += -lgcc
 
@@ -140,7 +140,8 @@ ADJUNCT_LIBS +=		\
 	libnsl.so	\
 	libproc.so	\
 	librtld_db.so	\
-	libsocket.so
+	libsocket.so	\
+	libzonecfg.so
 
 LFLAGS = -t -v
 YFLAGS = -d -v
