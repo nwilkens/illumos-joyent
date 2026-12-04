@@ -1272,31 +1272,41 @@ find_resource(dev_info_t *rcdip, pci_prd_rsrc_t rsrc)
 	rnglen = CELLS_1275_TO_BYTES(rnglen);
 	rnglen /= sizeof (pci_ranges_t);
 
-	int i;
+	/*
+	 * A host bridge commonly offers a 32-bit window and a 64-bit one,
+	 * neither marked prefetchable.  The 64-bit one cannot back a
+	 * bridge's 32-bit memory window, so offer it as prefetchable space,
+	 * which is where 64-bit BARs behind a bridge are placed.
+	 */
+	for (int i = 0; i < rnglen; i++) {
+		uint_t type = rngs[i].child_high & PCI_ADDR_MASK;
+		boolean_t pf = (rngs[i].child_high & PCI_PREFETCH_B) != 0;
+		uint64_t base =
+		    ((uint64_t)rngs[i].child_mid << 32) | rngs[i].child_low;
+		uint64_t size =
+		    ((uint64_t)rngs[i].size_high << 32) | rngs[i].size_low;
+		boolean_t high = (base >= (1ULL << 32));
+		boolean_t want = B_FALSE;
 
-	for (i = 0; i < rnglen; i++) {
-		if ((rsrc == PCI_PRD_R_IO) &&
-		    (rngs[i].child_high & PCI_ADDR_MASK) == PCI_ADDR_IO) {
+		switch (rsrc) {
+		case PCI_PRD_R_IO:
+			want = (type == PCI_ADDR_IO && mlp == NULL);
 			break;
-		} else if ((rsrc == PCI_PRD_R_PREFETCH) &&
-		    (((rngs[i].child_high & PCI_ADDR_MASK) == PCI_ADDR_MEM32) ||
-		    ((rngs[i].child_high & PCI_ADDR_MASK) == PCI_ADDR_MEM64)) &&
-		    ((rngs[i].child_high & PCI_PREFETCH_B) != 0)) {
+		case PCI_PRD_R_PREFETCH:
+			want = (type == PCI_ADDR_MEM32 ||
+			    type == PCI_ADDR_MEM64) && (pf || high);
 			break;
-		} else if ((rsrc == PCI_PRD_R_MMIO) &&
-		    (((rngs[i].child_high & PCI_ADDR_MASK) == PCI_ADDR_MEM32) ||
-		    ((rngs[i].child_high & PCI_ADDR_MASK) == PCI_ADDR_MEM64)) &&
-		    ((rngs[i].child_high & PCI_PREFETCH_B) == 0)) {
+		case PCI_PRD_R_MMIO:
+			want = (type == PCI_ADDR_MEM32 ||
+			    type == PCI_ADDR_MEM64) && !pf && !high;
+			break;
+		default:
 			break;
 		}
+
+		if (want && size != 0)
+			memlist_rsrc_add(&mlp, base, size);
 	}
-
-	if (i == rnglen)
-		return (NULL);
-
-	memlist_rsrc_add(&mlp,
-	    ((uint64_t)rngs[i].child_mid << 32) | rngs[i].child_low,
-	    ((uint64_t)rngs[i].size_high << 32) | rngs[i].size_low);
 
 	ddi_prop_free(rngs);
 

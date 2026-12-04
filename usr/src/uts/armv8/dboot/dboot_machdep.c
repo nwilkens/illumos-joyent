@@ -70,7 +70,18 @@ spark_wdt_arm(struct xboot_info *xbi)
 {
 	boot_framebuffer_t *fb = (boot_framebuffer_t *)xbi->bi_framebuffer;
 	volatile uint32_t *wdt = (volatile uint32_t *)SPARK_WDT_CTRL_PA;
-	uint64_t ticks = SPARK_WDT_PERIOD_S * 1000000000UL;
+	extern const char *find_boot_prop(const char *name);
+	const char *prop = find_boot_prop("spark_wdt");
+	uint64_t period = SPARK_WDT_PERIOD_S;
+	uint64_t ticks;
+
+	/* spark_wdt=<seconds per stage>; 0 leaves the watchdog disabled */
+	if (prop != NULL) {
+		period = 0;
+		while (*prop >= 0x30 && *prop <= 0x39)
+			period = period * 10 + (*prop++ - 0x30);
+	}
+	ticks = period * 1000000000UL;
 
 	if (fb == NULL || fb->framebuffer == 0 ||
 	    ((struct efi_fb *)fb->framebuffer)->fb_addr != SPARK_FB_PA)
@@ -79,11 +90,15 @@ spark_wdt_arm(struct xboot_info *xbi)
 	dboot_printf("spark: watchdog was WCS %x WOR %x:%x IIDR %x\n",
 	    wdt[0], wdt[3], wdt[2], wdt[0xfcc / 4]);
 	wdt[0] = 0;
+	if (period == 0) {
+		dboot_printf("spark: watchdog disabled\n");
+		return;
+	}
 	wdt[2] = (uint32_t)ticks;
 	wdt[3] = (uint32_t)(ticks >> 32);
 	wdt[0] = 1;
 	dboot_printf("spark: watchdog now WCS %x WOR %x:%x, reset in %lu s\n",
-	    wdt[0], wdt[3], wdt[2], 2 * SPARK_WDT_PERIOD_S);
+	    wdt[0], wdt[3], wdt[2], 2 * period);
 }
 
 void
