@@ -54,12 +54,16 @@ typedef enum acpidev_iort_stream_type {
 
 /*
  * A range of StreamIDs that the IORT routes to one SMMUv3.  For a PCI
- * range, ais_in_first is the requester ID that maps to ais_sid_first.
+ * range, ais_in_first is the requester ID that maps to ais_sid_first and
+ * ais_in_last the last requester ID covered; if ais_single is set they all
+ * map to ais_sid_first.
  */
 typedef struct acpidev_iort_stream {
 	acpidev_iort_stream_type_t	ais_type;
+	boolean_t			ais_single;
 	uint32_t			ais_segment;
 	uint32_t			ais_in_first;
+	uint32_t			ais_in_last;
 	uint32_t			ais_sid_first;
 	uint32_t			ais_sid_last;
 	struct acpidev_iort_stream	*ais_next;

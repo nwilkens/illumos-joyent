@@ -144,7 +144,8 @@ acpidev_iort_mappings_ok(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node)
 		return (B_TRUE);
 	}
 
-	if (node->MappingOffset > node->Length) {
+	if (node->MappingOffset < offsetof(ACPI_IORT_NODE, NodeData) ||
+	    node->MappingOffset > node->Length) {
 		return (B_FALSE);
 	}
 

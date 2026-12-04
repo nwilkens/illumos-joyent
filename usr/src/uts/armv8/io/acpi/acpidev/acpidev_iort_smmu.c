@@ -28,7 +28,6 @@
 #include <sys/ddi_subrdefs.h>
 #include <sys/ddi_impldefs.h>
 #include <sys/kmem.h>
-#include <sys/machparam.h>
 #include <sys/cmn_err.h>
 #include <sys/stddef.h>
 #include <sys/obpdefs.h>
@@ -42,8 +41,9 @@
 /* The ACPICA in the tree predates IORT revision E.b. */
 #define	IORT_NODE_RMR		0x06
 
-/* Register pages 0 and 1 (IHI 0070, 6.1). */
-#define	IORT_SMMU_V3_REGSIZE	0x20000
+/* Register pages 0 and 1, of 64KB each (IHI 0070, 6.1). */
+#define	IORT_SMMU_V3_PAGESIZE	0x10000
+#define	IORT_SMMU_V3_REGSIZE	(2 * IORT_SMMU_V3_PAGESIZE)
 
 #define	IORT_PCI_RID_MAX	0xffff
 
@@ -64,7 +64,11 @@ iort_smmu_find(uint32_t offset)
 	return (NULL);
 }
 
-static void
+/*
+ * Walk the node directory.  With a NULL callback this only checks that
+ * every node lies within the table.
+ */
+static boolean_t
 iort_walk_nodes(ACPI_TABLE_IORT *iort, iort_node_cb_t cb)
 {
 	uint32_t offset = iort->NodeOffset;
@@ -74,12 +78,15 @@ iort_walk_nodes(ACPI_TABLE_IORT *iort, iort_node_cb_t cb)
 
 		if (node == NULL || !acpidev_iort_node_len_ok(iort, node,
 		    sizeof (ACPI_IORT_NODE))) {
-			return;
+			return (B_FALSE);
 		}
 
-		cb(iort, node, offset);
+		if (cb != NULL)
+			cb(iort, node, offset);
 		offset += node->Length;
 	}
+
+	return (B_TRUE);
 }
 
 static void
@@ -101,8 +108,18 @@ iort_smmu_add(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node, uint32_t offset)
 
 	v3 = (ACPI_IORT_SMMU_V3 *)node->NodeData;
 
+	/*
+	 * The other models keep registers at different offsets (the Cavium
+	 * CN99xx has the page 1 registers in page 0).
+	 */
+	if (v3->Model != ACPI_IORT_SMMU_V3_GENERIC) {
+		cmn_err(CE_WARN, "acpidev: IORT SMMUv3 node at offset 0x%x "
+		    "has unsupported model %u", offset, v3->Model);
+		return;
+	}
+
 	if (v3->BaseAddress == 0 ||
-	    (v3->BaseAddress & MMU_PAGEOFFSET) != 0 ||
+	    (v3->BaseAddress & (IORT_SMMU_V3_PAGESIZE - 1)) != 0 ||
 	    v3->BaseAddress > UINT64_MAX - IORT_SMMU_V3_REGSIZE) {
 		cmn_err(CE_WARN, "acpidev: IORT SMMUv3 node at offset 0x%x "
 		    "has invalid base address 0x%" PRIx64, offset,
@@ -111,10 +128,11 @@ iort_smmu_add(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node, uint32_t offset)
 	}
 
 	for (smmu = iort_smmu_list; smmu != NULL; smmu = smmu->aiu_next) {
-		if (smmu->aiu_base == v3->BaseAddress) {
+		if (v3->BaseAddress < smmu->aiu_base + IORT_SMMU_V3_REGSIZE &&
+		    smmu->aiu_base < v3->BaseAddress + IORT_SMMU_V3_REGSIZE) {
 			cmn_err(CE_WARN, "acpidev: IORT SMMUv3 node at offset "
-			    "0x%x repeats base address 0x%" PRIx64, offset,
-			    v3->BaseAddress);
+			    "0x%x overlaps the SMMUv3 at 0x%" PRIx64, offset,
+			    smmu->aiu_base);
 			return;
 		}
 	}
@@ -130,6 +148,29 @@ iort_smmu_add(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node, uint32_t offset)
 	    GIC_INTID_IS_SPI(v3->GerrGsiv) && v3->EventGsiv != v3->GerrGsiv;
 	smmu->aiu_next = iort_smmu_list;
 	iort_smmu_list = smmu;
+}
+
+/*
+ * Whether any requester ID of a range is already routed to an SMMU.
+ */
+static boolean_t
+iort_pci_routed(uint32_t segment, uint32_t first, uint32_t last)
+{
+	acpidev_iort_smmu_t *smmu;
+	acpidev_iort_stream_t *st;
+
+	for (smmu = iort_smmu_list; smmu != NULL; smmu = smmu->aiu_next) {
+		for (st = smmu->aiu_streams; st != NULL; st = st->ais_next) {
+			if (st->ais_type == ACPIDEV_IORT_STREAM_PCI &&
+			    st->ais_segment == segment &&
+			    first <= st->ais_in_last &&
+			    st->ais_in_first <= last) {
+				return (B_TRUE);
+			}
+		}
+	}
+
+	return (B_FALSE);
 }
 
 static void
@@ -178,41 +219,56 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 	for (uint32_t i = 0; i < node->MappingCount; i++, map++) {
 		acpidev_iort_smmu_t *smmu;
 		acpidev_iort_stream_t *st;
-		uint32_t in_first, count;
+		boolean_t single =
+		    (map->Flags & ACPI_IORT_ID_SINGLE_MAPPING) != 0;
+		uint32_t in_first = 0, in_count = 0, count = 0;
 
 		if ((smmu = iort_smmu_find(map->OutputReference)) == NULL)
 			continue;
 
-		if (map->Flags & ACPI_IORT_ID_SINGLE_MAPPING) {
-			in_first = 0;
-			count = 0;
-		} else {
-			in_first = map->InputBase;
-			count = map->IdCount;
+		/*
+		 * A single mapping has one output ID.  From a root complex
+		 * it covers every requester ID.  The input base of a
+		 * reserved memory range mapping has no meaning.
+		 */
+		if (type == ACPIDEV_IORT_STREAM_PCI && single) {
+			in_count = IORT_PCI_RID_MAX;
+		} else if (!single) {
+			count = in_count = map->IdCount;
+			if (type != ACPIDEV_IORT_STREAM_RMR)
+				in_first = map->InputBase;
+		}
+
+		if (in_count > UINT32_MAX - in_first ||
+		    count > UINT32_MAX - map->OutputBase ||
+		    (type == ACPIDEV_IORT_STREAM_PCI &&
+		    in_first > IORT_PCI_RID_MAX)) {
+			cmn_err(CE_WARN, "acpidev: IORT node at offset 0x%x: "
+			    "ID mapping %u is out of range", offset, i);
+			continue;
 		}
 
 		if (type == ACPIDEV_IORT_STREAM_PCI) {
-			if ((map->Flags & ACPI_IORT_ID_SINGLE_MAPPING) ||
-			    in_first > IORT_PCI_RID_MAX) {
+			in_count = MIN(in_count, IORT_PCI_RID_MAX - in_first);
+			if (!single)
+				count = in_count;
+
+			if (iort_pci_routed(segment, in_first,
+			    in_first + in_count)) {
 				cmn_err(CE_WARN, "acpidev: IORT root complex "
-				    "at offset 0x%x: ID mapping %u is not a "
-				    "requester ID range", offset, i);
+				    "at offset 0x%x: ID mapping %u repeats "
+				    "requester IDs of segment 0x%x", offset, i,
+				    segment);
 				continue;
 			}
-			count = MIN(count, IORT_PCI_RID_MAX - in_first);
-		}
-
-		if (count > UINT32_MAX - in_first ||
-		    count > UINT32_MAX - map->OutputBase) {
-			cmn_err(CE_WARN, "acpidev: IORT node at offset 0x%x: "
-			    "ID mapping %u overflows", offset, i);
-			continue;
 		}
 
 		st = kmem_zalloc(sizeof (*st), KM_SLEEP);
 		st->ais_type = type;
+		st->ais_single = single;
 		st->ais_segment = segment;
 		st->ais_in_first = in_first;
+		st->ais_in_last = in_first + in_count;
 		st->ais_sid_first = map->OutputBase;
 		st->ais_sid_last = map->OutputBase + count;
 		st->ais_next = smmu->aiu_streams;
@@ -276,8 +332,18 @@ acpidev_iort_smmu_init(ACPI_TABLE_IORT *iort)
 {
 	acpidev_iort_smmu_t *smmu;
 
-	iort_walk_nodes(iort, iort_smmu_add);
-	iort_walk_nodes(iort, iort_smmu_add_streams);
+	/*
+	 * A partial walk would lose streams, and the devices behind them
+	 * would stop working once the SMMU is enabled.
+	 */
+	if (!iort_walk_nodes(iort, NULL)) {
+		cmn_err(CE_WARN, "acpidev: malformed IORT; ignoring its "
+		    "SMMUv3 nodes");
+		return;
+	}
+
+	(void) iort_walk_nodes(iort, iort_smmu_add);
+	(void) iort_walk_nodes(iort, iort_smmu_add_streams);
 
 	for (smmu = iort_smmu_list; smmu != NULL; smmu = smmu->aiu_next)
 		iort_smmu_create_node(smmu);
@@ -324,9 +390,7 @@ acpidev_iort_pci_stream(uint32_t segment, uint16_t rid, dev_info_t **dipp,
 		for (st = smmu->aiu_streams; st != NULL; st = st->ais_next) {
 			if (st->ais_type != ACPIDEV_IORT_STREAM_PCI ||
 			    st->ais_segment != segment ||
-			    rid < st->ais_in_first ||
-			    rid - st->ais_in_first >
-			    st->ais_sid_last - st->ais_sid_first) {
+			    rid < st->ais_in_first || rid > st->ais_in_last) {
 				continue;
 			}
 
@@ -334,7 +398,8 @@ acpidev_iort_pci_stream(uint32_t segment, uint16_t rid, dev_info_t **dipp,
 				return (B_FALSE);
 
 			*dipp = smmu->aiu_dip;
-			*sidp = st->ais_sid_first + (rid - st->ais_in_first);
+			*sidp = st->ais_sid_first +
+			    (st->ais_single ? 0 : rid - st->ais_in_first);
 			return (B_TRUE);
 		}
 	}
