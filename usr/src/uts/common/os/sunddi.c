@@ -7054,6 +7054,10 @@ ddi_dma_buf_bind_handle(ddi_dma_handle_t handle, struct buf *bp,
 	if (ccountp == NULL)
 		ccountp = &count;
 
+	/* dmao_size is 32 bits wide. */
+	if (bp->b_bcount > UINT_MAX)
+		return (DDI_DMA_TOOBIG);
+
 	dmareq.dmar_flags = flags;
 	dmareq.dmar_fp = waitfp;
 	dmareq.dmar_arg = arg;
@@ -7115,6 +7119,10 @@ ddi_dma_addr_bind_handle(ddi_dma_handle_t handle, struct as *as,
 	if (len == (uint_t)0) {
 		return (DDI_DMA_NOMAPPING);
 	}
+
+	/* dmao_size is 32 bits wide. */
+	if (len > UINT_MAX)
+		return (DDI_DMA_TOOBIG);
 
 	if (cookiep == NULL)
 		cookiep = &cookie;
