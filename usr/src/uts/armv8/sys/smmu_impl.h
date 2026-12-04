@@ -33,6 +33,9 @@ extern "C" {
 /* Largest tables the driver will allocate, as StreamID bits. */
 #define	SMMU_STRTAB_LINEAR_MAXBITS	16
 #define	SMMU_STRTAB_2LVL_MAXBITS	25
+/* Most second-level tables (128MB) and most IORT stream IDs accepted. */
+#define	SMMU_STRTAB_MAXL2		8192
+#define	SMMU_STRTAB_MAXSTREAMS		(1ULL << 21)
 
 #define	SMMU_CMDQ_MAXLOG2		8
 #define	SMMU_EVTQ_MAXLOG2		8
@@ -77,7 +80,7 @@ typedef enum smmu_flags {
 	SMMU_F_COHERENT		= 1 << 0,
 	SMMU_F_STRTAB_2LVL	= 1 << 1,
 	SMMU_F_INTR_ALLOC	= 1 << 2,
-	SMMU_F_INTR_ADDED	= 1 << 3,
+	SMMU_F_WEDGED		= 1 << 3,
 	SMMU_F_ENABLED		= 1 << 4
 } smmu_flags_t;
 
@@ -101,13 +104,17 @@ struct smmu {
 	uint_t			smmu_oas;
 	uint32_t		smmu_fw_cr0;
 	uint32_t		smmu_fw_gbpa;
+	uint32_t		smmu_cr0;
+	boolean_t		smmu_failed;
 
 	ddi_intr_handle_t	smmu_intr[SMMU_NINTR];
+	uint_t			smmu_nintr_added;
 
 	kmutex_t		smmu_strtab_lock;
 	smmu_dma_t		smmu_strtab;
 	uint_t			smmu_strtab_log2;
 	uint32_t		smmu_nl2;
+	uint32_t		smmu_nl2_alloc;
 	smmu_dma_t		*smmu_l2;
 	uint64_t		smmu_nbypass;
 

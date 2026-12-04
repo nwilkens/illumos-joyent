@@ -59,11 +59,18 @@
  *   describe stop working when the SMMU is enabled.
  * - SMMU_GBPA, which governs all streams while SMMUEN is clear, is left as
  *   the firmware set it until SMMUEN is set, so that devices already in use
- *   keep working during the takeover.  It is then set to abort.  If the
- *   firmware had translation enabled, GBPA is set to abort before the SMMU
- *   is disabled for reprogramming.
- * - If the takeover fails before SMMUEN is set, the SMMU is disabled again
- *   with GBPA unchanged: the state smmu_enable=0 would have left.
+ *   keep working during the takeover.  It is then set to abort, which has
+ *   no effect while SMMUEN stays set.
+ * - An SMMU that the firmware hands over with SMMUEN set is left alone.
+ *   Its streams could not be kept working, or kept confined, while the
+ *   stream table is replaced.
+ * - If the takeover fails and the SMMU acknowledges being disabled again,
+ *   it is left disabled with GBPA unchanged: the state smmu_enable=0 would
+ *   have left.  If a CR0 or IRQ_CTRL update is never acknowledged the state
+ *   of the SMMU is unknown: it is not written to again, and the tables and
+ *   queues it may still be using are not freed.
+ * - After a command fails or the SMMU reports service failure mode, what
+ *   the SMMU enforces is unknown and the stream interfaces return EIO.
  * - ATS translation requests are refused (STE.EATS is 0) and, where ATS is
  *   implemented, CR0.ATSCHK makes the SMMU check transactions that claim to
  *   be translated already.
@@ -134,11 +141,35 @@ smmu_wait32(smmu_t *sc, uint32_t off, uint32_t mask, uint32_t val)
 	}
 }
 
+/*
+ * Updating a field of CR0 or IRQ_CTRL while an earlier update is pending
+ * is unpredictable (IHI 0070, 6.3.9), so after a missing acknowledgement
+ * nothing more is written.
+ */
 static int
 smmu_write32_ack(smmu_t *sc, uint32_t off, uint32_t ackoff, uint32_t val)
 {
+	int err;
+
+	if (sc->smmu_flags & SMMU_F_WEDGED)
+		return (EIO);
+
 	smmu_write32(sc, off, val);
-	return (smmu_wait32(sc, ackoff, UINT32_MAX, val));
+	if ((err = smmu_wait32(sc, ackoff, UINT32_MAX, val)) != 0)
+		sc->smmu_flags |= SMMU_F_WEDGED;
+
+	return (err);
+}
+
+static int
+smmu_cr0_write(smmu_t *sc, uint32_t cr0)
+{
+	int err;
+
+	if ((err = smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, cr0)) == 0)
+		sc->smmu_cr0 = cr0;
+
+	return (err);
 }
 
 static int
@@ -300,7 +331,9 @@ smmu_supported(smmu_t *sc)
 {
 	const char *why = NULL;
 
-	if (!(sc->smmu_flags & SMMU_F_COHERENT)) {
+	if (sc->smmu_fw_cr0 & SMMU_CR0_SMMUEN) {
+		why = "the firmware left it enabled";
+	} else if (!(sc->smmu_flags & SMMU_F_COHERENT)) {
 		why = "it is not cache coherent";
 	} else if (sc->smmu_idr1 & (SMMU_IDR1_TABLES_PRESET |
 	    SMMU_IDR1_QUEUES_PRESET | SMMU_IDR1_REL)) {
@@ -357,14 +390,12 @@ smmu_intr_remove(smmu_t *sc)
 {
 	timeout_id_t tid;
 
-	if (!(sc->smmu_flags & SMMU_F_INTR_ADDED))
-		return;
+	while (sc->smmu_nintr_added > 0) {
+		uint_t i = --sc->smmu_nintr_added;
 
-	for (int i = 0; i < SMMU_NINTR; i++) {
 		(void) ddi_intr_disable(sc->smmu_intr[i]);
 		(void) ddi_intr_remove_handler(sc->smmu_intr[i]);
 	}
-	sc->smmu_flags &= ~SMMU_F_INTR_ADDED;
 
 	for (;;) {
 		mutex_enter(&sc->smmu_evtq_lock);
@@ -397,61 +428,54 @@ smmu_intr_add(smmu_t *sc)
 		[SMMU_INTR_EVTQ] = smmu_evtq_intr,
 		[SMMU_INTR_GERR] = smmu_gerr_intr
 	};
-	int i;
 
-	for (i = 0; i < SMMU_NINTR; i++) {
+	for (uint_t i = 0; i < SMMU_NINTR; i++) {
 		if (ddi_intr_add_handler(sc->smmu_intr[i], handlers[i],
 		    (caddr_t)sc, NULL) != DDI_SUCCESS) {
-			break;
+			return (ENXIO);
 		}
 		if (ddi_intr_enable(sc->smmu_intr[i]) != DDI_SUCCESS) {
 			(void) ddi_intr_remove_handler(sc->smmu_intr[i]);
-			break;
+			return (ENXIO);
 		}
+		sc->smmu_nintr_added = i + 1;
 	}
 
-	if (i == SMMU_NINTR) {
-		sc->smmu_flags |= SMMU_F_INTR_ADDED;
-		return (0);
-	}
-
-	while (--i >= 0) {
-		(void) ddi_intr_disable(sc->smmu_intr[i]);
-		(void) ddi_intr_remove_handler(sc->smmu_intr[i]);
-	}
-
-	return (ENXIO);
+	return (0);
 }
 
 /*
- * Take the SMMU from the firmware.  CR0 enables are set one at a time and
- * each is acknowledged before the next (IHI 0070, 6.3.9).
+ * Take the SMMU from the firmware, which left SMMUEN clear.  CR0 enables
+ * are set one at a time and each is acknowledged before the next (IHI 0070,
+ * 6.3.9).  ATSCHK is set first and cleared last so that it never changes
+ * while SMMUEN is set.
  */
 static int
 smmu_hw_enable(smmu_t *sc)
 {
 	uint32_t cr0 = 0;
+	uint32_t cr2 = SMMU_CR2_RECINVSID;
 	int err;
 
-	if (sc->smmu_fw_cr0 & SMMU_CR0_SMMUEN) {
-		dev_err(sc->smmu_dip, CE_WARN, "the firmware left translation "
-		    "enabled");
-		if ((err = smmu_gbpa_update(sc,
-		    sc->smmu_fw_gbpa | SMMU_GBPA_ABORT)) != 0) {
-			return (err);
-		}
-	}
-
-	if ((err = smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, 0)) != 0 ||
+	if ((err = smmu_cr0_write(sc, 0)) != 0 ||
 	    (err = smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK,
 	    0)) != 0) {
 		return (err);
 	}
 
+	if (sc->smmu_idr0 & SMMU_IDR0_ATS) {
+		cr0 |= SMMU_CR0_ATSCHK;
+		if ((err = smmu_cr0_write(sc, cr0)) != 0)
+			return (err);
+	}
+
+	if (sc->smmu_idr0 & SMMU_IDR0_BTM)
+		cr2 |= SMMU_CR2_PTM;
+
 	smmu_write32(sc, SMMU_CR1,
 	    SMMU_CR1_TABLE_SH_IS | SMMU_CR1_TABLE_OC_WB | SMMU_CR1_TABLE_IC_WB |
 	    SMMU_CR1_QUEUE_SH_IS | SMMU_CR1_QUEUE_OC_WB | SMMU_CR1_QUEUE_IC_WB);
-	smmu_write32(sc, SMMU_CR2, SMMU_CR2_PTM | SMMU_CR2_RECINVSID);
+	smmu_write32(sc, SMMU_CR2, cr2);
 
 	smmu_write64(sc, SMMU_STRTAB_BASE, SMMU_STRTAB_BASE_RA |
 	    (sc->smmu_strtab.sd_pa & SMMU_STRTAB_BASE_ADDR));
@@ -473,7 +497,7 @@ smmu_hw_enable(smmu_t *sc)
 	smmu_write32(sc, SMMU_CMDQ_CONS, 0);
 
 	cr0 |= SMMU_CR0_CMDQEN;
-	if ((err = smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, cr0)) != 0)
+	if ((err = smmu_cr0_write(sc, cr0)) != 0)
 		return (err);
 
 	smmu_gerr_clear(sc);
@@ -496,16 +520,8 @@ smmu_hw_enable(smmu_t *sc)
 	smmu_write32(sc, SMMU_EVENTQ_CONS, 0);
 
 	cr0 |= SMMU_CR0_EVENTQEN;
-	if ((err = smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, cr0)) != 0)
+	if ((err = smmu_cr0_write(sc, cr0)) != 0)
 		return (err);
-
-	if (sc->smmu_idr0 & SMMU_IDR0_ATS) {
-		cr0 |= SMMU_CR0_ATSCHK;
-		if ((err = smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK,
-		    cr0)) != 0) {
-			return (err);
-		}
-	}
 
 	if (sc->smmu_idr0 & SMMU_IDR0_MSI) {
 		smmu_write64(sc, SMMU_GERROR_IRQ_CFG0, 0);
@@ -518,20 +534,22 @@ smmu_hw_enable(smmu_t *sc)
 		return (err);
 	}
 
-	cr0 |= SMMU_CR0_SMMUEN;
-	return (smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, cr0));
+	return (smmu_cr0_write(sc, cr0 | SMMU_CR0_SMMUEN));
 }
 
 /*
- * Undo a failed smmu_hw_enable().  GBPA is as the firmware set it unless
- * the firmware had translation enabled, in which case it stays at abort.
+ * Undo a failed smmu_hw_enable().  Returns B_FALSE if the SMMU did not
+ * acknowledge, in which case it may still be using its tables and queues.
  */
-static void
+static boolean_t
 smmu_hw_disable(smmu_t *sc)
 {
 	(void) smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK, 0);
-	(void) smmu_write32_ack(sc, SMMU_CR0, SMMU_CR0ACK, 0);
-	smmu_intr_remove(sc);
+	(void) smmu_cr0_write(sc, sc->smmu_cr0 & ~SMMU_CR0_SMMUEN);
+	(void) smmu_cr0_write(sc, sc->smmu_cr0 & SMMU_CR0_ATSCHK);
+	(void) smmu_cr0_write(sc, 0);
+
+	return ((sc->smmu_flags & SMMU_F_WEDGED) == 0);
 }
 
 static int
@@ -555,9 +573,15 @@ smmu_bringup(smmu_t *sc)
 		goto fail_strtab;
 
 	if ((err = smmu_hw_enable(sc)) != 0) {
+		if (!smmu_hw_disable(sc)) {
+			dev_err(sc->smmu_dip, CE_WARN, "failed to enable the "
+			    "SMMU: error %d; it does not respond and its "
+			    "state is unknown", err);
+			return (err);
+		}
 		dev_err(sc->smmu_dip, CE_WARN, "failed to enable the SMMU: "
 		    "error %d; leaving it disabled", err);
-		smmu_hw_disable(sc);
+		smmu_intr_remove(sc);
 		goto fail_queues;
 	}
 
@@ -565,6 +589,10 @@ smmu_bringup(smmu_t *sc)
 
 	if (smmu_gbpa_update(sc, sc->smmu_fw_gbpa | SMMU_GBPA_ABORT) != 0)
 		dev_err(sc->smmu_dip, CE_WARN, "failed to set GBPA to abort");
+
+	/* Edges raised before the handlers were added are not replayed. */
+	(void) smmu_gerr_intr((caddr_t)sc, NULL);
+	(void) smmu_evtq_intr((caddr_t)sc, NULL);
 
 	dev_err(sc->smmu_dip, CE_CONT, "?enabled: %s stream table of %u "
 	    "StreamID bits, %" PRIu64 " streams bypass, all others abort\n",
