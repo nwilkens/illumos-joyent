@@ -19,6 +19,15 @@
 # Makefile.targ because the dependency on $(USDT_G_PICS) is incompatible with
 # libraries that dynamically define $(OBJECTS).)
 #
+#
+# Libraries with USDT providers can be built before libdtrace (which depends
+# on libbunyan by way of libzonecfg and varpd), so drti.o cannot come from the
+# proto area.  A native build takes it from the build machine and a cross
+# build from the sysroot.
+#
+DTRACE_FLAGS =			-xnolibs -G -xldpath=$(LD)
+$(CROSS_BLD)DTRACE_FLAGS +=	-xsysroot=$(ADJUNCT_PROTO)
+
 pics/%.o: $(SRCDIR)/%.d $(USDT_G_PICS)
 	$(COMPILE.d) -o $@ -s $< $(USDT_G_PICS)
 	$(POST_PROCESS_O)
