@@ -447,7 +447,6 @@ COMMON_SUBDIRS=	\
 	zfs		\
 	zfscache	\
 	zhack		\
-	zhyve		\
 	zic		\
 	zinject		\
 	zlogin		\
@@ -536,7 +535,8 @@ i386_SUBDIRS=		\
 	rtc		\
 	ucodeadm	\
 	xhci		\
-	xvm
+	xvm		\
+	zhyve
 
 sparc_SUBDIRS=		\
 	dcs		\
