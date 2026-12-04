@@ -439,7 +439,8 @@ smmu_identify(smmu_t *sc)
 	    (idr0 & SMMU_IDR0_S1P) ? " stage1" : "",
 	    (idr0 & SMMU_IDR0_S2P) ? " stage2" : "",
 	    (sc->smmu_flags & SMMU_F_COHERENT) ? " coherent" : "",
-	    (idr0 & SMMU_IDR0_ATS) ? " ats" : "",
+	    !(idr0 & SMMU_IDR0_ATS) ? "" :
+	    (idr0 & SMMU_IDR0_NS1ATS) ? " ats" : " ats split-stage-ats",
 	    (idr0 & SMMU_IDR0_PRI) ? " pri" : "",
 	    (idr0 & SMMU_IDR0_MSI) ? " msi" : "",
 	    (idr0 & SMMU_IDR0_HYP) ? " hyp" : "",
@@ -448,6 +449,18 @@ smmu_identify(smmu_t *sc)
 	    (sc->smmu_idr3 & SMMU_IDR3_RIL) ? " range-invalidate" : "");
 	dev_err(sc->smmu_dip, CE_CONT, "?firmware state: CR0 0x%x GBPA 0x%x\n",
 	    sc->smmu_fw_cr0, sc->smmu_fw_gbpa);
+
+	for (const acpidev_iort_stream_t *st = sc->smmu_iort->aiu_streams;
+	    st != NULL; st = st->ais_next) {
+		for (uint_t i = 0; i < st->ais_nrmr; i++) {
+			dev_err(sc->smmu_dip, CE_CONT, "?streams 0x%x-0x%x: "
+			    "reserved memory 0x%" PRIx64 "-0x%" PRIx64
+			    ", flags 0x%x\n", st->ais_sid_first,
+			    st->ais_sid_last, st->ais_rmr[i].airm_base,
+			    st->ais_rmr[i].airm_base +
+			    st->ais_rmr[i].airm_len - 1, st->ais_rmr_flags);
+		}
+	}
 }
 
 static boolean_t
