@@ -228,6 +228,7 @@ DRV_KMODS	+= fm
 DRV_KMODS	+= fssnap
 DRV_KMODS	+= icmp
 DRV_KMODS	+= icmp6
+DRV_KMODS	+= inotify
 DRV_KMODS	+= ip
 DRV_KMODS	+= ip6
 DRV_KMODS	+= ipd
@@ -323,6 +324,7 @@ DRV_KMODS	+= ufm
 DRV_KMODS	+= ufmtest
 DRV_KMODS	+= ural
 DRV_KMODS	+= urtw
+DRV_KMODS	+= vnd
 DRV_KMODS	+= vnic
 DRV_KMODS	+= vscan
 DRV_KMODS	+= wc
@@ -330,6 +332,7 @@ DRV_KMODS	+= wpi
 DRV_KMODS	+= xge
 DRV_KMODS	+= yge
 DRV_KMODS	+= zcons
+DRV_KMODS	+= zfd
 DRV_KMODS	+= zyd
 #DRV_KMODS	+= ata
 #DRV_KMODS	+= conskbd
@@ -511,8 +514,8 @@ SCHED_KMODS	+= IA RT TS RT_DPTBL TS_DPTBL FSS FX FX_DPTBL SDC
 #
 #	File System Modules (/kernel/fs):
 #
-FS_KMODS	+= autofs ctfs dcfs dev devfs fdfs fifofs hsfs lofs
-FS_KMODS	+= mntfs namefs nfs objfs zfs zut
+FS_KMODS	+= autofs ctfs dcfs dev devfs fdfs fifofs hsfs hyprlofs lofs
+FS_KMODS	+= lxprocfs mntfs namefs nfs objfs zfs zut
 FS_KMODS	+= pcfs procfs sockfs specfs tmpfs udfs ufs sharefs
 FS_KMODS	+= smbfs bootfs
 
@@ -564,6 +567,7 @@ MISC_KMODS	+= ctf
 MISC_KMODS	+= dls
 MISC_KMODS	+= emlxs_fw
 MISC_KMODS	+= fctl
+MISC_KMODS	+= gsqueue
 MISC_KMODS	+= fssnap_if
 MISC_KMODS	+= gld
 MISC_KMODS	+= hidparser
@@ -688,6 +692,7 @@ OVERLAY_KMODS	+= vxlan
 #
 # socketmod (kernel/socketmod)
 #
+SOCKET_KMODS	+= datafilt
 SOCKET_KMODS	+= sockpfp
 SOCKET_KMODS	+= socksctp
 SOCKET_KMODS	+= sockrds

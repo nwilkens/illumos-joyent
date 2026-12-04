@@ -63,7 +63,9 @@
 #include <sys/strlog.h>
 #include <sys/stropts.h>
 #include <sys/cmn_err.h>
+#if defined(__x86)
 #include <sys/x86_archext.h>
+#endif
 #include <sys/archsystm.h>
 #include <sys/fp.h>
 #include <sys/pool_pset.h>
@@ -1899,6 +1901,8 @@ lxpr_read_uptime(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
 	    "%ld.%02d %ld.%02d\n", up_s, up_cs, idle_s, idle_cs);
 }
 
+#if defined(__x86)
+
 static const char *amd_x_edx[] = {
 	NULL,	NULL,	NULL,	NULL,
 	NULL,	NULL,	NULL,	NULL,
@@ -2113,6 +2117,38 @@ lxpr_read_cpuinfo(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
 
 	mutex_exit(&cpu_lock);
 }
+
+#else	/* __x86 */
+
+/*
+ * Only the processor IDs are reported on architectures without their own
+ * implementation.
+ */
+static void
+lxpr_read_cpuinfo(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
+{
+	cpu_t *cp, *cpstart;
+	int pools_enabled;
+
+	ASSERT(lxpnp->lxpr_type == LXPR_CPUINFO);
+
+	mutex_enter(&cpu_lock);
+	pools_enabled = pool_pset_enabled();
+
+	cp = cpstart = CPU->cpu_part->cp_cpulist;
+	do {
+		lxpr_uiobuf_printf(uiobuf, "processor\t: %d\n\n", cp->cpu_id);
+
+		if (pools_enabled)
+			cp = cp->cpu_next_part;
+		else
+			cp = cp->cpu_next;
+	} while (cp != cpstart);
+
+	mutex_exit(&cpu_lock);
+}
+
+#endif	/* __x86 */
 
 /* ARGSUSED */
 static void
