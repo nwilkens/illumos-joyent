@@ -28,8 +28,6 @@
 #include <sys/types.h>
 #include <sys/cmn_err.h>
 #include <sys/ddi.h>
-#include <sys/ddi_impldefs.h>
-#include <sys/ddi_implfuncs.h>
 #include <sys/gic_reg.h>
 #include <sys/pci.h>
 #include <sys/smmu_impl.h>
@@ -50,26 +48,41 @@ typedef struct smmu_dev_walk {
 	int			sdw_err;
 } smmu_dev_walk_t;
 
+/*
+ * The ITS nodes are children of the interrupt controller, whose addresses
+ * are those of the root (it has an empty "ranges").
+ */
 static int
 smmu_dev_doorbell(dev_info_t *dip, void *arg)
 {
 	smmu_dev_walk_t *w = arg;
-	struct regspec *rp, reg;
-	int err;
+	const char *name = ddi_driver_name(dip);
+	uint64_t base;
+	uint_t ncells;
+	int *cells, acells, err;
 
-	if (ddi_driver_name(dip) == NULL ||
-	    strcmp(ddi_driver_name(dip), "gicv3_its") != 0) {
+	if (name == NULL || strcmp(name, "gicv3_its") != 0)
+		return (DDI_WALK_CONTINUE);
+
+	acells = ddi_prop_get_int(DDI_DEV_T_ANY, ddi_get_parent(dip),
+	    DDI_PROP_DONTPASS, "#address-cells", 2);
+	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "reg", &cells, &ncells) != DDI_PROP_SUCCESS) {
 		return (DDI_WALK_CONTINUE);
 	}
 
-	if ((rp = i_ddi_rnumber_to_regspec(dip, 0)) == NULL)
+	if (acells == 2 && ncells >= 2) {
+		base = (uint64_t)(uint32_t)cells[0] << 32 | (uint32_t)cells[1];
+	} else if (acells == 1 && ncells >= 1) {
+		base = (uint32_t)cells[0];
+	} else {
+		ddi_prop_free(cells);
 		return (DDI_WALK_CONTINUE);
-	reg = *rp;
-	if (i_ddi_apply_range(ddi_get_parent(dip), dip, &reg) != 0)
-		return (DDI_WALK_CONTINUE);
+	}
+	ddi_prop_free(cells);
 
 	err = smmu_dom_map_identity(w->sdw_dom,
-	    P2ALIGN(reg.regspec_addr + GITS_TRANSLATER, SMMU_ITS_FRAME),
+	    P2ALIGN(base + GITS_TRANSLATER, SMMU_ITS_FRAME),
 	    SMMU_ITS_FRAME, SMMU_PROT_WRITE | SMMU_PROT_DEVICE);
 	if (err != 0 && w->sdw_err == 0)
 		w->sdw_err = err;
