@@ -260,10 +260,17 @@
 	and	w2, w1, #7
 	add	w2, w2, #4
 	ubfx	w4, w1, #3, #10
+	ubfx	w15, w1, #13, #15
+	mrs	x14, s3_0_c0_c7_2	/* id_aa64mmfr2_el1 */
+	ubfx	x14, x14, #20, #4	/* CCIDX */
+	cbz	x14, 5f
+	ubfx	x4, x1, #3, #21
+	ubfx	x15, x1, #32, #24
+5:
 	clz	w5, w4
 	lsl	w9, w4, w5
 	lsl	w16, w8, w5
-1:	ubfx	w7, w1, #13, #15
+1:	mov	w7, w15
 	lsl	w7, w7, w2
 	lsl	w17, w8, w2
 2:	orr	w11, w10, w9
@@ -298,10 +305,17 @@
 	and	w2, w1, #7
 	add	w2, w2, #4
 	ubfx	w4, w1, #3, #10
+	ubfx	w15, w1, #13, #15
+	mrs	x14, s3_0_c0_c7_2	/* id_aa64mmfr2_el1 */
+	ubfx	x14, x14, #20, #4	/* CCIDX */
+	cbz	x14, 5f
+	ubfx	x4, x1, #3, #21
+	ubfx	x15, x1, #32, #24
+5:
 	clz	w5, w4
 	lsl	w9, w4, w5
 	lsl	w16, w8, w5
-1:	ubfx	w7, w1, #13, #15
+1:	mov	w7, w15
 	lsl	w7, w7, w2
 	lsl	w17, w8, w2
 2:	orr	w11, w10, w9

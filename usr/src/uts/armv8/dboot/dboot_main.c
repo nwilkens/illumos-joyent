@@ -68,6 +68,19 @@ typedef int (*func_t)(struct xboot_info *);
 extern func_t load_elf_payload(caddr_t payload, size_t payload_size, int print);
 extern void exitto(func_t entrypoint, struct xboot_info *);
 
+/* XXX SPARK DEBUG: progress marker on the DGX Spark framebuffer */
+static void
+fbmark(int n)
+{
+	volatile uint32_t *p = (volatile uint32_t *)(0x300000000UL +
+	    ((300UL * 1024) + (40UL * n)) * 4);
+
+	for (int y = 0; y < 32; y++) {
+		for (int x = 0; x < 32; x++)
+			p[y * 1024 + x] = 0xffffffff;
+	}
+}
+
 int
 main(caddr_t modulesp, uint64_t hyp_stubs_present)
 {
@@ -79,12 +92,15 @@ main(caddr_t modulesp, uint64_t hyp_stubs_present)
 
 	kernel = NULL;
 	kernel_size = 0;
+	fbmark(5);
 
 	bcons_init(NULL);
+	fbmark(6);
 
 	if (dboot_configure(modulesp, bi, &kernel, &kernel_size) != 0)
 		panic("dboot: configuration failed\n");
 
+	fbmark(8);
 	bi->bi_hyp_stubs = hyp_stubs_present == 0 ? 0 : 1;
 
 	if (bi->bi_modules == 0 || bi->bi_module_cnt == 0)

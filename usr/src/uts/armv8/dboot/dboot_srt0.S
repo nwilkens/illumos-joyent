@@ -37,6 +37,25 @@
  * - x25 contains a boolean, indicating that the kernel should make
  *       a hypervisor call to replace hypervisor trap stubs.
  */
+
+/*
+ * XXX SPARK DEBUG: draw a white square on the DGX Spark framebuffer
+ * (0x300000000, 1024 pixel stride) as a progress marker.
+ */
+	.macro	FBMARK n
+	ldr	x9, =(0x300000000 + ((300 * 1024) + (40 * \n)) * 4)
+	mov	x10, #32
+97:	mov	x11, #32
+	mov	x12, x9
+98:	mov	w13, #-1
+	str	w13, [x12], #4
+	subs	x11, x11, #1
+	b.ne	98b
+	add	x9, x9, #4096
+	subs	x10, x10, #1
+	b.ne	97b
+	.endm
+
 	ENTRY(_start)
 	/* this little dance leaves the physical entry address in x28 */
 	bl	1f
@@ -64,6 +83,7 @@
 	 * Save our argument to x26.
 	 */
 	mov	x26, x0
+	FBMARK 0
 
 	/*
 	 * Flush the data and instruction caches.
@@ -72,6 +92,7 @@
 	ic	iallu
 	dsb	sy
 	isb
+	FBMARK 1
 
 	/*
 	 * Choose our initialisation sequence.
@@ -115,6 +136,7 @@
 	ldr	x2, =(SCTLR_EL2_RES1 | SCTLR_EL2_EIS | SCTLR_EL2_EOS)
 	msr	sctlr_el2, x2
 	isb
+	FBMARK 2
 
 	/* hypervisor configuration */
 	ldr	x2, =(HCR_RW | HCR_APK | HCR_API | HCR_E2H)
@@ -238,6 +260,7 @@
 	eret
 
 .Lrun_dboot:
+	FBMARK 3
 	mrs	x0, cpacr_el1
 	bic	x0, x0, #CPACR_FPEN_MASK
 	msr	cpacr_el1, x0
@@ -253,6 +276,7 @@
 	ldr	x1, =_BootStackTop
 	mov	sp, x1
 
+	FBMARK 4
 	mov	x0, x26
 	mov	x1, x25
 	bl	main
@@ -278,10 +302,17 @@
 	and	w2, w1, #7
 	add	w2, w2, #4
 	ubfx	w4, w1, #3, #10
+	ubfx	w15, w1, #13, #15
+	mrs	x14, s3_0_c0_c7_2	/* id_aa64mmfr2_el1 */
+	ubfx	x14, x14, #20, #4	/* CCIDX */
+	cbz	x14, 5f
+	ubfx	x4, x1, #3, #21
+	ubfx	x15, x1, #32, #24
+5:
 	clz	w5, w4
 	lsl	w9, w4, w5
 	lsl	w16, w8, w5
-1:	ubfx	w7, w1, #13, #15
+1:	mov	w7, w15
 	lsl	w7, w7, w2
 	lsl	w17, w8, w2
 2:	orr	w11, w10, w9
@@ -316,10 +347,17 @@
 	and	w2, w1, #7
 	add	w2, w2, #4
 	ubfx	w4, w1, #3, #10
+	ubfx	w15, w1, #13, #15
+	mrs	x14, s3_0_c0_c7_2	/* id_aa64mmfr2_el1 */
+	ubfx	x14, x14, #20, #4	/* CCIDX */
+	cbz	x14, 5f
+	ubfx	x4, x1, #3, #21
+	ubfx	x15, x1, #32, #24
+5:
 	clz	w5, w4
 	lsl	w9, w4, w5
 	lsl	w16, w8, w5
-1:	ubfx	w7, w1, #13, #15
+1:	mov	w7, w15
 	lsl	w7, w7, w2
 	lsl	w17, w8, w2
 2:	orr	w11, w10, w9
@@ -354,10 +392,17 @@
 	and	w2, w1, #7
 	add	w2, w2, #4
 	ubfx	w4, w1, #3, #10
+	ubfx	w15, w1, #13, #15
+	mrs	x14, s3_0_c0_c7_2	/* id_aa64mmfr2_el1 */
+	ubfx	x14, x14, #20, #4	/* CCIDX */
+	cbz	x14, 5f
+	ubfx	x4, x1, #3, #21
+	ubfx	x15, x1, #32, #24
+5:
 	clz	w5, w4
 	lsl	w9, w4, w5
 	lsl	w16, w8, w5
-1:	ubfx	w7, w1, #13, #15
+1:	mov	w7, w15
 	lsl	w7, w7, w2
 	lsl	w17, w8, w2
 2:	orr	w11, w10, w9

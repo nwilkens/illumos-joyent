@@ -388,6 +388,19 @@ find_property_value(const char *cmd, const char *name, const char **value,
 	return (ENOENT);
 }
 
+/* XXX SPARK DEBUG: progress marker on the DGX Spark framebuffer */
+static void
+spark_fbmark(int n)
+{
+	volatile uint32_t *p = (volatile uint32_t *)(0x300000000UL +
+	    ((250UL * 1024) + (40UL * n)) * 4);
+
+	for (int y = 0; y < 32; y++) {
+		for (int x = 0; x < 32; x++)
+			p[y * 1024 + x] = 0x00ff0000;
+	}
+}
+
 static int
 elf64_exec(struct preloaded_file *fp)
 {
@@ -492,12 +505,24 @@ elf64_exec(struct preloaded_file *fp)
 
 	dev_cleanup();
 
-	/* Clean D-cache under kernel area and invalidate whole I-cache */
-	clean_addr = (vm_offset_t)efi_translate(fp->f_addr);
-	clean_size = (vm_offset_t)efi_translate(kernendp) - clean_addr;
+	spark_fbmark(0);
 
+	/*
+	 * The loaded files and the module data are separate allocations
+	 * which need not be adjacent, so clean the D-cache under each of
+	 * them, then invalidate the whole I-cache.
+	 */
+	for (struct preloaded_file *xp = file_findfile(NULL, NULL);
+	    xp != NULL; xp = xp->f_next) {
+		clean_addr = (vm_offset_t)efi_translate(xp->f_addr);
+		cpu_flush_dcache((void *)clean_addr, xp->f_size);
+	}
+	spark_fbmark(1);
+	clean_addr = (vm_offset_t)efi_translate(modulep);
+	clean_size = (vm_offset_t)efi_translate(kernendp) - clean_addr;
 	cpu_flush_dcache((void *)clean_addr, clean_size);
 	cpu_inval_icache(NULL, 0);
+	spark_fbmark(2);
 
 	(*entry)(modulep);
 	panic("exec returned");

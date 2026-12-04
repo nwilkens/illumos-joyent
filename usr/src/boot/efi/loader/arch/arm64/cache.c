@@ -53,8 +53,8 @@ get_dcache_line_size(void)
 	 */
 	dcl_size = CTR_DLINE_SIZE(ctr);
 
-	/* Size of word shifted by cache line size */
-	return (sizeof (int) << dcl_size);
+	/* CTR_DLINE_SIZE() already yields the line size in bytes */
+	return (dcl_size);
 }
 
 void
@@ -108,6 +108,7 @@ cpu_inval_icache(const void *ptr, size_t len)
 		__asm __volatile(
 		    "ic		ialluis	\n"
 		    "dsb	ish	\n"
+		    "isb		\n"
 		    : : : "memory");
 		return;
 	}
