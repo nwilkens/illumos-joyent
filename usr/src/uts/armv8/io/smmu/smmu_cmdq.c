@@ -167,8 +167,10 @@ smmu_cmdq_enqueue(smmu_t *sc, const smmu_cmd_t *cmd)
 		    SMMU_Q_NENT(q)) {
 			break;
 		}
-		if (us >= smmu_cmdq_timeout(sc))
-			return (EIO);
+		if (us >= SMMU_TIMEOUT_US) {
+			return (sc->smmu_cmdq_done < sc->smmu_cmdq_atc_end ?
+			    ETIMEDOUT : EIO);
+		}
 		drv_usecwait(SMMU_POLL_US);
 	}
 
@@ -183,14 +185,19 @@ smmu_cmdq_enqueue(smmu_t *sc, const smmu_cmd_t *cmd)
 /*
  * Issue commands followed by a CMD_SYNC and wait for all of them.
  *
- * With SMMU_CMDF_SLEEP the wait sleeps, without smmu_cmdq_lock, and the
- * caller must be able to block.  SMMU_CMDF_ATC allows for the time an ATS
- * invalidation may take.
+ * With SMMU_CMDF_SLEEP the wait sleeps and the caller must be able to
+ * block; otherwise it spins.  smmu_cmdq_lock is not held between polls
+ * either way.  SMMU_CMDF_ATC allows for the time an ATS invalidation may
+ * take when the caller sleeps; a caller that cannot sleep gets the ordinary
+ * bound, and an invalidation that is still outstanding then counts as
+ * failed.
  *
  * Returns ETIMEDOUT if an ATS invalidation in this batch was not completed
- * by its device, and EINVAL if the SMMU rejected one of its commands; the
- * SMMU carries on in both cases.  Returns EIO, after marking the SMMU
- * failed, if the queue itself has stopped.
+ * by its device, or if the batch was still waiting behind someone else's
+ * when the caller's time ran out, and EINVAL if the SMMU rejected one of
+ * its commands; the SMMU carries on in these cases.  Returns EIO, after
+ * marking the SMMU failed, if the queue itself has stopped.  After any
+ * error the caller cannot assume that its commands took effect.
  */
 int
 smmu_cmdq_submit(smmu_t *sc, const smmu_cmd_t *cmds, uint_t ncmds,
@@ -230,26 +237,29 @@ smmu_cmdq_submit(smmu_t *sc, const smmu_cmd_t *cmds, uint_t ncmds,
 		    sc->smmu_cmdq_done >= batch.sb_end) {
 			break;
 		}
-		if (waited >= smmu_cmdq_timeout(sc)) {
-			err = EIO;
+		if (waited >= ((flags & SMMU_CMDF_SLEEP) ?
+		    smmu_cmdq_timeout(sc) : SMMU_TIMEOUT_US)) {
+			err = (sc->smmu_cmdq_done < sc->smmu_cmdq_atc_end) ?
+			    ETIMEDOUT : EIO;
 			break;
 		}
 
+		/* Other threads can use the queue while this one waits. */
+		mutex_exit(&sc->smmu_cmdq_lock);
 		if (flags & SMMU_CMDF_SLEEP) {
-			mutex_exit(&sc->smmu_cmdq_lock);
 			delay(1);
-			mutex_enter(&sc->smmu_cmdq_lock);
 			waited += drv_hztousec(1);
 		} else {
 			drv_usecwait(SMMU_POLL_US);
 			waited += SMMU_POLL_US;
 		}
+		mutex_enter(&sc->smmu_cmdq_lock);
 	}
 
 	list_remove(&sc->smmu_cmdq_batches, &batch);
-	if (err != 0) {
+	if (err == EIO) {
 		smmu_set_failed(sc);
-	} else if (batch.sb_err != SMMU_CMDQ_ERR_NONE) {
+	} else if (err == 0 && batch.sb_err != SMMU_CMDQ_ERR_NONE) {
 		err = (batch.sb_err == SMMU_CMDQ_ERR_ATC_INV_SYNC) ?
 		    ETIMEDOUT : EINVAL;
 	}
