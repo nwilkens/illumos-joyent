@@ -628,7 +628,16 @@ ASSYM_CREATE = $(GENASSYM) -- \
 SOURCEDEBUG	= $(POUND_SIGN)
 SRCDBGBLD	= $(SOURCEDEBUG:yes=)
 
-$(HAVE_ADJUNCT_PROTO)CSYSROOT	= -_gcc=--sysroot=$(ADJUNCT_PROTO)
+#
+# A cross build takes its headers and libraries from the sysroot named by
+# ADJUNCT_PROTO.  A native build with ADJUNCT_PROTO set searches it in
+# addition to the build machine, as illumos-joyent has always done.
+#
+$(CROSS_BLD)$(HAVE_ADJUNCT_PROTO)CSYSROOT	= -_gcc=--sysroot=$(ADJUNCT_PROTO)
+$(NATIVE_BLD)ADJUNCT_CPPFLAGS	= $(ADJUNCT_PROTO:%=-I%/usr/include)
+$(NATIVE_BLD)ADJUNCT_LDLIBS32	= $(ADJUNCT_PROTO:%=-L%/usr/lib -L%/lib)
+$(NATIVE_BLD)ADJUNCT_LDLIBS64	= \
+	$(ADJUNCT_PROTO:%=-L%/usr/lib/$(MACH64) -L%/lib/$(MACH64))
 
 #
 # These variables are intended ONLY for use by developers to safely pass extra
@@ -685,7 +694,8 @@ DTEXTDOM=-DTEXT_DOMAIN=\"$(TEXT_DOMAIN)\"	# For messaging.
 DTS_ERRNO=-D_TS_ERRNO
 CPPFLAGS.first=	# Please keep empty.  Only lower makefiles should set this.
 CPPFLAGS.master=$(DTEXTDOM) $(DTS_ERRNO) \
-	$(ENVCPPFLAGS1) $(ENVCPPFLAGS2) $(ENVCPPFLAGS3) $(ENVCPPFLAGS4)
+	$(ENVCPPFLAGS1) $(ENVCPPFLAGS2) $(ENVCPPFLAGS3) $(ENVCPPFLAGS4) \
+	$(ADJUNCT_CPPFLAGS)
 CPPFLAGS.native=-I$(NATIVE_ADJUNCT)/include
 # In most places, assignments to these macros should be appended with +=
 # (CPPFLAGS.first allows values to be prepended to CPPFLAGS).
@@ -779,12 +789,14 @@ MAPFILE.INT =		mapfile-intf
 # assignments.
 #
 LDLIBS32 =	$(ENVLDLIBS1) $(ENVLDLIBS2) $(ENVLDLIBS3)
+LDLIBS32 +=	$(ADJUNCT_LDLIBS32)
 LDLIBS.cmd =	$(LDLIBS32)
 LDLIBS.lib =	$(LDLIBS32)
 
 LDLIBS64 =	$(ENVLDLIBS1:%=%/$(MACH64)) \
 		$(ENVLDLIBS2:%=%/$(MACH64)) \
 		$(ENVLDLIBS3:%=%/$(MACH64))
+LDLIBS64 +=	$(ADJUNCT_LDLIBS64)
 
 # XXXARM: We're not multilib, so these both go to the same place, but this
 # needs to be managed more tidily
@@ -985,7 +997,7 @@ ZGUIDANCE=	-Wl,-zguidance
 ZFATALWARNINGS=	-Wl,-zfatal-warnings
 ZASLR=		-Wl,-zaslr
 
-$(HAVE_ADJUNCT_PROTO)ZSYSROOT=	-Wl,-zsysroot=$(ADJUNCT_PROTO)
+$(CROSS_BLD)$(HAVE_ADJUNCT_PROTO)ZSYSROOT=	-Wl,-zsysroot=$(ADJUNCT_PROTO)
 
 GSHARED=	-shared
 CCMT=		-mt
