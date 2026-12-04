@@ -70,6 +70,12 @@ typedef struct smmu_queue {
 /* The index and the wrap bit above it. */
 #define	SMMU_Q_PTR(q, p)	((p) & ((SMMU_Q_NENT(q) << 1) - 1))
 
+/* A range of StreamIDs, inclusive. */
+typedef struct smmu_range {
+	uint32_t		sr_first;
+	uint32_t		sr_last;
+} smmu_range_t;
+
 typedef struct smmu_ratelimit {
 	clock_t			srl_start;
 	uint_t			srl_logged;
@@ -80,8 +86,7 @@ typedef enum smmu_flags {
 	SMMU_F_COHERENT		= 1 << 0,
 	SMMU_F_STRTAB_2LVL	= 1 << 1,
 	SMMU_F_INTR_ALLOC	= 1 << 2,
-	SMMU_F_WEDGED		= 1 << 3,
-	SMMU_F_ENABLED		= 1 << 4
+	SMMU_F_ENABLED		= 1 << 3
 } smmu_flags_t;
 
 #define	SMMU_NINTR		2
@@ -105,12 +110,15 @@ struct smmu {
 	uint32_t		smmu_fw_cr0;
 	uint32_t		smmu_fw_gbpa;
 	uint32_t		smmu_cr0;
+	boolean_t		smmu_wedged;
 	uint64_t		smmu_ste1;
 
 	ddi_intr_handle_t	smmu_intr[SMMU_NINTR];
 	uint_t			smmu_nintr_added;
 
 	kmutex_t		smmu_strtab_lock;
+	smmu_range_t		*smmu_ranges;
+	uint_t			smmu_nranges;
 	smmu_dma_t		smmu_strtab;
 	uint_t			smmu_strtab_log2;
 	uint32_t		smmu_nl2;

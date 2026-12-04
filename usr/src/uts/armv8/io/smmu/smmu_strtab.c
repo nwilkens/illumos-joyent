@@ -52,31 +52,66 @@
 #define	SMMU_L2_SIZE		(SMMU_L2_NENT * SMMU_STE_SIZE)
 
 /*
- * The last StreamID of an IORT range that this SMMU can express, or B_FALSE
- * if none of the range can be.
+ * Build the sorted, merged list of the StreamID ranges that the IORT routes
+ * to this SMMU, clipped to the StreamIDs the SMMU can express.
  */
-static boolean_t
-smmu_stream_clamp(smmu_t *sc, const acpidev_iort_stream_t *st, uint32_t *lastp)
+static void
+smmu_ranges_init(smmu_t *sc)
 {
+	const acpidev_iort_stream_t *st;
 	uint32_t max = (sc->smmu_sid_bits >= 32) ? UINT32_MAX :
 	    (1U << sc->smmu_sid_bits) - 1;
+	smmu_range_t *r;
+	uint_t nstreams = 0, n = 0, m = 0;
 
-	if (st->ais_sid_first > max)
-		return (B_FALSE);
+	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next)
+		nstreams++;
+	if (nstreams == 0)
+		return;
 
-	*lastp = MIN(st->ais_sid_last, max);
-	return (B_TRUE);
+	r = kmem_zalloc(nstreams * sizeof (*r), KM_SLEEP);
+	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next) {
+		uint_t i;
+
+		if (st->ais_sid_first > max) {
+			dev_err(sc->smmu_dip, CE_WARN, "streams 0x%x-0x%x "
+			    "are beyond the %u StreamID bits of this SMMU",
+			    st->ais_sid_first, st->ais_sid_last,
+			    sc->smmu_sid_bits);
+			continue;
+		}
+
+		for (i = n; i > 0 && r[i - 1].sr_first > st->ais_sid_first; i--)
+			r[i] = r[i - 1];
+		r[i].sr_first = st->ais_sid_first;
+		r[i].sr_last = MIN(st->ais_sid_last, max);
+		n++;
+	}
+
+	for (uint_t i = 1; i < n; i++) {
+		if (r[i].sr_first <= r[m].sr_last ||
+		    r[i].sr_first - r[m].sr_last == 1) {
+			r[m].sr_last = MAX(r[m].sr_last, r[i].sr_last);
+		} else {
+			r[++m] = r[i];
+		}
+	}
+
+	if (n != 0) {
+		sc->smmu_nranges = m + 1;
+		sc->smmu_ranges = kmem_alloc(sc->smmu_nranges * sizeof (*r),
+		    KM_SLEEP);
+		bcopy(r, sc->smmu_ranges, sc->smmu_nranges * sizeof (*r));
+	}
+	kmem_free(r, nstreams * sizeof (*r));
 }
 
 boolean_t
 smmu_sid_mapped(smmu_t *sc, uint32_t sid)
 {
-	const acpidev_iort_stream_t *st;
-	uint32_t last;
-
-	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next) {
-		if (smmu_stream_clamp(sc, st, &last) &&
-		    sid >= st->ais_sid_first && sid <= last) {
+	for (uint_t i = 0; i < sc->smmu_nranges; i++) {
+		if (sid >= sc->smmu_ranges[i].sr_first &&
+		    sid <= sc->smmu_ranges[i].sr_last) {
 			return (B_TRUE);
 		}
 	}
@@ -151,15 +186,12 @@ smmu_l2_alloc(smmu_t *sc, uint32_t idx)
 static int
 smmu_strtab_populate(smmu_t *sc)
 {
-	const acpidev_iort_stream_t *st;
-	uint32_t last;
 	int err;
 
-	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next) {
-		if (!smmu_stream_clamp(sc, st, &last))
-			continue;
+	for (uint_t i = 0; i < sc->smmu_nranges; i++) {
+		const smmu_range_t *r = &sc->smmu_ranges[i];
 
-		for (uint64_t sid = st->ais_sid_first; sid <= last; sid++) {
+		for (uint64_t sid = r->sr_first; sid <= r->sr_last; sid++) {
 			volatile uint64_t *ste;
 
 			if ((sc->smmu_flags & SMMU_F_STRTAB_2LVL) &&
@@ -170,9 +202,8 @@ smmu_strtab_populate(smmu_t *sc)
 
 			ste = smmu_ste(sc, sid);
 			VERIFY3P(ste, !=, NULL);
-			if ((ste[0] & SMMU_STE0_VALID) == 0)
-				sc->smmu_nbypass++;
 			smmu_ste_write(sc, ste, SMMU_STREAM_BYPASS);
+			sc->smmu_nbypass++;
 		}
 	}
 
@@ -187,31 +218,27 @@ smmu_strtab_populate(smmu_t *sc)
 int
 smmu_strtab_alloc(smmu_t *sc)
 {
-	const acpidev_iort_stream_t *st;
-	uint32_t maxsid = 0, last;
+	uint32_t maxsid = 0;
 	uint64_t nsids = 0;
 	size_t size;
 	uint_t bits;
 	int err;
 
-	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next) {
-		if (!smmu_stream_clamp(sc, st, &last)) {
-			dev_err(sc->smmu_dip, CE_WARN, "streams 0x%x-0x%x "
-			    "are beyond the %u StreamID bits of this SMMU",
-			    st->ais_sid_first, st->ais_sid_last,
-			    sc->smmu_sid_bits);
-			continue;
-		}
-		maxsid = MAX(maxsid, last);
-		nsids += (uint64_t)last - st->ais_sid_first + 1;
+	smmu_ranges_init(sc);
+
+	for (uint_t i = 0; i < sc->smmu_nranges; i++) {
+		const smmu_range_t *r = &sc->smmu_ranges[i];
+
+		maxsid = r->sr_last;
+		nsids += (uint64_t)r->sr_last - r->sr_first + 1;
 	}
 
-	/* Ranges that overlap count twice; this bounds the work as well. */
 	if (nsids > SMMU_STRTAB_MAXSTREAMS) {
 		dev_err(sc->smmu_dip, CE_WARN, "the IORT routes %" PRIu64
 		    " stream IDs to this SMMU; at most %" PRIu64 " are "
 		    "supported", nsids, (uint64_t)SMMU_STRTAB_MAXSTREAMS);
-		return (ENOTSUP);
+		err = ENOTSUP;
+		goto fail;
 	}
 
 	bits = MAX(highbit(maxsid), 1);
@@ -232,7 +259,7 @@ smmu_strtab_alloc(smmu_t *sc)
 	sc->smmu_strtab_log2 = bits;
 	if ((err = smmu_dma_alloc(sc, size, MAX(size, 64),
 	    &sc->smmu_strtab)) != 0) {
-		return (err);
+		goto fail;
 	}
 
 	if (sc->smmu_flags & SMMU_F_STRTAB_2LVL) {
@@ -240,15 +267,17 @@ smmu_strtab_alloc(smmu_t *sc)
 		    KM_SLEEP);
 	}
 
-	if ((err = smmu_strtab_populate(sc)) != 0)
-		smmu_strtab_free(sc);
-
-	return (err);
+	if ((err = smmu_strtab_populate(sc)) == 0)
+		return (0);
+	goto fail;
 
 toobig:
 	dev_err(sc->smmu_dip, CE_WARN, "a stream table for %u StreamID bits "
 	    "is not supported", bits);
-	return (ENOTSUP);
+	err = ENOTSUP;
+fail:
+	smmu_strtab_free(sc);
+	return (err);
 }
 
 void
@@ -259,6 +288,13 @@ smmu_strtab_free(smmu_t *sc)
 			smmu_dma_free(&sc->smmu_l2[i]);
 		kmem_free(sc->smmu_l2, sc->smmu_nl2 * sizeof (smmu_dma_t));
 		sc->smmu_l2 = NULL;
+	}
+
+	if (sc->smmu_ranges != NULL) {
+		kmem_free(sc->smmu_ranges,
+		    sc->smmu_nranges * sizeof (smmu_range_t));
+		sc->smmu_ranges = NULL;
+		sc->smmu_nranges = 0;
 	}
 
 	smmu_dma_free(&sc->smmu_strtab);

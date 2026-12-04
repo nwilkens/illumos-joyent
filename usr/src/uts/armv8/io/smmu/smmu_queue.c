@@ -173,6 +173,10 @@ smmu_cmdq_error(smmu_t *sc)
 	ASSERT(MUTEX_HELD(&sc->smmu_cmdq_lock));
 
 	mutex_enter(&sc->smmu_gerr_lock);
+	if (sc->smmu_wedged) {
+		mutex_exit(&sc->smmu_gerr_lock);
+		return (B_FALSE);
+	}
 	gerrorn = smmu_read32(sc, SMMU_GERRORN);
 	if (((smmu_read32(sc, SMMU_GERROR) ^ gerrorn) &
 	    SMMU_GERROR_CMDQ_ERR) == 0) {
@@ -310,28 +314,23 @@ smmu_evtq_pass(smmu_t *sc)
 {
 	smmu_queue_t *q = &sc->smmu_evtq;
 	uint32_t prod, pending, n;
-	boolean_t discard;
 
 	ASSERT(MUTEX_HELD(&sc->smmu_evtq_lock));
 
-	/*
-	 * After EVENTQ_ABT_ERR the SMMU may have advanced PROD past records
-	 * that it failed to write.
-	 */
-	discard = (atomic_swap_uint(&sc->smmu_evtq_abt, 0) != 0);
+	if (sc->smmu_wedged)
+		return;
 
 	prod = smmu_read32(sc, SMMU_EVENTQ_PROD);
 	membar_consumer();
 	pending = MIN(SMMU_Q_PTR(q, prod - q->sq_cons), SMMU_Q_NENT(q));
 
-	if (discard) {
-		sc->smmu_evtq_discards += pending;
-		q->sq_cons = SMMU_Q_PTR(q, q->sq_cons + pending);
-		pending = 0;
-	}
-
+	/*
+	 * After EVENTQ_ABT_ERR the SMMU may have advanced PROD past records
+	 * that it failed to write, so once the global error handler has
+	 * flagged one, everything up to PROD is dropped unread.
+	 */
 	n = MIN(pending, SMMU_EVTQ_BUDGET);
-	for (uint32_t i = 0; i < n; i++) {
+	for (uint32_t i = 0; i < n && sc->smmu_evtq_abt == 0; i++) {
 		uint64_t evt[SMMU_EVT_WORDS];
 
 		bcopy(q->sq_dma.sd_va +
@@ -341,6 +340,11 @@ smmu_evtq_pass(smmu_t *sc)
 		smmu_event_log(sc, evt);
 	}
 	membar_consumer();
+
+	if (atomic_swap_uint(&sc->smmu_evtq_abt, 0) != 0) {
+		sc->smmu_evtq_discards += SMMU_Q_PTR(q, prod - q->sq_cons);
+		q->sq_cons = SMMU_Q_PTR(q, prod);
+	}
 
 	if ((prod ^ sc->smmu_evtq_ovack) & SMMU_Q_OVFLG) {
 		sc->smmu_evtq_ovack ^= SMMU_Q_OVFLG;
@@ -397,6 +401,9 @@ smmu_gerr_ack(smmu_t *sc)
 	uint32_t gerrorn, active;
 
 	ASSERT(MUTEX_HELD(&sc->smmu_gerr_lock));
+
+	if (sc->smmu_wedged)
+		return (0);
 
 	gerrorn = smmu_read32(sc, SMMU_GERRORN);
 	active = (smmu_read32(sc, SMMU_GERROR) ^ gerrorn) & SMMU_GERROR_ALL;

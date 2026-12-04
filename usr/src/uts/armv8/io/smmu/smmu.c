@@ -52,9 +52,10 @@
  * smmu_enable=0 from the loader overrides /etc/system.
  *
  * smmu_enable_only (boot property, default absent).  A comma separated
- * list of register base addresses, for example
+ * list of register base addresses in hexadecimal, for example
  * "set smmu_enable_only=0x13000000".  When present, smmu_enable applies
- * only to the instances listed.
+ * only to the instances listed.  A list that is not exactly of that form
+ * selects no instance.
  *
  * Policy
  *
@@ -98,7 +99,8 @@
  * the command queue and is held until the commands have completed.
  * smmu_gerr_lock serialises writes to GERRORN.  The order is
  * smmu_strtab_lock, smmu_cmdq_lock, smmu_gerr_lock.  smmu_evtq_lock protects
- * the event queue and is not held with any other lock.  smmu_list_lock
+ * the event queue; it is taken after smmu_gerr_lock where smmu_wedged is
+ * set and is otherwise not held with any other lock.  smmu_list_lock
  * protects the list of instances and is not held with any other lock.
  * Both interrupt handlers take one lock and do a bounded amount of work.
  */
@@ -155,19 +157,25 @@ smmu_wait32(smmu_t *sc, uint32_t off, uint32_t mask, uint32_t val)
 /*
  * Updating a field of CR0 or IRQ_CTRL while an earlier update is pending
  * is unpredictable (IHI 0070, 6.3.9), so after a missing acknowledgement
- * nothing more is written.
+ * nothing more is written.  smmu_wedged is set with both interrupt locks
+ * held so that no handler writes a register after it.
  */
 static int
 smmu_write32_ack(smmu_t *sc, uint32_t off, uint32_t ackoff, uint32_t val)
 {
 	int err;
 
-	if (sc->smmu_flags & SMMU_F_WEDGED)
+	if (sc->smmu_wedged)
 		return (EIO);
 
 	smmu_write32(sc, off, val);
-	if ((err = smmu_wait32(sc, ackoff, UINT32_MAX, val)) != 0)
-		sc->smmu_flags |= SMMU_F_WEDGED;
+	if ((err = smmu_wait32(sc, ackoff, UINT32_MAX, val)) != 0) {
+		mutex_enter(&sc->smmu_gerr_lock);
+		mutex_enter(&sc->smmu_evtq_lock);
+		sc->smmu_wedged = B_TRUE;
+		mutex_exit(&sc->smmu_evtq_lock);
+		mutex_exit(&sc->smmu_gerr_lock);
+	}
 
 	return (err);
 }
@@ -274,36 +282,89 @@ smmu_dma_free(smmu_dma_t *dma)
 	bzero(dma, sizeof (*dma));
 }
 
+/*
+ * Whether base is in a list of the form "0x13000000,0x13800000".  Sets
+ * *validp to B_FALSE if any part of the list is not of that form.
+ */
+static boolean_t
+smmu_base_listed(const char *list, uint64_t base, boolean_t *validp)
+{
+	boolean_t found = B_FALSE;
+	const char *p = list;
+
+	*validp = B_FALSE;
+
+	for (;;) {
+		uint64_t val = 0;
+		uint_t ndigits = 0;
+
+		if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+			p += 2;
+
+		for (; ; p++, ndigits++) {
+			uint_t digit;
+
+			if (*p >= '0' && *p <= '9')
+				digit = *p - '0';
+			else if (*p >= 'a' && *p <= 'f')
+				digit = *p - 'a' + 10;
+			else if (*p >= 'A' && *p <= 'F')
+				digit = *p - 'A' + 10;
+			else
+				break;
+
+			if (ndigits >= 16)
+				return (B_FALSE);
+			val = (val << 4) | digit;
+		}
+
+		if (ndigits == 0)
+			return (B_FALSE);
+		if (val == base)
+			found = B_TRUE;
+		if (*p == '\0')
+			break;
+		if (*p != ',')
+			return (B_FALSE);
+		p++;
+	}
+
+	*validp = B_TRUE;
+	return (found);
+}
+
 static boolean_t
 smmu_enable_wanted(smmu_t *sc)
 {
+	dev_info_t *root = ddi_root_node();
 	boolean_t want = (smmu_enable != 0);
+	boolean_t valid;
 	char *val;
 
-	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
-	    DDI_PROP_DONTPASS, "smmu_enable", &val) == DDI_PROP_SUCCESS) {
+	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "smmu_enable", &val) == DDI_PROP_SUCCESS) {
 		want = (strcmp(val, "1") == 0 || strcmp(val, "true") == 0);
 		ddi_prop_free(val);
 	}
 
-	if (want && ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
-	    DDI_PROP_DONTPASS, "smmu_enable_only", &val) == DDI_PROP_SUCCESS) {
-		const char *p = val;
+	if (!want || !ddi_prop_exists(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "smmu_enable_only")) {
+		return (want);
+	}
 
-		want = B_FALSE;
-		while (*p != '\0') {
-			u_longlong_t base;
-			char *end;
+	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "smmu_enable_only", &val) != DDI_PROP_SUCCESS) {
+		dev_err(sc->smmu_dip, CE_WARN, "smmu_enable_only is not a "
+		    "string; selecting no SMMU");
+		return (B_FALSE);
+	}
 
-			if (ddi_strtoull(p, &end, 16, &base) != 0 || end == p)
-				break;
-			if (base == sc->smmu_iort->aiu_base)
-				want = B_TRUE;
-			if (*end != ',')
-				break;
-			p = end + 1;
-		}
-		ddi_prop_free(val);
+	want = smmu_base_listed(val, sc->smmu_iort->aiu_base, &valid);
+	ddi_prop_free(val);
+	if (!valid) {
+		dev_err(sc->smmu_dip, CE_WARN, "smmu_enable_only is not a "
+		    "list of base addresses; selecting no SMMU");
+		return (B_FALSE);
 	}
 
 	return (want);
@@ -334,10 +395,13 @@ smmu_identify(smmu_t *sc)
 	if (idr1 & SMMU_IDR1_ATTR_TYPES_OVR) {
 		uint32_t gbpa = sc->smmu_fw_gbpa;
 
-		sc->smmu_ste1 |= SMMU_STE1_MEMATTR(SMMU_GBPA_MEMATTR(gbpa)) |
-		    SMMU_STE1_MTCFG(SMMU_GBPA_MTCFG(gbpa)) |
-		    SMMU_STE1_ALLOCCFG(SMMU_GBPA_ALLOCCFG(gbpa)) |
+		sc->smmu_ste1 |= SMMU_STE1_ALLOCCFG(SMMU_GBPA_ALLOCCFG(gbpa)) |
 		    SMMU_STE1_SHCFG(SMMU_GBPA_SHCFG(gbpa));
+		/* STE.MemAttr must be zero unless MTCFG is set. */
+		if (SMMU_GBPA_MTCFG(gbpa) != 0) {
+			sc->smmu_ste1 |= SMMU_STE1_MTCFG(1) |
+			    SMMU_STE1_MEMATTR(SMMU_GBPA_MEMATTR(gbpa));
+		}
 	}
 	if (idr1 & SMMU_IDR1_ATTR_PERMS_OVR) {
 		uint32_t gbpa = sc->smmu_fw_gbpa;
@@ -602,7 +666,7 @@ smmu_hw_disable(smmu_t *sc)
 	(void) smmu_cr0_write(sc, sc->smmu_cr0 & SMMU_CR0_ATSCHK);
 	(void) smmu_cr0_write(sc, 0);
 
-	return ((sc->smmu_flags & SMMU_F_WEDGED) == 0);
+	return (!sc->smmu_wedged);
 }
 
 static int
