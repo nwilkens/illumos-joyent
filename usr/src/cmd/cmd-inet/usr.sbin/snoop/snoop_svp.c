@@ -391,7 +391,7 @@ do_svp_lrm_req(void *data, int len)
 		    " (expected %zu bytes, actual size is %d bytes)",
 		    expected_sz, len);
 	}
-	show_printf("ID Count = %u%s", n, mismatch_str);
+	show_printf("ID Count = %zu%s", n, mismatch_str);
 	if (len != expected_sz)
 		return;
 
