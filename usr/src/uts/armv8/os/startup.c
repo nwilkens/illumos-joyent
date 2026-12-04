@@ -452,6 +452,7 @@ add_physmem_cb(page_t *pp, pfn_t pnum)
 	pp->p_embed = 0;
 	pp->p_share = 0;
 	pp->p_mlentry = 0;
+	pp->p_zoneid = ALL_ZONES;
 }
 
 static void
