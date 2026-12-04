@@ -1057,9 +1057,27 @@ fix_ppb_res(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 	 * request can fail in a window that would hold what the children
 	 * actually need.  Shrink towards that before giving up.
 	 */
+	uint64_t child_mem = pci_bus_res[secbus].mem_size;
+
+	/*
+	 * A host bridge may have no prefetchable space at all.  Prefetchable
+	 * BARs are then placed in ordinary memory, so the bridge's memory
+	 * window has to be sized for them as well.
+	 */
+	if (parbus_pmem == NULL || *parbus_pmem == NULL) {
+		child_mem += pci_bus_res[secbus].pmem_size;
+		mem.size = MAX(mem.size,
+		    P2ROUNDUP(child_mem, PPB_MEM_ALIGNMENT));
+		mem.align = lowerp2(mem.size);
+	}
+
 	for (;;) {
-		uint64_t need = P2ROUNDUP(pci_bus_res[secbus].mem_size,
-		    PPB_MEM_ALIGNMENT);
+		/*
+		 * The sizes gathered during enumeration were doubled to
+		 * leave room for alignment; half of that is what the
+		 * children really occupy.
+		 */
+		uint64_t need = P2ROUNDUP(child_mem / 2, PPB_MEM_ALIGNMENT);
 
 		if (get_parbus_res(pci_bus_res, parbus, secbus,
 		    mem.size, mem.align, RES_MEM, &addr)) {
