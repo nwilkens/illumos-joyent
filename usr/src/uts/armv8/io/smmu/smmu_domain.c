@@ -219,6 +219,7 @@ smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages,
 {
 	smmu_cmd_t cmds[SMMU_TLBI_MAXCMDS];
 	uint32_t sids[SMMU_DOM_MAXATS];
+	hrtime_t start = gethrtime();
 	uint_t n, nsids;
 	int err;
 
@@ -240,8 +241,15 @@ smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages,
 	bcopy(dom->sd_ats, sids, sizeof (sids));
 	mutex_exit(&dom->sd_lock);
 
-	return (smmu_atc_invalidate(dom->sd_sc, sids, nsids, iova, npages,
-	    flags));
+	err = smmu_atc_invalidate(dom->sd_sc, sids, nsids, iova, npages,
+	    flags);
+
+	mutex_enter(&dom->sd_lock);
+	dom->sd_ninval++;
+	dom->sd_inval_max = MAX(dom->sd_inval_max, gethrtime() - start);
+	mutex_exit(&dom->sd_lock);
+
+	return (err);
 }
 
 static int
@@ -550,7 +558,9 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 	if (err == 0) {
 		avl_add(&dom->sd_maps, m);
 		dom->sd_nmaps++;
+		dom->sd_nbinds++;
 		dom->sd_mapped += size;
+		dom->sd_peak = MAX(dom->sd_peak, dom->sd_mapped);
 	} else if (done != 0) {
 		VERIFY0(smmu_pt_unmap(&dom->sd_pt, m->sm_iova, done));
 	}
@@ -639,6 +649,7 @@ smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len,
 	mutex_enter(&dom->sd_lock);
 	avl_remove(&dom->sd_maps, m);
 	dom->sd_nmaps--;
+	dom->sd_nunbinds++;
 	dom->sd_mapped -= m->sm_len;
 	mutex_exit(&dom->sd_lock);
 

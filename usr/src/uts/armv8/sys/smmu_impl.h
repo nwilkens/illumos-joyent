@@ -204,6 +204,11 @@ typedef struct smmu_domain {
 	uint64_t		sd_mapped;
 	uint64_t		sd_maxmaps;
 	uint64_t		sd_maxbytes;
+	uint64_t		sd_peak;
+	uint64_t		sd_nbinds;
+	uint64_t		sd_nunbinds;
+	uint64_t		sd_ninval;
+	hrtime_t		sd_inval_max;
 } smmu_domain_t;
 
 /*

@@ -41,6 +41,7 @@
 #include <sys/ddi_implfuncs.h>
 #include <sys/gic_reg.h>
 #include <sys/kmem.h>
+#include <sys/kstat.h>
 #include <sys/pci.h>
 #include <sys/pci_cfgacc.h>
 #include <sys/pcie.h>
@@ -48,6 +49,7 @@
 #include <sys/sunddi.h>
 #include <sys/sunndi.h>
 #include <sys/sysmacros.h>
+#include <sys/time.h>
 
 /* I/O addresses handed out to a translated stream. */
 #define	SMMU_DEV_IOVA_BASE	0x10000000ULL
@@ -243,6 +245,102 @@ smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
 }
 
 /*
+ * The "stream_<StreamID>" kstat of a translated stream: what its device has
+ * mapped and how long the SMMU and the device took to forget mappings.
+ */
+typedef struct smmu_dev_kstat {
+	kstat_named_t		sdk_maps;
+	kstat_named_t		sdk_mapped_bytes;
+	kstat_named_t		sdk_peak_mapped_bytes;
+	kstat_named_t		sdk_binds;
+	kstat_named_t		sdk_unbinds;
+	kstat_named_t		sdk_invalidations;
+	kstat_named_t		sdk_invalidation_max_us;
+	kstat_named_t		sdk_tables;
+	kstat_named_t		sdk_events;
+} smmu_dev_kstat_t;
+
+typedef struct smmu_dev_stat {
+	smmu_domain_t		*sds_dom;
+	uint32_t		sds_sid;
+} smmu_dev_stat_t;
+
+static int
+smmu_dev_kstat_update(kstat_t *ksp, int rw)
+{
+	smmu_dev_stat_t *sds = ksp->ks_private;
+	smmu_dev_kstat_t *sdk = ksp->ks_data;
+	smmu_domain_t *dom = sds->sds_dom;
+	smmu_t *sc = dom->sd_sc;
+
+	if (rw == KSTAT_WRITE)
+		return (EACCES);
+
+	mutex_enter(&dom->sd_lock);
+	sdk->sdk_maps.value.ui64 = dom->sd_nmaps;
+	sdk->sdk_mapped_bytes.value.ui64 = dom->sd_mapped;
+	sdk->sdk_peak_mapped_bytes.value.ui64 = dom->sd_peak;
+	sdk->sdk_binds.value.ui64 = dom->sd_nbinds;
+	sdk->sdk_unbinds.value.ui64 = dom->sd_nunbinds;
+	sdk->sdk_invalidations.value.ui64 = dom->sd_ninval;
+	sdk->sdk_invalidation_max_us.value.ui64 =
+	    dom->sd_inval_max / (NANOSEC / MICROSEC);
+	sdk->sdk_tables.value.ui64 = dom->sd_pt.spt_ntables;
+	mutex_exit(&dom->sd_lock);
+
+	sdk->sdk_events.value.ui64 = 0;
+	mutex_enter(&sc->smmu_evtq_lock);
+	for (uint_t i = 0; i < SMMU_NFAULTS; i++) {
+		if (sc->smmu_faults[i].sf_count != 0 &&
+		    sc->smmu_faults[i].sf_sid == sds->sds_sid) {
+			sdk->sdk_events.value.ui64 =
+			    sc->smmu_faults[i].sf_count;
+		}
+	}
+	mutex_exit(&sc->smmu_evtq_lock);
+
+	return (0);
+}
+
+static void
+smmu_dev_kstat(smmu_domain_t *dom, uint32_t sid)
+{
+	smmu_dev_kstat_t *sdk;
+	smmu_dev_stat_t *sds;
+	char name[KSTAT_STRLEN];
+	kstat_t *ksp;
+
+	(void) snprintf(name, sizeof (name), "stream_%x", sid);
+	if ((ksp = kstat_create("smmu", ddi_get_instance(dom->sd_sc->smmu_dip),
+	    name, "iommu", KSTAT_TYPE_NAMED,
+	    sizeof (*sdk) / sizeof (kstat_named_t), 0)) == NULL) {
+		return;
+	}
+
+	sdk = ksp->ks_data;
+	kstat_named_init(&sdk->sdk_maps, "maps", KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_mapped_bytes, "mapped_bytes",
+	    KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_peak_mapped_bytes, "peak_mapped_bytes",
+	    KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_binds, "binds", KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_unbinds, "unbinds", KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_invalidations, "invalidations",
+	    KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_invalidation_max_us,
+	    "invalidation_max_us", KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_tables, "tables", KSTAT_DATA_UINT64);
+	kstat_named_init(&sdk->sdk_events, "events", KSTAT_DATA_UINT64);
+
+	sds = kmem_zalloc(sizeof (*sds), KM_SLEEP);
+	sds->sds_dom = dom;
+	sds->sds_sid = sid;
+	ksp->ks_private = sds;
+	ksp->ks_update = smmu_dev_kstat_update;
+	kstat_install(ksp);
+}
+
+/*
  * The translation ID of the ITS that the IORT routes a function's MSIs to.
  */
 static boolean_t
@@ -336,6 +434,7 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	    "MSI doorbells mapped 1:1", sid, dom->sd_asid,
 	    (uint64_t)SMMU_DEV_IOVA_BASE, (uint64_t)SMMU_DEV_IOVA_END - 1,
 	    nrmr, walk.sdw_ndoorbells);
+	smmu_dev_kstat(dom, sid);
 
 	/*
 	 * The SMMU answers translation requests from here on, so the device
