@@ -915,6 +915,7 @@ usr/src/uts/common/io/iwn/if_iwnreg.h
 usr/src/uts/common/io/iwn/if_iwnvar.h
 usr/src/uts/common/io/ixgbe/core/*
 usr/src/uts/common/io/qede/*
+usr/src/uts/common/io/rtge/if_rge*
 usr/src/uts/common/io/sfxge/common/ef10_ev.c
 usr/src/uts/common/io/sfxge/common/ef10_filter.c
 usr/src/uts/common/io/sfxge/common/ef10_impl.h

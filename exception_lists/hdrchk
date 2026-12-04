@@ -367,6 +367,7 @@ usr/src/uts/common/io/igc/core/*
 usr/src/uts/common/io/ixgbe/core/*
 usr/src/uts/common/io/i40e/core/i40e_adminq_cmd.h
 usr/src/uts/common/io/qede/*
+usr/src/uts/common/io/rtge/if_rge*
 usr/src/uts/common/io/udmf/dm9601reg.h
 usr/src/uts/common/io/upf/adm8511reg.h
 usr/src/uts/common/io/urf/rtl8150reg.h

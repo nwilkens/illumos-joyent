@@ -163,6 +163,8 @@ mp_startup_signal(cpuset_t *sp, processorid_t cpuid)
 #define	AMU_STABLE_HZ		(10ULL * 1000 * 1000)	/* 10 MHz */
 #define	AMU_CNTEN_MASK		0x3			/* counters 0 and 1 */
 
+int spark_skip_amu = 1;
+
 static uint64_t
 cpu_freq_from_amu(void)
 {
@@ -174,7 +176,13 @@ cpu_freq_from_amu(void)
 	int stable;
 	int i;
 
-	if (!has_arm_feature(arm_features, ARM_FEAT_AMUv1)) {
+	/*
+	 * XXX SPARK: the AMU register reads below take an undefined
+	 * instruction exception on the DGX Spark although the ID registers
+	 * advertise AMUv1.
+	 */
+	if (spark_skip_amu != 0 ||
+	    !has_arm_feature(arm_features, ARM_FEAT_AMUv1)) {
 		return (0);
 	}
 

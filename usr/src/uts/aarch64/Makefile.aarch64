@@ -385,6 +385,7 @@ DRV_KMODS	+= nge
 DRV_KMODS	+= pcn
 DRV_KMODS	+= qede
 DRV_KMODS	+= rge
+DRV_KMODS	+= rtge
 DRV_KMODS	+= rtls
 DRV_KMODS	+= sfe
 DRV_KMODS	+= sfxge

@@ -55,6 +55,37 @@ dump_exception(uint64_t *regs)
 	_reset();
 }
 
+/*
+ * XXX SPARK DEBUG: arm the SBSA generic watchdog (GTDT control frame
+ * 0x1c041000, 48-bit offset register, 1 GHz counter) so that a boot which
+ * hangs, or simply stays up, resets the machine after two periods.
+ * The DGX Spark is recognised by its framebuffer address.
+ */
+#define	SPARK_FB_PA		0x300000000UL
+#define	SPARK_WDT_CTRL_PA	0x1c041000UL
+#define	SPARK_WDT_PERIOD_S	150UL
+
+static void
+spark_wdt_arm(struct xboot_info *xbi)
+{
+	boot_framebuffer_t *fb = (boot_framebuffer_t *)xbi->bi_framebuffer;
+	volatile uint32_t *wdt = (volatile uint32_t *)SPARK_WDT_CTRL_PA;
+	uint64_t ticks = SPARK_WDT_PERIOD_S * 1000000000UL;
+
+	if (fb == NULL || fb->framebuffer == 0 ||
+	    ((struct efi_fb *)fb->framebuffer)->fb_addr != SPARK_FB_PA)
+		return;
+
+	dboot_printf("spark: watchdog was WCS %x WOR %x:%x IIDR %x\n",
+	    wdt[0], wdt[3], wdt[2], wdt[0xfcc / 4]);
+	wdt[0] = 0;
+	wdt[2] = (uint32_t)ticks;
+	wdt[3] = (uint32_t)(ticks >> 32);
+	wdt[0] = 1;
+	dboot_printf("spark: watchdog now WCS %x WOR %x:%x, reset in %lu s\n",
+	    wdt[0], wdt[3], wdt[2], 2 * SPARK_WDT_PERIOD_S);
+}
+
 void
 exitto(int (*entrypoint)(struct xboot_info *), struct xboot_info *bi)
 {
@@ -65,6 +96,7 @@ exitto(int (*entrypoint)(struct xboot_info *), struct xboot_info *bi)
 	extern struct efi_map_header *efi_map_header;
 
 	efifb = NULL;
+	spark_wdt_arm(bi);
 
 	bi->bi_uefi_memmap = (uint64_t)efi_map_header;
 	bi->bi_phys_installed = (uint64_t)pinstalledp;

@@ -257,6 +257,15 @@ init_physmem(void)
 			(void) memlist_delete_span(addr, size, &prsvdlistp);
 			if (!memlist_find(pldriolistp, addr))
 				memlist_add_span(addr, size, &pldriolistp);
+			/*
+			 * XXX SPARK DEBUG: map the SBSA watchdog control
+			 * frame for spark_wdt_arm().
+			 */
+			if (fb->fb_addr == 0x300000000UL &&
+			    !memlist_find(pldriolistp, 0x1c041000UL)) {
+				memlist_add_span(0x1c041000UL, MMU_PAGESIZE,
+				    &pldriolistp);
+			}
 		}
 	}
 
