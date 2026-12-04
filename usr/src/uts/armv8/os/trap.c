@@ -54,6 +54,7 @@
 #include <sys/promif.h>
 #include <sys/fault.h>
 #include <sys/procfs.h>
+#include <sys/brand.h>
 #include <sys/fp.h>
 #include <sys/contract/process_impl.h>
 #include <sys/aio_impl.h>
@@ -666,6 +667,21 @@ trap(uint16_t ec, uint64_t esr, caddr_t addr, struct regs *rp)
 		case T_INSTRUCTION_ABORT:
 		case T_DATA_ABORT:
 			ASSERT(!(curthread->t_flag & T_WATCHPT));
+
+			/*
+			 * Allow the brand to interpose on invalid memory
+			 * accesses prior to running the native pagefault
+			 * handler.  If this brand hook returns zero, it was
+			 * able to handle the fault completely.  Otherwise,
+			 * drive on and call pagefault().
+			 */
+			if (PROC_IS_BRANDED(p) &&
+			    BROP(p)->b_pagefault != NULL &&
+			    BROP(p)->b_pagefault(p, lwp, addr, fault_type,
+			    rw) == 0) {
+				goto out;
+			}
+
 			res = pagefault(addr, fault_type, rw, 0);
 
 			if (res == 0 ||

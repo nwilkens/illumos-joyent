@@ -59,6 +59,7 @@
 
 	.data
 .unexpected_exception:	.asciz "unexpected exception type, esr=%lx"
+.brand_syscall:	.asciz "lwp_brand_syscall is not implemented on aarch64"
 
 #define UNEXPECTED()				\
 	clrex;					\
@@ -282,6 +283,10 @@ SET_SIZE(from_lower_el_aarch32_error)
 	THREADP(x21)	// x21 <- thread
 	ldr	x1, [x21, #T_LWP]	// x1 <- lwp
 
+	// XXXARM: the brand syscall interposer is not implemented
+	ldr	x9, [x1, #LWP_BRAND_SYSCALL]
+	cbnz	x9, _syscall_brand
+
 	// lwp->lwp_state = LWP_SYS
 	mov	w10, #LWP_SYS
 	strb	w10, [x1, #LWP_STATE]
@@ -392,6 +397,11 @@ _syscall_pre:
 	cbnz	w0, _syscall_post_call
 	ldrh	w20, [x21, #T_SYSNUM]
 	b	_syscall_invoke
+
+_syscall_brand:
+	adrp	x0, .brand_syscall
+	add	x0, x0, :lo12:.brand_syscall
+	bl	panic
 
 _syscall_ill:
 	bl	nosys
