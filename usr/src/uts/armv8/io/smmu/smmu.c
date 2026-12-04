@@ -468,7 +468,7 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 		return (DDI_FAILURE);
 	}
 
-	mutex_init(&sc->smmu_strtab_lock, NULL, MUTEX_DRIVER, NULL);
+	smmu_strtab_init(sc);
 	mutex_init(&sc->smmu_cmdq_lock, NULL, MUTEX_DRIVER, NULL);
 	list_create(&sc->smmu_cmdq_batches, sizeof (smmu_batch_t),
 	    offsetof(smmu_batch_t, sb_node));
@@ -484,8 +484,8 @@ smmu_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	if (!smmu_enable_wanted(sc)) {
 		dev_err(dip, CE_CONT, "?not selected by smmu_enable: the "
 		    "SMMU is left as the firmware configured it\n");
-	} else {
-		(void) smmu_bringup(sc);
+	} else if (smmu_bringup(sc) == 0) {
+		smmu_dev_init(sc);
 	}
 
 	ddi_set_driver_private(dip, sc);

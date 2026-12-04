@@ -30,13 +30,15 @@ typedef struct smmu smmu_t;
 
 /*
  * SMMU_STREAM_INVALID is a stream without a valid stream table entry: its
- * transactions are terminated and reported.  SMMU_STREAM_ABORT terminates
+ * transactions are terminated and reported.  SMMU_STREAM_TRANSLATE is a
+ * stream attached to a translation domain.  SMMU_STREAM_ABORT terminates
  * them without a report.
  */
 typedef enum smmu_stream_state {
 	SMMU_STREAM_INVALID,
 	SMMU_STREAM_ABORT,
-	SMMU_STREAM_BYPASS
+	SMMU_STREAM_BYPASS,
+	SMMU_STREAM_TRANSLATE
 } smmu_stream_state_t;
 
 extern int smmu_pci_lookup(uint32_t, uint8_t, uint8_t, uint8_t, smmu_t **,

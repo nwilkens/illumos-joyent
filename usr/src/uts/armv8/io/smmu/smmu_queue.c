@@ -157,9 +157,34 @@ smmu_event_log(smmu_t *sc, const uint64_t *evt)
 {
 	uint8_t type = SMMU_EVT_0_TYPE(evt[0]);
 	uint64_t addr = evt[2];
+	clock_t window = sc->smmu_evtq_rl.srl_start;
+	boolean_t log;
 
 	sc->smmu_events++;
-	if (!smmu_ratelimit(sc, &sc->smmu_evtq_rl, "event"))
+	for (uint_t i = 0; i < SMMU_NFAULTS; i++) {
+		smmu_fault_t *sf = &sc->smmu_faults[i];
+
+		if (sf->sf_count == 0 || sf->sf_sid == SMMU_EVT_0_SID(evt[0])) {
+			sf->sf_sid = SMMU_EVT_0_SID(evt[0]);
+			sf->sf_count++;
+			break;
+		}
+	}
+
+	/* Each new logging window starts with the totals per stream. */
+	log = smmu_ratelimit(sc, &sc->smmu_evtq_rl, "event");
+	if (window != sc->smmu_evtq_rl.srl_start) {
+		for (uint_t i = 0; i < SMMU_NFAULTS; i++) {
+			smmu_fault_t *sf = &sc->smmu_faults[i];
+
+			if (sf->sf_count == sf->sf_reported)
+				continue;
+			dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: %" PRIu64
+			    " events so far", sf->sf_sid, sf->sf_count);
+			sf->sf_reported = sf->sf_count;
+		}
+	}
+	if (!log)
 		return;
 
 	if (type == SMMU_EVT_F_STE_FETCH || type == SMMU_EVT_F_CD_FETCH ||

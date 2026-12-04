@@ -282,6 +282,12 @@ extern "C" {
 #define	SMMU_STE0_CONFIG_S2_TRANS	(0x6ULL << 1)
 #define	SMMU_STE0_CONFIG_ALL_TRANS	(0x7ULL << 1)
 
+#define	SMMU_STE0_S1CONTEXTPTR		0x000fffffffffffc0ULL
+
+#define	SMMU_STE1_S1CIR_WBRA		(0x1ULL << 2)
+#define	SMMU_STE1_S1COR_WBRA		(0x1ULL << 4)
+#define	SMMU_STE1_S1CSH_IS		(0x3ULL << 6)
+#define	SMMU_STE1_S1STALLD		(1ULL << 27)
 #define	SMMU_STE1_EATS			(0x3ULL << 28)
 #define	SMMU_STE1_EATS_ABORT		(0x0ULL << 28)
 #define	SMMU_STE1_MEMATTR(n)		((uint64_t)(n) << 32)

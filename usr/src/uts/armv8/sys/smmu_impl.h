@@ -187,11 +187,28 @@ typedef struct smmu_domain {
 	uint64_t		sd_len;
 	avl_tree_t		sd_maps;
 	list_t			sd_resv;
+	uint_t			sd_nstreams;
 	uint64_t		sd_nmaps;
 	uint64_t		sd_mapped;
 	uint64_t		sd_maxmaps;
 	uint64_t		sd_maxbytes;
 } smmu_domain_t;
+
+/* A stream that is attached to a domain. */
+typedef struct smmu_attach {
+	avl_node_t		sa_node;
+	uint32_t		sa_sid;
+	smmu_domain_t		*sa_dom;
+} smmu_attach_t;
+
+/* Event counts for the first streams that raise events. */
+#define	SMMU_NFAULTS		8
+
+typedef struct smmu_fault {
+	uint32_t		sf_sid;
+	uint64_t		sf_count;
+	uint64_t		sf_reported;
+} smmu_fault_t;
 
 typedef struct smmu_ratelimit {
 	clock_t			srl_start;
@@ -236,6 +253,7 @@ struct smmu {
 	uint_t			smmu_nintr_added;
 
 	kmutex_t		smmu_strtab_lock;
+	avl_tree_t		smmu_attached;
 	smmu_range_t		*smmu_ranges;
 	uint_t			smmu_nranges;
 	smmu_dma_t		smmu_strtab;
@@ -270,6 +288,7 @@ struct smmu {
 	uint64_t		smmu_evtq_discards;
 	uint64_t		smmu_evtq_overflows;
 	uint64_t		smmu_events;
+	smmu_fault_t		smmu_faults[SMMU_NFAULTS];
 };
 
 extern uint32_t smmu_read32(smmu_t *, uint32_t);
@@ -311,6 +330,12 @@ extern int smmu_dom_map_identity(smmu_domain_t *, uint64_t, uint64_t,
 extern int smmu_dom_map(smmu_domain_t *, uint64_t, uint64_t, smmu_prot_t,
     const smmu_iova_req_t *, uint64_t *);
 extern int smmu_dom_unmap(smmu_domain_t *, uint64_t, uint64_t);
+extern int smmu_dom_stream_hold(smmu_domain_t *);
+extern void smmu_dom_stream_rele(smmu_domain_t *);
+extern int smmu_stream_attach(smmu_t *, uint32_t, smmu_domain_t *);
+extern int smmu_stream_detach(smmu_t *, uint32_t, smmu_stream_state_t);
+extern void smmu_strtab_init(smmu_t *);
+extern void smmu_dev_init(smmu_t *);
 
 extern int smmu_strtab_alloc(smmu_t *);
 extern void smmu_strtab_free(smmu_t *);

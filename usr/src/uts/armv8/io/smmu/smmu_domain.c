@@ -38,8 +38,6 @@
  * SMMUv3 translation domains: an address space for one device, made of an
  * ASID, a context descriptor, stage 1 tables and an arena of I/O addresses.
  *
- * Nothing here changes a stream table entry yet, so no device uses a domain.
- *
  * sd_lock protects the tables, the tree of mappings and the counters.  It
  * is not held while commands are issued; sd_refs counts the operations in
  * progress so that smmu_dom_destroy() can wait for them.  An I/O address
@@ -221,9 +219,33 @@ smmu_dom_rele(smmu_domain_t *dom)
 }
 
 /*
- * Fails with EBUSY while anything is mapped with smmu_dom_map(), which
- * includes a mapping whose invalidation failed.  If the SMMU cannot be told
- * to forget the domain, the domain is not freed.
+ * A stream that attaches keeps the domain from being destroyed.
+ */
+int
+smmu_dom_stream_hold(smmu_domain_t *dom)
+{
+	mutex_enter(&dom->sd_lock);
+	if (dom->sd_dying) {
+		mutex_exit(&dom->sd_lock);
+		return (ENXIO);
+	}
+	dom->sd_nstreams++;
+	mutex_exit(&dom->sd_lock);
+	return (0);
+}
+
+void
+smmu_dom_stream_rele(smmu_domain_t *dom)
+{
+	mutex_enter(&dom->sd_lock);
+	dom->sd_nstreams--;
+	mutex_exit(&dom->sd_lock);
+}
+
+/*
+ * Fails with EBUSY while a stream is attached or anything is mapped with
+ * smmu_dom_map(), which includes a mapping whose invalidation failed.  If
+ * the SMMU cannot be told to forget the domain, the domain is not freed.
  */
 int
 smmu_dom_destroy(smmu_domain_t *dom)
@@ -239,7 +261,7 @@ smmu_dom_destroy(smmu_domain_t *dom)
 	dom->sd_dying = B_TRUE;
 	while (dom->sd_refs != 0)
 		cv_wait(&dom->sd_cv, &dom->sd_lock);
-	if (dom->sd_nmaps != 0) {
+	if (dom->sd_nmaps != 0 || dom->sd_nstreams != 0) {
 		dom->sd_dying = B_FALSE;
 		mutex_exit(&dom->sd_lock);
 		return (EBUSY);

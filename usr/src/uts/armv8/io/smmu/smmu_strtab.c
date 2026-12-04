@@ -325,10 +325,39 @@ smmu_stream_get(smmu_t *sc, uint32_t sid, smmu_stream_state_t *statep)
 		*statep = SMMU_STREAM_INVALID;
 	else if ((w0 & SMMU_STE0_CONFIG) == SMMU_STE0_CONFIG_BYPASS)
 		*statep = SMMU_STREAM_BYPASS;
+	else if ((w0 & SMMU_STE0_CONFIG) == SMMU_STE0_CONFIG_S1_TRANS)
+		*statep = SMMU_STREAM_TRANSLATE;
 	else
 		*statep = SMMU_STREAM_ABORT;
 
 	return (0);
+}
+
+static int
+smmu_attach_cmp(const void *a, const void *b)
+{
+	const smmu_attach_t *aa = a, *ab = b;
+
+	if (aa->sa_sid < ab->sa_sid)
+		return (-1);
+	return (aa->sa_sid > ab->sa_sid);
+}
+
+void
+smmu_strtab_init(smmu_t *sc)
+{
+	mutex_init(&sc->smmu_strtab_lock, NULL, MUTEX_DRIVER, NULL);
+	avl_create(&sc->smmu_attached, smmu_attach_cmp, sizeof (smmu_attach_t),
+	    offsetof(smmu_attach_t, sa_node));
+}
+
+static smmu_attach_t *
+smmu_attach_find(smmu_t *sc, uint32_t sid)
+{
+	smmu_attach_t key = { .sa_sid = sid };
+
+	ASSERT(MUTEX_HELD(&sc->smmu_strtab_lock));
+	return (avl_find(&sc->smmu_attached, &key, NULL));
 }
 
 /*
@@ -361,12 +390,166 @@ smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 		mutex_exit(&sc->smmu_strtab_lock);
 		return (EINVAL);
 	}
+	if (smmu_attach_find(sc, sid) != NULL) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		return (EBUSY);
+	}
 
 	smmu_ste_write(sc, ste, state);
 	if (smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
 	    SMMU_CMD_CFGI_1_LEAF) != 0) {
 		smmu_set_failed(sc);
 		err = EIO;
+	}
+	mutex_exit(&sc->smmu_strtab_lock);
+
+	if (err == 0) {
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: %s", sid,
+		    state == SMMU_STREAM_BYPASS ? "bypass" : "abort");
+	}
+
+	return (err);
+}
+
+/*
+ * Make the stream abort, which is one store to a valid entry, and have the
+ * SMMU reload the entry.  Every change to a translated stream goes through
+ * this state, so the SMMU never sees an entry that mixes two
+ * configurations.
+ */
+static int
+smmu_ste_abort(smmu_t *sc, uint32_t sid, volatile uint64_t *ste)
+{
+	ste[0] = SMMU_STE0_VALID | SMMU_STE0_CONFIG_ABORT;
+	smmu_sync_stores();
+
+	if (smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
+	    SMMU_CMD_CFGI_1_LEAF) != 0) {
+		smmu_set_failed(sc);
+		return (EIO);
+	}
+
+	return (0);
+}
+
+/*
+ * Translate a stream through a domain of this SMMU: stage 1 with the
+ * domain's one context descriptor, faults terminated, ATS refused.  The
+ * stream aborts while it changes over.  On failure it is left aborting.
+ */
+int
+smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
+{
+	const smmu_cmd_t cmds[] = {
+		{ { SMMU_CMD_CFGI_CD | SMMU_CMD_0_SID(sid),
+		    SMMU_CMD_CFGI_1_LEAF } },
+		{ { SMMU_CMD_CFGI_STE | SMMU_CMD_0_SID(sid),
+		    SMMU_CMD_CFGI_1_LEAF } }
+	};
+	uint64_t w1 = SMMU_STE1_S1CIR_WBRA | SMMU_STE1_S1COR_WBRA |
+	    SMMU_STE1_S1CSH_IS | SMMU_STE1_EATS_ABORT;
+	volatile uint64_t *ste;
+	smmu_attach_t *sa;
+	int err;
+
+	if (!(sc->smmu_flags & SMMU_F_ENABLED))
+		return (ENXIO);
+	if (dom->sd_sc != sc || !smmu_sid_mapped(sc, sid))
+		return (EINVAL);
+
+	/* Stalling is turned off where the SMMU would otherwise allow it. */
+	if (SMMU_IDR0_STALL_MODEL(sc->smmu_idr0) == 0)
+		w1 |= SMMU_STE1_S1STALLD;
+
+	sa = kmem_zalloc(sizeof (*sa), KM_SLEEP);
+	sa->sa_sid = sid;
+	sa->sa_dom = dom;
+
+	mutex_enter(&sc->smmu_strtab_lock);
+	if (smmu_has_failed(sc)) {
+		err = EIO;
+	} else if ((ste = smmu_ste(sc, sid)) == NULL) {
+		err = EINVAL;
+	} else if (smmu_attach_find(sc, sid) != NULL) {
+		err = EBUSY;
+	} else {
+		err = smmu_dom_stream_hold(dom);
+	}
+	if (err != 0) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		kmem_free(sa, sizeof (*sa));
+		return (err);
+	}
+
+	if ((err = smmu_ste_abort(sc, sid, ste)) == 0) {
+		ste[1] = w1;
+		for (uint_t i = 2; i < SMMU_STE_WORDS; i++)
+			ste[i] = 0;
+		smmu_sync_stores();
+		ste[0] = SMMU_STE0_VALID | SMMU_STE0_CONFIG_S1_TRANS |
+		    (dom->sd_cd.sd_pa & SMMU_STE0_S1CONTEXTPTR);
+		smmu_sync_stores();
+
+		if (smmu_cmdq_submit(sc, cmds, ARRAY_SIZE(cmds), 0) != 0) {
+			smmu_set_failed(sc);
+			err = EIO;
+		}
+	}
+
+	if (err == 0) {
+		avl_add(&sc->smmu_attached, sa);
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: stage 1 "
+		    "translation, ASID %u", sid, dom->sd_asid);
+	} else {
+		smmu_dom_stream_rele(dom);
+		kmem_free(sa, sizeof (*sa));
+	}
+	mutex_exit(&sc->smmu_strtab_lock);
+
+	return (err);
+}
+
+/*
+ * Take a stream out of its domain and leave it aborting or in bypass.
+ */
+int
+smmu_stream_detach(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
+{
+	volatile uint64_t *ste;
+	smmu_attach_t *sa;
+	int err;
+
+	if (state != SMMU_STREAM_ABORT && state != SMMU_STREAM_BYPASS)
+		return (EINVAL);
+
+	mutex_enter(&sc->smmu_strtab_lock);
+	if (smmu_has_failed(sc)) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		return (EIO);
+	}
+	if ((sa = smmu_attach_find(sc, sid)) == NULL ||
+	    (ste = smmu_ste(sc, sid)) == NULL) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		return (EINVAL);
+	}
+
+	err = smmu_ste_abort(sc, sid, ste);
+	if (err == 0 && state == SMMU_STREAM_BYPASS) {
+		smmu_ste_write(sc, ste, state);
+		if (smmu_cmdq_issue(sc,
+		    SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
+		    SMMU_CMD_CFGI_1_LEAF) != 0) {
+			smmu_set_failed(sc);
+			err = EIO;
+		}
+	}
+
+	if (err == 0) {
+		avl_remove(&sc->smmu_attached, sa);
+		smmu_dom_stream_rele(sa->sa_dom);
+		kmem_free(sa, sizeof (*sa));
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: %s", sid,
+		    state == SMMU_STREAM_BYPASS ? "bypass" : "abort");
 	}
 	mutex_exit(&sc->smmu_strtab_lock);
 
