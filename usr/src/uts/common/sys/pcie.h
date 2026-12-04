@@ -804,6 +804,21 @@ extern "C" {
 #define	PCIE_ARI_MAX_FUNCTIONS		0x100
 
 /*
+ * Address Translation Services (ATS) Capability Offsets
+ */
+#define	PCIE_ATS_HDR	0x0		/* Enhanced Capability Header */
+#define	PCIE_ATS_CAP	0x4		/* ATS Capability Register */
+#define	PCIE_ATS_CTL	0x6		/* ATS Control Register */
+
+#define	PCIE_ATS_CAP_INVQ_DEPTH_MASK	0x001f
+#define	PCIE_ATS_CAP_PAGE_ALIGNED	0x0020
+#define	PCIE_ATS_CAP_GLOBAL_INV		0x0040
+#define	PCIE_ATS_CAP_RELAXED_ORDER	0x0080
+
+#define	PCIE_ATS_CTL_STU_MASK		0x001f
+#define	PCIE_ATS_CTL_EN			0x8000
+
+/*
  * PCIe Device 3 Extended Capability Header (PCIE_EXT_CAP_ID_DEV3)
  */
 #define	PCIE_DEVCAP3		0x04
