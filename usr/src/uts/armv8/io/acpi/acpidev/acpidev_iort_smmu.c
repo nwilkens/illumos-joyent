@@ -47,9 +47,25 @@
 
 #define	IORT_PCI_RID_MAX	0xffff
 
+/* Bounds the pairwise check of requester ID ranges. */
+#define	IORT_SMMU_MAXSTREAMS	4096
+
+#define	IORT_NODE_HDRSIZE	offsetof(ACPI_IORT_NODE, NodeData)
+/* Flags, descriptor count and descriptor offset; 20 byte descriptors. */
+#define	IORT_RMR_SIZE		(3 * sizeof (uint32_t))
+#define	IORT_RMR_DESC_SIZE	20
+
 typedef void (*iort_node_cb_t)(ACPI_TABLE_IORT *, ACPI_IORT_NODE *, uint32_t);
 
 static acpidev_iort_smmu_t *iort_smmu_list = NULL;
+static uint_t iort_smmu_nstreams;
+
+/*
+ * Set when anything that may route a stream to an SMMUv3 cannot be used.
+ * No SMMUv3 is then published: a stream dropped here would abort once its
+ * SMMU is enabled, and with conflicting routes there is no right answer.
+ */
+static boolean_t iort_smmu_bad;
 
 static acpidev_iort_smmu_t *
 iort_smmu_find(uint32_t offset)
@@ -173,6 +189,55 @@ iort_pci_routed(uint32_t segment, uint32_t first, uint32_t last)
 	return (B_FALSE);
 }
 
+/*
+ * The ID mapping array must not lie over the node's own data: the device
+ * name of a named component or the descriptors of a reserved memory range.
+ */
+static boolean_t
+iort_payload_ok(ACPI_IORT_NODE *node)
+{
+	uint32_t map_first = node->MappingOffset;
+	uint32_t map_end = map_first +
+	    node->MappingCount * sizeof (ACPI_IORT_ID_MAPPING);
+
+	switch (node->Type) {
+	case ACPI_IORT_NODE_PCI_ROOT_COMPLEX:
+		return (map_first >= IORT_NODE_HDRSIZE +
+		    sizeof (ACPI_IORT_ROOT_COMPLEX));
+	case ACPI_IORT_NODE_NAMED_COMPONENT: {
+		uint32_t name = IORT_NODE_HDRSIZE +
+		    offsetof(ACPI_IORT_NAMED_COMPONENT, DeviceName);
+
+		for (uint32_t off = name; off < map_first; off++) {
+			if (((char *)node)[off] == '\0')
+				return (B_TRUE);
+		}
+		return (B_FALSE);
+	}
+	case IORT_NODE_RMR: {
+		uint32_t rmr[3], desc_first, desc_end;
+
+		if (node->Length < IORT_NODE_HDRSIZE + IORT_RMR_SIZE ||
+		    map_first < IORT_NODE_HDRSIZE + IORT_RMR_SIZE) {
+			return (B_FALSE);
+		}
+
+		bcopy(node->NodeData, rmr, sizeof (rmr));
+		desc_first = rmr[2];
+		if (desc_first < IORT_NODE_HDRSIZE + IORT_RMR_SIZE ||
+		    desc_first > node->Length || rmr[1] >
+		    (node->Length - desc_first) / IORT_RMR_DESC_SIZE) {
+			return (B_FALSE);
+		}
+		desc_end = desc_first + rmr[1] * IORT_RMR_DESC_SIZE;
+
+		return (map_end <= desc_first || desc_end <= map_first);
+	}
+	default:
+		return (B_FALSE);
+	}
+}
+
 static void
 iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
     uint32_t offset)
@@ -182,19 +247,9 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 	uint32_t segment = 0;
 
 	switch (node->Type) {
-	case ACPI_IORT_NODE_PCI_ROOT_COMPLEX: {
-		ACPI_IORT_ROOT_COMPLEX *rc;
-
-		if (!acpidev_iort_node_len_ok(iort, node,
-		    offsetof(ACPI_IORT_NODE, NodeData) +
-		    sizeof (ACPI_IORT_ROOT_COMPLEX))) {
-			return;
-		}
-		rc = (ACPI_IORT_ROOT_COMPLEX *)node->NodeData;
-		segment = rc->PciSegmentNumber;
+	case ACPI_IORT_NODE_PCI_ROOT_COMPLEX:
 		type = ACPIDEV_IORT_STREAM_PCI;
 		break;
-	}
 	case ACPI_IORT_NODE_NAMED_COMPONENT:
 		type = ACPIDEV_IORT_STREAM_NAMED;
 		break;
@@ -208,10 +263,16 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 	if (node->MappingCount == 0)
 		return;
 
-	if (!acpidev_iort_mappings_ok(iort, node)) {
+	if (!acpidev_iort_mappings_ok(iort, node) || !iort_payload_ok(node)) {
 		cmn_err(CE_WARN, "acpidev: IORT node at offset 0x%x has "
 		    "invalid ID mappings", offset);
+		iort_smmu_bad = B_TRUE;
 		return;
+	}
+
+	if (type == ACPIDEV_IORT_STREAM_PCI) {
+		segment = ((ACPI_IORT_ROOT_COMPLEX *)
+		    node->NodeData)->PciSegmentNumber;
 	}
 
 	map = (ACPI_IORT_ID_MAPPING *)((uintptr_t)node + node->MappingOffset);
@@ -242,10 +303,12 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 		if (in_count > UINT32_MAX - in_first ||
 		    count > UINT32_MAX - map->OutputBase ||
 		    (type == ACPIDEV_IORT_STREAM_PCI &&
-		    in_first > IORT_PCI_RID_MAX)) {
+		    in_first > IORT_PCI_RID_MAX) ||
+		    iort_smmu_nstreams >= IORT_SMMU_MAXSTREAMS) {
 			cmn_err(CE_WARN, "acpidev: IORT node at offset 0x%x: "
 			    "ID mapping %u is out of range", offset, i);
-			continue;
+			iort_smmu_bad = B_TRUE;
+			return;
 		}
 
 		if (type == ACPIDEV_IORT_STREAM_PCI) {
@@ -259,7 +322,8 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 				    "at offset 0x%x: ID mapping %u repeats "
 				    "requester IDs of segment 0x%x", offset, i,
 				    segment);
-				continue;
+				iort_smmu_bad = B_TRUE;
+				return;
 			}
 		}
 
@@ -273,6 +337,7 @@ iort_smmu_add_streams(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
 		st->ais_sid_last = map->OutputBase + count;
 		st->ais_next = smmu->aiu_streams;
 		smmu->aiu_streams = st;
+		iort_smmu_nstreams++;
 	}
 }
 
@@ -345,6 +410,13 @@ acpidev_iort_smmu_init(ACPI_TABLE_IORT *iort)
 	(void) iort_walk_nodes(iort, iort_smmu_add);
 	(void) iort_walk_nodes(iort, iort_smmu_add_streams);
 
+	if (iort_smmu_bad) {
+		cmn_err(CE_WARN, "acpidev: ignoring the SMMUv3 nodes of the "
+		    "IORT");
+		acpidev_iort_smmu_fini();
+		return;
+	}
+
 	for (smmu = iort_smmu_list; smmu != NULL; smmu = smmu->aiu_next)
 		iort_smmu_create_node(smmu);
 }
@@ -364,6 +436,7 @@ acpidev_iort_smmu_fini(void)
 		}
 		kmem_free(smmu, sizeof (*smmu));
 	}
+	iort_smmu_nstreams = 0;
 }
 
 const acpidev_iort_smmu_t *
