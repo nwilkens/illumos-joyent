@@ -262,19 +262,30 @@ smmu_cmdq_issue(smmu_t *sc, uint64_t w0, uint64_t w1)
 	return (err);
 }
 
+/*
+ * Word 2 is the input address of the transaction where the event has one.
+ * The fetch events have the address of the failed fetch in word 3 instead
+ * (IHI 0070, 7.3).
+ */
 static void
 smmu_event_log(smmu_t *sc, const uint64_t *evt)
 {
 	uint8_t type = SMMU_EVT_0_TYPE(evt[0]);
+	uint64_t addr = evt[2];
 
 	sc->smmu_events++;
 	if (!smmu_ratelimit(sc, &sc->smmu_evtq_rl, "event"))
 		return;
 
+	if (type == SMMU_EVT_F_STE_FETCH || type == SMMU_EVT_F_CD_FETCH ||
+	    type == SMMU_EVT_F_VMS_FETCH) {
+		addr = evt[3];
+	}
+
 	dev_err(sc->smmu_dip, CE_WARN, "event 0x%x (%s): stream 0x%x, "
-	    "address 0x%" PRIx64 ", detail 0x%" PRIx64 " 0x%" PRIx64,
-	    type, smmu_event_name(type), SMMU_EVT_0_SID(evt[0]), evt[2],
-	    evt[0], evt[1]);
+	    "address 0x%" PRIx64 ", detail 0x%" PRIx64 " 0x%" PRIx64
+	    " 0x%" PRIx64 " 0x%" PRIx64, type, smmu_event_name(type),
+	    SMMU_EVT_0_SID(evt[0]), addr, evt[0], evt[1], evt[2], evt[3]);
 }
 
 static void smmu_evtq_timeout(void *);
@@ -290,8 +301,9 @@ smmu_evtq_defer(smmu_t *sc)
 
 /*
  * The event queue interrupt is raised only when the queue goes from empty
- * to not empty, so a pass that leaves events behind must arrange the next
- * one itself.
+ * to not empty.  An event that arrives before CONS is written finds the
+ * queue not empty and raises nothing, so PROD is read again afterwards and
+ * the next pass arranged if anything is left.
  */
 static void
 smmu_evtq_pass(smmu_t *sc)
@@ -302,6 +314,7 @@ smmu_evtq_pass(smmu_t *sc)
 	ASSERT(MUTEX_HELD(&sc->smmu_evtq_lock));
 
 	prod = smmu_read32(sc, SMMU_EVENTQ_PROD);
+	membar_consumer();
 	pending = MIN(SMMU_Q_PTR(q, prod - q->sq_cons), SMMU_Q_NENT(q));
 	n = MIN(pending, SMMU_EVTQ_BUDGET);
 
@@ -323,7 +336,8 @@ smmu_evtq_pass(smmu_t *sc)
 	smmu_write32(sc, SMMU_EVENTQ_CONS, q->sq_cons | sc->smmu_evtq_ovack);
 	sc->smmu_evtq_last = ddi_get_lbolt();
 
-	if (pending > n)
+	prod = smmu_read32(sc, SMMU_EVENTQ_PROD);
+	if (SMMU_Q_PTR(q, prod - q->sq_cons) != 0)
 		smmu_evtq_defer(sc);
 }
 
@@ -398,6 +412,8 @@ smmu_gerr_intr(caddr_t arg1, caddr_t arg2 __unused)
 	active = smmu_gerr_ack(sc);
 	if (active != 0) {
 		sc->smmu_gerrors++;
+		if (active & SMMU_GERROR_SFM_ERR)
+			sc->smmu_failed = B_TRUE;
 		if (smmu_ratelimit(sc, &sc->smmu_gerr_rl, "global error")) {
 			dev_err(sc->smmu_dip, CE_WARN, "global error 0x%x%s",
 			    active, (active & SMMU_GERROR_SFM_ERR) ?

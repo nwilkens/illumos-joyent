@@ -108,14 +108,19 @@ smmu_ste(smmu_t *sc, uint32_t sid)
  * that the SMMU never sees a valid entry that is only partly written.
  */
 static void
-smmu_ste_write(volatile uint64_t *ste, smmu_stream_state_t state)
+smmu_ste_write(smmu_t *sc, volatile uint64_t *ste, smmu_stream_state_t state)
 {
 	uint64_t w0 = SMMU_STE0_VALID;
+	uint64_t w1 = SMMU_STE1_EATS_ABORT;
 
 	w0 |= (state == SMMU_STREAM_BYPASS) ? SMMU_STE0_CONFIG_BYPASS :
 	    SMMU_STE0_CONFIG_ABORT;
 
-	ste[1] = SMMU_STE1_SHCFG_INCOMING | SMMU_STE1_EATS_ABORT;
+	/* SHCFG is reserved, and incoming is used, without ATTR_TYPES_OVR. */
+	if (sc->smmu_idr1 & SMMU_IDR1_ATTR_TYPES_OVR)
+		w1 |= SMMU_STE1_SHCFG_INCOMING;
+
+	ste[1] = w1;
 	for (uint_t i = 2; i < SMMU_STE_WORDS; i++)
 		ste[i] = 0;
 	membar_producer();
@@ -133,8 +138,15 @@ smmu_l2_alloc(smmu_t *sc, uint32_t idx)
 	if (l2->sd_va != NULL)
 		return (0);
 
+	if (sc->smmu_nl2_alloc >= SMMU_STRTAB_MAXL2) {
+		dev_err(sc->smmu_dip, CE_WARN, "the IORT streams need more "
+		    "than %u second-level stream tables", SMMU_STRTAB_MAXL2);
+		return (ENOTSUP);
+	}
+
 	if ((err = smmu_dma_alloc(sc, SMMU_L2_SIZE, SMMU_L2_SIZE, l2)) != 0)
 		return (err);
+	sc->smmu_nl2_alloc++;
 
 	l1[idx] = (l2->sd_pa & SMMU_L1STD_L2PTR) |
 	    SMMU_L1STD_SPAN(SMMU_STRTAB_SPLIT + 1);
@@ -165,7 +177,7 @@ smmu_strtab_populate(smmu_t *sc)
 			VERIFY3P(ste, !=, NULL);
 			if ((ste[0] & SMMU_STE0_VALID) == 0)
 				sc->smmu_nbypass++;
-			smmu_ste_write(ste, SMMU_STREAM_BYPASS);
+			smmu_ste_write(sc, ste, SMMU_STREAM_BYPASS);
 		}
 	}
 
@@ -182,6 +194,7 @@ smmu_strtab_alloc(smmu_t *sc)
 {
 	const acpidev_iort_stream_t *st;
 	uint32_t maxsid = 0, last;
+	uint64_t nsids = 0;
 	size_t size;
 	uint_t bits;
 	int err;
@@ -195,6 +208,15 @@ smmu_strtab_alloc(smmu_t *sc)
 			continue;
 		}
 		maxsid = MAX(maxsid, last);
+		nsids += (uint64_t)last - st->ais_sid_first + 1;
+	}
+
+	/* Ranges that overlap count twice; this bounds the work as well. */
+	if (nsids > SMMU_STRTAB_MAXSTREAMS) {
+		dev_err(sc->smmu_dip, CE_WARN, "the IORT routes %" PRIu64
+		    " stream IDs to this SMMU; at most %" PRIu64 " are "
+		    "supported", nsids, (uint64_t)SMMU_STRTAB_MAXSTREAMS);
+		return (ENOTSUP);
 	}
 
 	bits = MAX(highbit(maxsid), 1);
@@ -246,6 +268,7 @@ smmu_strtab_free(smmu_t *sc)
 
 	smmu_dma_free(&sc->smmu_strtab);
 	sc->smmu_flags &= ~SMMU_F_STRTAB_2LVL;
+	sc->smmu_nl2_alloc = 0;
 	sc->smmu_nbypass = 0;
 }
 
@@ -259,6 +282,10 @@ smmu_stream_get(smmu_t *sc, uint32_t sid, smmu_stream_state_t *statep)
 		return (ENXIO);
 
 	mutex_enter(&sc->smmu_strtab_lock);
+	if (sc->smmu_failed) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		return (EIO);
+	}
 	if ((ste = smmu_ste(sc, sid)) != NULL)
 		w0 = ste[0];
 	mutex_exit(&sc->smmu_strtab_lock);
@@ -275,14 +302,15 @@ smmu_stream_get(smmu_t *sc, uint32_t sid, smmu_stream_state_t *statep)
 
 /*
  * Only streams that the IORT routes to this SMMU can be changed.  If the
- * command that makes the SMMU reload the entry fails, the old configuration
- * may still be in use.
+ * command that makes the SMMU reload the entry fails, the SMMU may still be
+ * using the old configuration.  What it enforces is then unknown, and this
+ * and smmu_stream_get() return EIO from then on.
  */
 int
 smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 {
 	volatile uint64_t *ste;
-	int err;
+	int err = 0;
 
 	if (state != SMMU_STREAM_ABORT && state != SMMU_STREAM_BYPASS)
 		return (EINVAL);
@@ -294,15 +322,21 @@ smmu_stream_set(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 		return (EINVAL);
 
 	mutex_enter(&sc->smmu_strtab_lock);
+	if (sc->smmu_failed) {
+		mutex_exit(&sc->smmu_strtab_lock);
+		return (EIO);
+	}
 	if ((ste = smmu_ste(sc, sid)) == NULL) {
 		mutex_exit(&sc->smmu_strtab_lock);
 		return (EINVAL);
 	}
 
-	smmu_ste_write(ste, state);
-	err = smmu_cmdq_issue(sc,
-	    SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
-	    SMMU_CMD_CFGI_1_LEAF);
+	smmu_ste_write(sc, ste, state);
+	if (smmu_cmdq_issue(sc, SMMU_CMD_CFGI_STE | SMMU_CMD_CFGI_0_SID(sid),
+	    SMMU_CMD_CFGI_1_LEAF) != 0) {
+		sc->smmu_failed = B_TRUE;
+		err = EIO;
+	}
 	mutex_exit(&sc->smmu_strtab_lock);
 
 	return (err);
