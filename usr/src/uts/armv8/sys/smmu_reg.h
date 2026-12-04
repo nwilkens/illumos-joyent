@@ -290,6 +290,7 @@ extern "C" {
 #define	SMMU_STE1_S1STALLD		(1ULL << 27)
 #define	SMMU_STE1_EATS			(0x3ULL << 28)
 #define	SMMU_STE1_EATS_ABORT		(0x0ULL << 28)
+#define	SMMU_STE1_EATS_FULL		(0x1ULL << 28)
 #define	SMMU_STE1_MEMATTR(n)		((uint64_t)(n) << 32)
 #define	SMMU_STE1_MTCFG(n)		((uint64_t)(n) << 36)
 #define	SMMU_STE1_ALLOCCFG(n)		((uint64_t)(n) << 37)

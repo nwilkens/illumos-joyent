@@ -151,6 +151,8 @@ typedef struct smmu_pt {
 #define	SMMU_DOM_MAXBYTES	(1ULL << 32)
 #define	SMMU_DOM_MAXMAPS	65536
 #define	SMMU_DOM_MAXTABLES	4096
+/* Streams with ATS on that one domain can have. */
+#define	SMMU_DOM_MAXATS		8
 
 typedef struct smmu_map {
 	avl_node_t		sm_node;
@@ -188,6 +190,8 @@ typedef struct smmu_domain {
 	avl_tree_t		sd_maps;
 	list_t			sd_resv;
 	uint_t			sd_nstreams;
+	uint_t			sd_nats;
+	uint32_t		sd_ats[SMMU_DOM_MAXATS];
 	uint64_t		sd_nmaps;
 	uint64_t		sd_mapped;
 	uint64_t		sd_maxmaps;
@@ -198,6 +202,7 @@ typedef struct smmu_domain {
 typedef struct smmu_attach {
 	avl_node_t		sa_node;
 	uint32_t		sa_sid;
+	boolean_t		sa_ats;
 	smmu_domain_t		*sa_dom;
 } smmu_attach_t;
 
@@ -330,9 +335,12 @@ extern int smmu_dom_map_identity(smmu_domain_t *, uint64_t, uint64_t,
 extern int smmu_dom_map(smmu_domain_t *, uint64_t, uint64_t, smmu_prot_t,
     const smmu_iova_req_t *, uint64_t *);
 extern int smmu_dom_unmap(smmu_domain_t *, uint64_t, uint64_t);
-extern int smmu_dom_stream_hold(smmu_domain_t *);
-extern void smmu_dom_stream_rele(smmu_domain_t *);
-extern int smmu_stream_attach(smmu_t *, uint32_t, smmu_domain_t *);
+extern int smmu_dom_stream_hold(smmu_domain_t *, uint32_t, boolean_t);
+extern void smmu_dom_stream_rele(smmu_domain_t *, uint32_t);
+extern int smmu_atc_invalidate(smmu_t *, const uint32_t *, uint_t, uint64_t,
+    uint64_t, smmu_cmd_flags_t);
+extern int smmu_stream_attach(smmu_t *, uint32_t, smmu_domain_t *,
+    boolean_t);
 extern int smmu_stream_detach(smmu_t *, uint32_t, smmu_stream_state_t);
 extern void smmu_strtab_init(smmu_t *);
 extern void smmu_dev_init(smmu_t *);

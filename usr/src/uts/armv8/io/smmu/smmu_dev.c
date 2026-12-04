@@ -23,17 +23,31 @@
  * in which the reserved memory ranges that the IORT gives for its stream and
  * the MSI doorbell of every ITS are mapped 1:1, and nothing else is mapped.
  * A list that is not exactly of that form selects nothing.
+ *
+ * smmu_ats (boot property, default absent).  When "1", ATS is turned on for
+ * each of those functions that has the capability, where the SMMU and the
+ * root complex support it: the SMMU answers the device's translation
+ * requests from the domain and the device may send translated transactions.
+ *
+ * smmu_identity_unsafe (boot property, default absent) is a temporary aid
+ * for bringing up a device whose driver still hands it physical addresses.
+ * When "1", all installed memory is also mapped 1:1 in each of those
+ * domains, which gives the device the access it has in bypass.
  */
 
 #include <sys/types.h>
 #include <sys/cmn_err.h>
 #include <sys/ddi.h>
 #include <sys/gic_reg.h>
+#include <sys/memlist.h>
 #include <sys/pci.h>
+#include <sys/pci_cfgacc.h>
+#include <sys/pcie.h>
 #include <sys/smmu_impl.h>
 #include <sys/sunddi.h>
 #include <sys/sunndi.h>
 #include <sys/sysmacros.h>
+#include <vm/page.h>
 
 /* I/O addresses handed out to a translated stream. */
 #define	SMMU_DEV_IOVA_BASE	0x10000000ULL
@@ -41,6 +55,14 @@
 
 /* The 64KB frame of an ITS that holds GITS_TRANSLATER. */
 #define	SMMU_ITS_FRAME		0x10000ULL
+
+/* Bound on the walk of a device's extended capabilities. */
+#define	SMMU_DEV_MAXCAPS	64
+
+typedef struct smmu_dev_rc {
+	uint32_t		sdr_segment;
+	dev_info_t		*sdr_dip;
+} smmu_dev_rc_t;
 
 typedef struct smmu_dev_walk {
 	smmu_domain_t		*sdw_dom;
@@ -92,17 +114,158 @@ smmu_dev_doorbell(dev_info_t *dip, void *arg)
 	return (DDI_WALK_CONTINUE);
 }
 
+static boolean_t
+smmu_dev_prop_set(const char *name)
+{
+	boolean_t set = B_FALSE;
+	char *val;
+
+	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, ddi_root_node(),
+	    DDI_PROP_DONTPASS, (char *)name, &val) == DDI_PROP_SUCCESS) {
+		set = (strcmp(val, "1") == 0);
+		ddi_prop_free(val);
+	}
+
+	return (set);
+}
+
+static int
+smmu_dev_find_rc(dev_info_t *dip, void *arg)
+{
+	smmu_dev_rc_t *rc = arg;
+
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "pci-segment", -1) != (int)rc->sdr_segment ||
+	    !i_ddi_devi_attached(dip)) {
+		return (DDI_WALK_CONTINUE);
+	}
+
+	rc->sdr_dip = dip;
+	return (DDI_WALK_TERMINATE);
+}
+
+/*
+ * The offset of a function's ATS capability, or 0.  The list is the
+ * device's own, so it is followed for a bounded number of steps and only
+ * to offsets an extended capability can have.
+ */
+static uint16_t
+smmu_dev_ats_cap(dev_info_t *rcdip, uint16_t bdf)
+{
+	uint16_t off = PCIE_EXT_CAP;
+
+	for (uint_t i = 0; i < SMMU_DEV_MAXCAPS; i++) {
+		uint32_t hdr = pci_cfgacc_get32(rcdip, bdf, off);
+
+		if (hdr == PCI_EINVAL32 || hdr == 0)
+			return (0);
+		if ((hdr & PCIE_EXT_CAP_ID_MASK) == PCIE_EXT_CAP_ID_ATS)
+			return (off);
+
+		off = (hdr >> PCIE_EXT_CAP_NEXT_PTR_SHIFT) &
+		    PCIE_EXT_CAP_NEXT_PTR_MASK;
+		if (off < PCIE_EXT_CAP || (off & 0x3) != 0 ||
+		    off > PCIE_CONF_HDR_SIZE - 8) {
+			return (0);
+		}
+	}
+
+	return (0);
+}
+
+/*
+ * Whether ATS is wanted and possible for a function, and if so its root
+ * complex and capability.
+ */
+static boolean_t
+smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
+    dev_info_t **rcdipp, uint16_t *capp)
+{
+	smmu_dev_rc_t rc = { .sdr_segment = segment };
+	const acpidev_iort_stream_t *st;
+	boolean_t rc_ats = B_FALSE;
+
+	if (!smmu_dev_prop_set("smmu_ats"))
+		return (B_FALSE);
+
+	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next) {
+		if (st->ais_type == ACPIDEV_IORT_STREAM_PCI &&
+		    st->ais_segment == segment && st->ais_ats &&
+		    sid >= st->ais_sid_first && sid <= st->ais_sid_last) {
+			rc_ats = B_TRUE;
+		}
+	}
+
+	if (!(sc->smmu_idr0 & SMMU_IDR0_ATS) || !rc_ats) {
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: no ATS: not "
+		    "supported by the SMMU or the root complex", sid);
+		return (B_FALSE);
+	}
+
+	ndi_devi_enter(ddi_root_node());
+	ddi_walk_devs(ddi_get_child(ddi_root_node()), smmu_dev_find_rc, &rc);
+	ndi_devi_exit(ddi_root_node());
+
+	if (rc.sdr_dip == NULL ||
+	    (*capp = smmu_dev_ats_cap(rc.sdr_dip, bdf)) == 0) {
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: no ATS: %s", sid,
+		    rc.sdr_dip == NULL ? "its root complex is not attached" :
+		    "the device has no ATS capability");
+		return (B_FALSE);
+	}
+
+	*rcdipp = rc.sdr_dip;
+	return (B_TRUE);
+}
+
+/*
+ * Map installed memory 1:1.  It is done in pieces that end on 2MB
+ * boundaries so that a piece already mapped for a reserved memory range
+ * can be skipped.
+ */
+static int
+smmu_dev_identity(smmu_domain_t *dom)
+{
+	int err = 0;
+
+	memlist_read_lock();
+	for (struct memlist *ml = phys_install; ml != NULL && err == 0;
+	    ml = ml->ml_next) {
+		uint64_t cur = P2ROUNDUP(ml->ml_address, SMMU_PT_PAGESIZE);
+		uint64_t end = P2ALIGN(ml->ml_address + ml->ml_size,
+		    SMMU_PT_PAGESIZE);
+
+		while (cur < end && err == 0) {
+			uint64_t next = MIN(end,
+			    P2ALIGN(cur, SMMU_PT_BLOCKSIZE) +
+			    SMMU_PT_BLOCKSIZE);
+
+			err = smmu_dom_map_identity(dom, cur, next - cur,
+			    SMMU_PROT_READ | SMMU_PROT_WRITE);
+			if (err == EEXIST)
+				err = 0;
+			cur = next;
+		}
+	}
+	memlist_read_unlock();
+
+	return (err);
+}
+
 /*
  * Move one stream from bypass to a new domain.  The stream aborts while it
  * changes over, and stays aborting if the change fails part way.
  */
 static int
-smmu_dev_stage1(smmu_t *sc, uint32_t sid)
+smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 {
 	smmu_dev_walk_t walk = { 0 };
 	const acpidev_iort_stream_t *st;
 	smmu_domain_t *dom;
+	dev_info_t *rcdip = NULL;
+	uint16_t atscap = 0;
 	uint_t nrmr = 0;
+	boolean_t ats;
 	int err;
 
 	if ((err = smmu_dom_create(sc, SMMU_DEV_IOVA_BASE,
@@ -127,6 +290,17 @@ smmu_dev_stage1(smmu_t *sc, uint32_t sid)
 		}
 	}
 
+	if (smmu_dev_prop_set("smmu_identity_unsafe")) {
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: "
+		    "smmu_identity_unsafe is set: the device can reach all "
+		    "of memory", sid);
+		if ((err = smmu_dev_identity(dom)) != 0) {
+			dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: cannot "
+			    "map installed memory: error %d", sid, err);
+			goto fail;
+		}
+	}
+
 	walk.sdw_dom = dom;
 	ndi_devi_enter(ddi_root_node());
 	ddi_walk_devs(ddi_get_child(ddi_root_node()), smmu_dev_doorbell,
@@ -138,7 +312,8 @@ smmu_dev_stage1(smmu_t *sc, uint32_t sid)
 		goto fail;
 	}
 
-	if ((err = smmu_stream_attach(sc, sid, dom)) != 0)
+	ats = smmu_dev_ats_wanted(sc, segment, bdf, sid, &rcdip, &atscap);
+	if ((err = smmu_stream_attach(sc, sid, dom, ats)) != 0)
 		goto fail;
 
 	dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: ASID %u, I/O addresses "
@@ -146,6 +321,26 @@ smmu_dev_stage1(smmu_t *sc, uint32_t sid)
 	    "MSI doorbells mapped 1:1", sid, dom->sd_asid,
 	    (uint64_t)SMMU_DEV_IOVA_BASE, (uint64_t)SMMU_DEV_IOVA_END - 1,
 	    nrmr, walk.sdw_ndoorbells);
+
+	/*
+	 * The SMMU answers translation requests from here on, so the device
+	 * can be told to make them.  The smallest translation unit is 4KB.
+	 */
+	if (ats) {
+		uint16_t cap = pci_cfgacc_get16(rcdip, bdf,
+		    atscap + PCIE_ATS_CAP);
+		uint16_t ctl = pci_cfgacc_get16(rcdip, bdf,
+		    atscap + PCIE_ATS_CTL);
+
+		pci_cfgacc_put16(rcdip, bdf, atscap + PCIE_ATS_CTL,
+		    (ctl & ~PCIE_ATS_CTL_STU_MASK) | PCIE_ATS_CTL_EN);
+		ctl = pci_cfgacc_get16(rcdip, bdf, atscap + PCIE_ATS_CTL);
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: ATS %s in the "
+		    "device (capability 0x%x, control 0x%x)", sid,
+		    (ctl & PCIE_ATS_CTL_EN) ? "on" : "did not turn on", cap,
+		    ctl);
+	}
+
 	return (0);
 
 fail:
@@ -216,7 +411,8 @@ smmu_dev_list(smmu_t *sc, const char *list)
 		if (sc != NULL && acpidev_iort_pci_stream(seg,
 		    bus << 8 | dev << 3 | func, &dip, &sid) &&
 		    dip == sc->smmu_dip) {
-			int err = smmu_dev_stage1(sc, sid);
+			int err = smmu_dev_stage1(sc, seg,
+			    bus << 8 | dev << 3 | func, sid);
 
 			if (err != 0) {
 				dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: "

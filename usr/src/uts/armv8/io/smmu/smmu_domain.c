@@ -53,6 +53,7 @@
 
 #include <sys/types.h>
 #include <sys/atomic.h>
+#include <sys/bitmap.h>
 #include <sys/cmn_err.h>
 #include <sys/ddi.h>
 #include <sys/kmem.h>
@@ -174,14 +175,50 @@ fail_lock:
 }
 
 /*
- * Tell the SMMU to forget what it has cached for part of a domain, or for
- * all of it if npages is 0.
+ * Have devices with ATS on drop the translations they hold for npages
+ * pages from iova, or all of them if npages is 0.  An invalidation covers
+ * an aligned power of two of pages, so the smallest such span that holds
+ * the range is used.  Returns ETIMEDOUT if a device did not answer.
+ */
+int
+smmu_atc_invalidate(smmu_t *sc, const uint32_t *sids, uint_t nsids,
+    uint64_t iova, uint64_t npages, smmu_cmd_flags_t flags)
+{
+	smmu_cmd_t cmds[SMMU_DOM_MAXATS];
+	uint64_t addr = 0, size = SMMU_CMD_ATC_1_SIZE_ALL;
+
+	if (nsids == 0)
+		return (0);
+	ASSERT3U(nsids, <=, SMMU_DOM_MAXATS);
+
+	if (npages != 0) {
+		uint64_t first = iova >> 12;
+		uint64_t last = first + npages - 1;
+
+		size = highbit(first ^ last);
+		addr = (first & ~((1ULL << size) - 1)) << 12;
+	}
+
+	for (uint_t i = 0; i < nsids; i++) {
+		cmds[i].scm_w[0] = SMMU_CMD_ATC_INV | SMMU_CMD_0_SID(sids[i]);
+		cmds[i].scm_w[1] = SMMU_CMD_ATC_1_SIZE(size) |
+		    (addr & SMMU_CMD_ATC_1_ADDR);
+	}
+
+	return (smmu_cmdq_submit(sc, cmds, nsids, flags | SMMU_CMDF_ATC));
+}
+
+/*
+ * Tell the SMMU, and then the devices with ATS on, to forget what they have
+ * cached for part of a domain, or for all of it if npages is 0.
  */
 static int
 smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
 {
 	smmu_cmd_t cmds[SMMU_TLBI_MAXCMDS];
-	uint_t n;
+	uint32_t sids[SMMU_DOM_MAXATS];
+	uint_t n, nsids;
+	int err;
 
 	if (npages == 0) {
 		cmds[0].scm_w[0] = SMMU_CMD_TLBI_NH_ASID |
@@ -193,7 +230,18 @@ smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
 		    cmds);
 	}
 
-	return (smmu_cmdq_submit(dom->sd_sc, cmds, n, SMMU_CMDF_SLEEP));
+	if ((err = smmu_cmdq_submit(dom->sd_sc, cmds, n,
+	    SMMU_CMDF_SLEEP)) != 0) {
+		return (err);
+	}
+
+	mutex_enter(&dom->sd_lock);
+	nsids = dom->sd_nats;
+	bcopy(dom->sd_ats, sids, sizeof (sids));
+	mutex_exit(&dom->sd_lock);
+
+	return (smmu_atc_invalidate(dom->sd_sc, sids, nsids, iova, npages,
+	    SMMU_CMDF_SLEEP));
 }
 
 static int
@@ -219,26 +267,40 @@ smmu_dom_rele(smmu_domain_t *dom)
 }
 
 /*
- * A stream that attaches keeps the domain from being destroyed.
+ * A stream that attaches keeps the domain from being destroyed.  One with
+ * ATS on is also told of every unmap.
  */
 int
-smmu_dom_stream_hold(smmu_domain_t *dom)
+smmu_dom_stream_hold(smmu_domain_t *dom, uint32_t sid, boolean_t ats)
 {
+	int err = 0;
+
 	mutex_enter(&dom->sd_lock);
 	if (dom->sd_dying) {
-		mutex_exit(&dom->sd_lock);
-		return (ENXIO);
+		err = ENXIO;
+	} else if (ats && dom->sd_nats == SMMU_DOM_MAXATS) {
+		err = ENOSPC;
+	} else {
+		dom->sd_nstreams++;
+		if (ats)
+			dom->sd_ats[dom->sd_nats++] = sid;
 	}
-	dom->sd_nstreams++;
 	mutex_exit(&dom->sd_lock);
-	return (0);
+
+	return (err);
 }
 
 void
-smmu_dom_stream_rele(smmu_domain_t *dom)
+smmu_dom_stream_rele(smmu_domain_t *dom, uint32_t sid)
 {
 	mutex_enter(&dom->sd_lock);
 	dom->sd_nstreams--;
+	for (uint_t i = 0; i < dom->sd_nats; i++) {
+		if (dom->sd_ats[i] == sid) {
+			dom->sd_ats[i] = dom->sd_ats[--dom->sd_nats];
+			break;
+		}
+	}
 	mutex_exit(&dom->sd_lock);
 }
 

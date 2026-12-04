@@ -434,11 +434,15 @@ smmu_ste_abort(smmu_t *sc, uint32_t sid, volatile uint64_t *ste)
 
 /*
  * Translate a stream through a domain of this SMMU: stage 1 with the
- * domain's one context descriptor, faults terminated, ATS refused.  The
- * stream aborts while it changes over.  On failure it is left aborting.
+ * domain's one context descriptor and faults terminated.  With ats the
+ * SMMU answers the device's ATS translation requests and accepts its
+ * translated transactions; turning ATS on in the device is the caller's
+ * job, after this returns.  The stream aborts while it changes over.  On
+ * failure it is left aborting.
  */
 int
-smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
+smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom,
+    boolean_t ats)
 {
 	const smmu_cmd_t cmds[] = {
 		{ { SMMU_CMD_CFGI_CD | SMMU_CMD_0_SID(sid),
@@ -447,7 +451,8 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
 		    SMMU_CMD_CFGI_1_LEAF } }
 	};
 	uint64_t w1 = SMMU_STE1_S1CIR_WBRA | SMMU_STE1_S1COR_WBRA |
-	    SMMU_STE1_S1CSH_IS | SMMU_STE1_EATS_ABORT;
+	    SMMU_STE1_S1CSH_IS |
+	    (ats ? SMMU_STE1_EATS_FULL : SMMU_STE1_EATS_ABORT);
 	volatile uint64_t *ste;
 	smmu_attach_t *sa;
 	int err;
@@ -456,6 +461,8 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
 		return (ENXIO);
 	if (dom->sd_sc != sc || !smmu_sid_mapped(sc, sid))
 		return (EINVAL);
+	if (ats && !(sc->smmu_idr0 & SMMU_IDR0_ATS))
+		return (ENOTSUP);
 
 	/* Stalling is turned off where the SMMU would otherwise allow it. */
 	if (SMMU_IDR0_STALL_MODEL(sc->smmu_idr0) == 0)
@@ -463,6 +470,7 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
 
 	sa = kmem_zalloc(sizeof (*sa), KM_SLEEP);
 	sa->sa_sid = sid;
+	sa->sa_ats = ats;
 	sa->sa_dom = dom;
 
 	mutex_enter(&sc->smmu_strtab_lock);
@@ -473,7 +481,7 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
 	} else if (smmu_attach_find(sc, sid) != NULL) {
 		err = EBUSY;
 	} else {
-		err = smmu_dom_stream_hold(dom);
+		err = smmu_dom_stream_hold(dom, sid, ats);
 	}
 	if (err != 0) {
 		mutex_exit(&sc->smmu_strtab_lock);
@@ -499,9 +507,10 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
 	if (err == 0) {
 		avl_add(&sc->smmu_attached, sa);
 		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: stage 1 "
-		    "translation, ASID %u", sid, dom->sd_asid);
+		    "translation, ASID %u%s", sid, dom->sd_asid,
+		    ats ? ", ATS requests answered" : "");
 	} else {
-		smmu_dom_stream_rele(dom);
+		smmu_dom_stream_rele(dom, sid);
 		kmem_free(sa, sizeof (*sa));
 	}
 	mutex_exit(&sc->smmu_strtab_lock);
@@ -510,7 +519,10 @@ smmu_stream_attach(smmu_t *sc, uint32_t sid, smmu_domain_t *dom)
 }
 
 /*
- * Take a stream out of its domain and leave it aborting or in bypass.
+ * Take a stream out of its domain and leave it aborting or in bypass.  If
+ * it had ATS on, the caller turns ATS off in the device first; the device
+ * is then told to drop every translation it holds, and a device that does
+ * not answer is left aborting.
  */
 int
 smmu_stream_detach(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
@@ -534,6 +546,12 @@ smmu_stream_detach(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 	}
 
 	err = smmu_ste_abort(sc, sid, ste);
+	if (err == 0 && sa->sa_ats && smmu_atc_invalidate(sc, &sid, 1, 0, 0,
+	    0) != 0) {
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: ATS "
+		    "invalidation failed; left aborting", sid);
+		state = SMMU_STREAM_ABORT;
+	}
 	if (err == 0 && state == SMMU_STREAM_BYPASS) {
 		smmu_ste_write(sc, ste, state);
 		if (smmu_cmdq_issue(sc,
@@ -546,7 +564,7 @@ smmu_stream_detach(smmu_t *sc, uint32_t sid, smmu_stream_state_t state)
 
 	if (err == 0) {
 		avl_remove(&sc->smmu_attached, sa);
-		smmu_dom_stream_rele(sa->sa_dom);
+		smmu_dom_stream_rele(sa->sa_dom, sid);
 		kmem_free(sa, sizeof (*sa));
 		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: %s", sid,
 		    state == SMMU_STREAM_BYPASS ? "bypass" : "abort");
