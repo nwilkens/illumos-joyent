@@ -145,7 +145,7 @@
 	    (bus) <= pci_debug_bus_end)
 #define	dump_memlists(pbr, tag, bus)				\
 	if (bus_debug((bus))) dump_memlists_impl(pbr, (tag), (bus))
-#define	MSGHDR		"!pci_boot: %s[%02x/%02x/%x]: "
+#define	MSGHDR		"pci_boot: %s[%02x/%02x/%x]: "
 
 typedef enum {
 	CONFIG_INFO,
@@ -1051,11 +1051,27 @@ fix_ppb_res(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 		    &pci_bus_res[secbus].mem_avail);
 	}
 
-	/* get new mem resource from parent bus */
-	if (get_parbus_res(pci_bus_res, parbus, secbus,
-	    mem.size, mem.align, RES_MEM, &addr)) {
-		mem.base = addr;
-		mem.limit = addr + mem.size - 1;
+	/*
+	 * Get new mem resource from the parent bus.  The size includes
+	 * headroom for hotplug, and its alignment grows with it, so a
+	 * request can fail in a window that would hold what the children
+	 * actually need.  Shrink towards that before giving up.
+	 */
+	for (;;) {
+		uint64_t need = P2ROUNDUP(pci_bus_res[secbus].mem_size,
+		    PPB_MEM_ALIGNMENT);
+
+		if (get_parbus_res(pci_bus_res, parbus, secbus,
+		    mem.size, mem.align, RES_MEM, &addr)) {
+			mem.base = addr;
+			mem.limit = addr + mem.size - 1;
+			break;
+		}
+		if (mem.size <= need || mem.size <= PPB_MEM_ALIGNMENT)
+			break;
+		mem.size = MAX(need, P2ROUNDUP(mem.size / 2,
+		    PPB_MEM_ALIGNMENT));
+		mem.align = lowerp2(mem.size);
 	}
 
 	/* Prefetch mem */
