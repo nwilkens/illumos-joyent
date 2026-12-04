@@ -21,9 +21,9 @@
  * to synthesise msi-parent / msi-map and dma-coherent properties on
  * PCIe root complex device tree nodes created by acpidev_mcfg.c.
  *
- * SMMU nodes are treated as transparent for now - we follow through
- * them to reach the ITS group on the other side.  Full SMMU support
- * is future work.
+ * SMMU nodes are transparent here: we follow through them to reach the
+ * ITS group on the other side.  SMMUv3 nodes and the StreamIDs routed to
+ * them are handled in acpidev_iort_smmu.c.
  *
  * When no IORT is present but exactly one ITS exists (registered via
  * acpidev_gic.c), we create a wildcard entry so that all root
@@ -88,8 +88,8 @@ iort_find_its_group(list_t *list, uint32_t offset)
  * return a pointer to the ACPI_IORT_NODE, or NULL if the offset
  * does not point at a whole node header within the table.
  */
-static ACPI_IORT_NODE *
-iort_node_at(ACPI_TABLE_IORT *iort, uint32_t node_offset)
+ACPI_IORT_NODE *
+acpidev_iort_node_at(ACPI_TABLE_IORT *iort, uint32_t node_offset)
 {
 	uint32_t table_len = iort->Header.Length;
 
@@ -105,10 +105,10 @@ iort_node_at(ACPI_TABLE_IORT *iort, uint32_t node_offset)
 /*
  * Check that a node's Length fits within the table and covers at
  * least 'min_len' bytes.  The node must have been obtained from
- * iort_node_at(), so its header already lies within the table.
+ * acpidev_iort_node_at(), so its header already lies within the table.
  */
-static boolean_t
-iort_node_len_ok(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
+boolean_t
+acpidev_iort_node_len_ok(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
     uint32_t min_len)
 {
 	uint32_t table_len = iort->Header.Length;
@@ -131,12 +131,12 @@ iort_node_len_ok(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node,
  * The node's Length is validated to fit within the table first,
  * so the array bound here is relative to the node only.
  */
-static boolean_t
-iort_mappings_ok(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node)
+boolean_t
+acpidev_iort_mappings_ok(ACPI_TABLE_IORT *iort, ACPI_IORT_NODE *node)
 {
 	uint32_t avail;
 
-	if (!iort_node_len_ok(iort, node, sizeof (ACPI_IORT_NODE))) {
+	if (!acpidev_iort_node_len_ok(iort, node, sizeof (ACPI_IORT_NODE))) {
 		return (B_FALSE);
 	}
 
@@ -184,7 +184,7 @@ iort_resolve_to_its(ACPI_TABLE_IORT *iort, list_t *its_list,
 		return (NULL);
 	}
 
-	target = iort_node_at(iort, target_offset);
+	target = acpidev_iort_node_at(iort, target_offset);
 	if (target == NULL) {
 		return (NULL);
 	}
@@ -218,7 +218,7 @@ iort_resolve_to_its(ACPI_TABLE_IORT *iort, list_t *its_list,
 		int			skip_index = -1;
 
 		if (target->MappingCount == 0 ||
-		    !iort_mappings_ok(iort, target)) {
+		    !acpidev_iort_mappings_ok(iort, target)) {
 			return (NULL);
 		}
 
@@ -234,7 +234,7 @@ iort_resolve_to_its(ACPI_TABLE_IORT *iort, list_t *its_list,
 		    target->Revision >= 1) {
 			ACPI_IORT_SMMU_V3 *smmu;
 
-			if (!iort_node_len_ok(iort, target,
+			if (!acpidev_iort_node_len_ok(iort, target,
 			    offsetof (ACPI_IORT_NODE, NodeData) +
 			    sizeof (ACPI_IORT_SMMU_V3))) {
 				return (NULL);
@@ -524,14 +524,15 @@ acpidev_iort_init(void)
 	    offsetof(iort_its_group_entry_t, ige_node));
 	offset = iort->NodeOffset;
 	for (i = 0; i < iort->NodeCount; i++) {
-		node = iort_node_at(iort, offset);
+		node = acpidev_iort_node_at(iort, offset);
 		if (node == NULL) {
 			cmn_err(CE_WARN, "acpidev: IORT node at offset "
 			    "0x%x out of bounds", offset);
 			break;
 		}
 
-		if (!iort_node_len_ok(iort, node, sizeof (ACPI_IORT_NODE))) {
+		if (!acpidev_iort_node_len_ok(iort, node,
+		    sizeof (ACPI_IORT_NODE))) {
 			cmn_err(CE_WARN, "acpidev: IORT node with invalid "
 			    "length %u at offset 0x%x", node->Length, offset);
 			break;
@@ -540,7 +541,7 @@ acpidev_iort_init(void)
 		if (node->Type == ACPI_IORT_NODE_ITS_GROUP) {
 			ACPI_IORT_ITS_GROUP *grp;
 
-			if (!iort_node_len_ok(iort, node,
+			if (!acpidev_iort_node_len_ok(iort, node,
 			    offsetof (ACPI_IORT_NODE, NodeData) +
 			    sizeof (ACPI_IORT_ITS_GROUP))) {
 				cmn_err(CE_WARN, "acpidev: IORT ITS group "
@@ -578,14 +579,15 @@ acpidev_iort_init(void)
 		boolean_t		coherent;
 		acpidev_iort_rc_t	*rc;
 
-		node = iort_node_at(iort, offset);
+		node = acpidev_iort_node_at(iort, offset);
 		if (node == NULL) {
 			cmn_err(CE_WARN, "acpidev: IORT node at offset "
 			    "0x%x out of bounds", offset);
 			break;
 		}
 
-		if (!iort_node_len_ok(iort, node, sizeof (ACPI_IORT_NODE))) {
+		if (!acpidev_iort_node_len_ok(iort, node,
+		    sizeof (ACPI_IORT_NODE))) {
 			cmn_err(CE_WARN, "acpidev: IORT node with invalid "
 			    "length %u at offset 0x%x", node->Length, offset);
 			break;
@@ -596,7 +598,7 @@ acpidev_iort_init(void)
 			continue;
 		}
 
-		if (!iort_node_len_ok(iort, node,
+		if (!acpidev_iort_node_len_ok(iort, node,
 		    offsetof (ACPI_IORT_NODE, NodeData) +
 		    sizeof (ACPI_IORT_ROOT_COMPLEX))) {
 			cmn_err(CE_WARN, "acpidev: IORT root complex node "
@@ -625,7 +627,7 @@ acpidev_iort_init(void)
 		nmaps = 0;
 
 		if (node->MappingCount > 0) {
-			if (!iort_mappings_ok(iort, node)) {
+			if (!acpidev_iort_mappings_ok(iort, node)) {
 				cmn_err(CE_WARN, "acpidev: IORT root "
 				    "complex at offset 0x%x has invalid "
 				    "ID mappings", offset);
@@ -741,6 +743,8 @@ acpidev_iort_init(void)
 		offset += node->Length;
 	}
 
+	acpidev_iort_smmu_init(iort);
+
 	/* Free temporary ITS group list */
 	while ((ige = list_remove_head(&its_groups)) != NULL) {
 		kmem_free(ige, sizeof (*ige));
@@ -780,6 +784,8 @@ void
 acpidev_iort_fini(void)
 {
 	acpidev_iort_rc_t *rc;
+
+	acpidev_iort_smmu_fini();
 
 	while (iort_rc_list != NULL) {
 		rc = iort_rc_list;

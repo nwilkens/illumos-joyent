@@ -212,6 +212,7 @@ ACPIDEV_OBJS +=			\
 	acpidev_usbport.o	\
 	acpidev_gic.o		\
 	acpidev_iort.o		\
+	acpidev_iort_smmu.o	\
 	acpidev_arm_gtmr.o	\
 	acpidev_mcfg.o		\
 	acpidev_osc.o		\

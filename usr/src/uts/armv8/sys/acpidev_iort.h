@@ -17,6 +17,8 @@
 #define	_SYS_ACPIDEV_IORT_H
 
 #include <sys/types.h>
+#include <sys/dditypes.h>
+#include <sys/acpi/acpi.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,9 +46,51 @@ typedef struct acpidev_iort_rc {
 	struct acpidev_iort_rc	*air_next;
 } acpidev_iort_rc_t;
 
+typedef enum acpidev_iort_stream_type {
+	ACPIDEV_IORT_STREAM_PCI,
+	ACPIDEV_IORT_STREAM_NAMED,
+	ACPIDEV_IORT_STREAM_RMR
+} acpidev_iort_stream_type_t;
+
+/*
+ * A range of StreamIDs that the IORT routes to one SMMUv3.  For a PCI
+ * range, ais_in_first is the requester ID that maps to ais_sid_first.
+ */
+typedef struct acpidev_iort_stream {
+	acpidev_iort_stream_type_t	ais_type;
+	uint32_t			ais_segment;
+	uint32_t			ais_in_first;
+	uint32_t			ais_sid_first;
+	uint32_t			ais_sid_last;
+	struct acpidev_iort_stream	*ais_next;
+} acpidev_iort_stream_t;
+
+typedef struct acpidev_iort_smmu {
+	uint32_t			aiu_offset;	/* of the IORT node */
+	uint64_t			aiu_base;
+	boolean_t			aiu_cohacc;	/* COHACC override */
+	boolean_t			aiu_wired;	/* has both GSIVs */
+	uint32_t			aiu_event_gsiv;
+	uint32_t			aiu_gerr_gsiv;
+	dev_info_t			*aiu_dip;
+	acpidev_iort_stream_t		*aiu_streams;
+	struct acpidev_iort_smmu	*aiu_next;
+} acpidev_iort_smmu_t;
+
 extern ACPI_STATUS acpidev_iort_init(void);
 extern void acpidev_iort_fini(void);
 extern acpidev_iort_rc_t *acpidev_iort_lookup_rc(uint32_t segment);
+
+extern ACPI_IORT_NODE *acpidev_iort_node_at(ACPI_TABLE_IORT *, uint32_t);
+extern boolean_t acpidev_iort_node_len_ok(ACPI_TABLE_IORT *, ACPI_IORT_NODE *,
+    uint32_t);
+extern boolean_t acpidev_iort_mappings_ok(ACPI_TABLE_IORT *, ACPI_IORT_NODE *);
+
+extern void acpidev_iort_smmu_init(ACPI_TABLE_IORT *);
+extern void acpidev_iort_smmu_fini(void);
+extern const acpidev_iort_smmu_t *acpidev_iort_smmu_lookup(dev_info_t *);
+extern boolean_t acpidev_iort_pci_stream(uint32_t, uint16_t, dev_info_t **,
+    uint32_t *);
 
 #ifdef __cplusplus
 }
