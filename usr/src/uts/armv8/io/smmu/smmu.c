@@ -67,19 +67,21 @@
  *   the firmware set it until SMMUEN is set, so that devices already in use
  *   keep working during the takeover.  It is then set to abort, which has
  *   no effect while SMMUEN stays set.
- * - An SMMU that the firmware hands over with SMMUEN set, or with a CR0,
- *   IRQ_CTRL or GBPA update still pending, is left alone.  Its streams could
- *   not be kept working, or kept confined, while the stream table is
- *   replaced.
+ * - An SMMU that is handed over with SMMUEN set is taken over as well.
+ *   GBPA is set to abort first, so every stream aborts from the moment
+ *   SMMUEN is cleared until it is set again with the new stream table.
+ * - An SMMU with a CR0, IRQ_CTRL or GBPA update still pending is left
+ *   alone.
  * - Bypass entries carry the attribute overrides of the firmware's GBPA
  *   (MemAttr, MTCFG, ALLOCCFG, SHCFG, PRIVCFG, INSTCFG) where IDR1 says the
  *   SMMU implements them, so a stream is treated after the takeover as it
  *   was before.
  * - If the takeover fails and the SMMU acknowledges being disabled again,
  *   it is left disabled with GBPA unchanged: the state smmu_enable=0 would
- *   have left.  If a CR0 or IRQ_CTRL update is never acknowledged the state
- *   of the SMMU is unknown: it is not written to again, and the tables and
- *   queues it may still be using are not freed.
+ *   have left.  If it was handed over enabled its old configuration is
+ *   gone, and GBPA stays at abort.  If a CR0 or IRQ_CTRL update is never
+ *   acknowledged the state of the SMMU is unknown: it is not written to
+ *   again, and the tables and queues it may still be using are not freed.
  * - After a command fails or the SMMU reports service failure mode, what
  *   the SMMU enforces is unknown and the stream interfaces return EIO.
  * - ATS translation requests are refused (STE.EATS is 0) and, where ATS is
@@ -91,7 +93,13 @@
  * - The stream table covers only the StreamID bits that the IORT uses: a
  *   two-level table with an 8 bit split when that is more than 8 bits and
  *   the SMMU has two-level tables, a linear table otherwise.
- * - An enabled SMMU is never detached or disabled.
+ * - An enabled SMMU is never detached.  On an orderly reboot, halt or
+ *   power off (devo_reset, from mdboot(); devo_quiesce does the same) it is
+ *   disabled and GBPA is put back to the value the firmware handed over,
+ *   because the firmware that runs next expects its devices to work as it
+ *   left them.  On the Spark that value is bypass, so from then until the
+ *   reset every device has the access it had before the driver attached.
+ *   Nothing is done in the panic path: the SMMU stays enabled.
  *
  * Locking
  *
@@ -116,6 +124,7 @@
 #include <sys/smmu_impl.h>
 #include <sys/sunddi.h>
 #include <sys/sysmacros.h>
+#include <sys/systm.h>
 
 int smmu_enable = 0;
 
@@ -154,6 +163,16 @@ smmu_wait32(smmu_t *sc, uint32_t off, uint32_t mask, uint32_t val)
 	}
 }
 
+static void
+smmu_wedge(smmu_t *sc)
+{
+	mutex_enter(&sc->smmu_gerr_lock);
+	mutex_enter(&sc->smmu_evtq_lock);
+	sc->smmu_wedged = B_TRUE;
+	mutex_exit(&sc->smmu_evtq_lock);
+	mutex_exit(&sc->smmu_gerr_lock);
+}
+
 /*
  * Updating a field of CR0 or IRQ_CTRL while an earlier update is pending
  * is unpredictable (IHI 0070, 6.3.9), so after a missing acknowledgement
@@ -169,13 +188,8 @@ smmu_write32_ack(smmu_t *sc, uint32_t off, uint32_t ackoff, uint32_t val)
 		return (EIO);
 
 	smmu_write32(sc, off, val);
-	if ((err = smmu_wait32(sc, ackoff, UINT32_MAX, val)) != 0) {
-		mutex_enter(&sc->smmu_gerr_lock);
-		mutex_enter(&sc->smmu_evtq_lock);
-		sc->smmu_wedged = B_TRUE;
-		mutex_exit(&sc->smmu_evtq_lock);
-		mutex_exit(&sc->smmu_gerr_lock);
-	}
+	if ((err = smmu_wait32(sc, ackoff, UINT32_MAX, val)) != 0)
+		smmu_wedge(sc);
 
 	return (err);
 }
@@ -442,9 +456,7 @@ smmu_supported(smmu_t *sc)
 	const char *why = NULL;
 	uint32_t cr0 = smmu_read32(sc, SMMU_CR0);
 
-	if ((cr0 | smmu_read32(sc, SMMU_CR0ACK)) & SMMU_CR0_SMMUEN) {
-		why = "the firmware left it enabled";
-	} else if (cr0 != smmu_read32(sc, SMMU_CR0ACK) ||
+	if (cr0 != smmu_read32(sc, SMMU_CR0ACK) ||
 	    smmu_read32(sc, SMMU_IRQ_CTRL) !=
 	    smmu_read32(sc, SMMU_IRQ_CTRLACK) ||
 	    (smmu_read32(sc, SMMU_GBPA) & SMMU_GBPA_UPDATE)) {
@@ -465,6 +477,23 @@ smmu_supported(smmu_t *sc)
 	}
 
 	return (B_TRUE);
+}
+
+/*
+ * Clear SMMUEN, then the queue enables, then ATSCHK.
+ */
+static int
+smmu_cr0_down(smmu_t *sc)
+{
+	int err;
+
+	if ((err = smmu_cr0_write(sc,
+	    sc->smmu_cr0 & ~SMMU_CR0_SMMUEN)) != 0 ||
+	    (err = smmu_cr0_write(sc, sc->smmu_cr0 & SMMU_CR0_ATSCHK)) != 0) {
+		return (err);
+	}
+
+	return (smmu_cr0_write(sc, 0));
 }
 
 static int
@@ -561,10 +590,9 @@ smmu_intr_add(smmu_t *sc)
 }
 
 /*
- * Take the SMMU from the firmware, which left SMMUEN clear.  CR0 enables
- * are set one at a time and each is acknowledged before the next (IHI 0070,
- * 6.3.9).  ATSCHK is set first and cleared last so that it never changes
- * while SMMUEN is set.
+ * Take the SMMU from the firmware.  CR0 enables are set one at a time and
+ * each is acknowledged before the next (IHI 0070, 6.3.9).  ATSCHK is set
+ * first and cleared last so that it never changes while SMMUEN is set.
  */
 static int
 smmu_hw_enable(smmu_t *sc)
@@ -573,9 +601,18 @@ smmu_hw_enable(smmu_t *sc)
 	uint32_t cr2 = SMMU_CR2_RECINVSID;
 	int err;
 
-	if ((err = smmu_cr0_write(sc, 0)) != 0 ||
-	    (err = smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK,
-	    0)) != 0) {
+	if (sc->smmu_cr0 & SMMU_CR0_SMMUEN) {
+		dev_err(sc->smmu_dip, CE_WARN, "the SMMU was handed over "
+		    "enabled; its streams abort during the takeover");
+		if ((err = smmu_gbpa_update(sc,
+		    sc->smmu_fw_gbpa | SMMU_GBPA_ABORT)) != 0) {
+			smmu_wedge(sc);
+			return (err);
+		}
+	}
+
+	if ((err = smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK,
+	    0)) != 0 || (err = smmu_cr0_down(sc)) != 0) {
 		return (err);
 	}
 
@@ -662,9 +699,7 @@ static boolean_t
 smmu_hw_disable(smmu_t *sc)
 {
 	(void) smmu_write32_ack(sc, SMMU_IRQ_CTRL, SMMU_IRQ_CTRLACK, 0);
-	(void) smmu_cr0_write(sc, sc->smmu_cr0 & ~SMMU_CR0_SMMUEN);
-	(void) smmu_cr0_write(sc, sc->smmu_cr0 & SMMU_CR0_ATSCHK);
-	(void) smmu_cr0_write(sc, 0);
+	(void) smmu_cr0_down(sc);
 
 	return (!sc->smmu_wedged);
 }
@@ -689,6 +724,7 @@ smmu_bringup(smmu_t *sc)
 	if ((err = smmu_queues_alloc(sc)) != 0)
 		goto fail_strtab;
 
+	sc->smmu_cr0 = smmu_read32(sc, SMMU_CR0);
 	if ((err = smmu_hw_enable(sc)) != 0) {
 		if (!smmu_hw_disable(sc)) {
 			dev_err(sc->smmu_dip, CE_WARN, "failed to enable the "
@@ -800,6 +836,55 @@ smmu_detach(dev_info_t *dip __unused, ddi_detach_cmd_t cmd __unused)
 }
 
 /*
+ * Return an SMMU that this driver enabled to the firmware: disabled, with
+ * the GBPA value it was handed over with.  This runs with the system
+ * shutting down, so it takes no locks and gives up at the first register
+ * update that is not acknowledged, which leaves GBPA at abort.
+ */
+static int
+smmu_quiesce(dev_info_t *dip)
+{
+	smmu_t *sc = ddi_get_driver_private(dip);
+	uint32_t cr0;
+
+	if (sc == NULL || !(sc->smmu_flags & SMMU_F_ENABLED) ||
+	    sc->smmu_wedged) {
+		return (DDI_SUCCESS);
+	}
+
+	smmu_write32(sc, SMMU_IRQ_CTRL, 0);
+	if (smmu_wait32(sc, SMMU_IRQ_CTRLACK, UINT32_MAX, 0) != 0)
+		return (DDI_FAILURE);
+
+	cr0 = sc->smmu_cr0 & ~SMMU_CR0_SMMUEN;
+	smmu_write32(sc, SMMU_CR0, cr0);
+	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
+		return (DDI_FAILURE);
+
+	cr0 &= SMMU_CR0_ATSCHK;
+	smmu_write32(sc, SMMU_CR0, cr0);
+	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, cr0) != 0)
+		return (DDI_FAILURE);
+
+	smmu_write32(sc, SMMU_CR0, 0);
+	if (smmu_wait32(sc, SMMU_CR0ACK, UINT32_MAX, 0) != 0 ||
+	    smmu_gbpa_update(sc, sc->smmu_fw_gbpa) != 0) {
+		return (DDI_FAILURE);
+	}
+
+	return (DDI_SUCCESS);
+}
+
+static int
+smmu_reset(dev_info_t *dip, ddi_reset_cmd_t cmd __unused)
+{
+	if (panicstr != NULL)
+		return (DDI_FAILURE);
+
+	return (smmu_quiesce(dip));
+}
+
+/*
  * Find the SMMU that a PCI function is behind and its StreamID there.
  * Returns ENOENT if the IORT routes the function to no SMMUv3 and ENXIO if
  * that SMMU has not attached.
@@ -844,11 +929,11 @@ static struct dev_ops smmu_dev_ops = {
 	.devo_probe = nulldev,
 	.devo_attach = smmu_attach,
 	.devo_detach = smmu_detach,
-	.devo_reset = nodev,
+	.devo_reset = smmu_reset,
 	.devo_cb_ops = NULL,
 	.devo_bus_ops = NULL,
 	.devo_power = NULL,
-	.devo_quiesce = ddi_quiesce_not_needed
+	.devo_quiesce = smmu_quiesce
 };
 
 static struct modldrv smmu_modldrv = {
