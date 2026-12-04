@@ -222,6 +222,7 @@ ACPIGED_OBJS +=	acpiged.o
 
 SMMU_OBJS +=			\
 	smmu.o			\
+	smmu_cmdq.o		\
 	smmu_queue.o		\
 	smmu_strtab.o
 

@@ -211,6 +211,25 @@ extern "C" {
 /* A CFGI_STE_RANGE of 2^(Range + 1) StreamIDs; 31 is every StreamID. */
 #define	SMMU_CMD_CFGI_1_RANGE_ALL	31ULL
 #define	SMMU_CMD_SYNC_0_CS_NONE		(0x0ULL << 12)
+#define	SMMU_CMD_ATC_INV		0x40
+
+/* CFGI_CD and ATC_INV name a substream when SSV is set. */
+#define	SMMU_CMD_0_SSV			(1ULL << 11)
+#define	SMMU_CMD_0_SSID(s)		((uint64_t)(s) << 12)
+#define	SMMU_CMD_0_SID(s)		((uint64_t)(s) << 32)
+
+#define	SMMU_CMD_TLBI_0_NUM(n)		((uint64_t)(n) << 12)
+#define	SMMU_CMD_TLBI_0_SCALE(n)	((uint64_t)(n) << 20)
+#define	SMMU_CMD_TLBI_0_ASID(a)		((uint64_t)(a) << 48)
+#define	SMMU_CMD_TLBI_1_LEAF		(1ULL << 0)
+#define	SMMU_CMD_TLBI_1_TG_4K		(0x1ULL << 10)
+#define	SMMU_CMD_TLBI_1_ADDR		0xfffffffffffff000ULL
+
+#define	SMMU_CMD_ATC_0_GLOBAL		(1ULL << 9)
+/* An ATC_INV covers 2^Size 4KB pages; 52 is every address. */
+#define	SMMU_CMD_ATC_1_SIZE(n)		((uint64_t)(n))
+#define	SMMU_CMD_ATC_1_SIZE_ALL		52
+#define	SMMU_CMD_ATC_1_ADDR		0xfffffffffffff000ULL
 
 /*
  * Events are four 64-bit words.

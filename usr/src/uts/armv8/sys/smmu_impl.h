@@ -44,6 +44,15 @@ extern "C" {
 #define	SMMU_TIMEOUT_US			1000000
 #define	SMMU_POLL_US			10
 
+/* An ATS invalidation may take a device 60 seconds, and more with retries. */
+#define	SMMU_ATC_TIMEOUT_US		(90ULL * 1000000)
+
+/* Command queue errors remembered until their batches collect them. */
+#define	SMMU_CMDQ_NERR			8
+
+/* Most commands smmu_cmd_tlbi() produces. */
+#define	SMMU_TLBI_MAXCMDS		32
+
 /* Events handled in one pass of the event queue. */
 #define	SMMU_EVTQ_BUDGET		64
 
@@ -57,6 +66,20 @@ typedef struct smmu_dma {
 	caddr_t			sd_va;
 	uint64_t		sd_pa;
 } smmu_dma_t;
+
+typedef struct smmu_cmd {
+	uint64_t		scm_w[SMMU_CMD_WORDS];
+} smmu_cmd_t;
+
+typedef enum smmu_cmd_flags {
+	SMMU_CMDF_SLEEP		= 1 << 0,
+	SMMU_CMDF_ATC		= 1 << 1
+} smmu_cmd_flags_t;
+
+typedef struct smmu_cmd_err {
+	uint64_t		sce_pos;
+	uint_t			sce_code;
+} smmu_cmd_err_t;
 
 typedef struct smmu_queue {
 	smmu_dma_t		sq_dma;
@@ -128,6 +151,10 @@ struct smmu {
 
 	kmutex_t		smmu_cmdq_lock;
 	smmu_queue_t		smmu_cmdq;
+	uint64_t		smmu_cmdq_issued;
+	uint64_t		smmu_cmdq_done;
+	smmu_cmd_err_t		smmu_cmdq_err[SMMU_CMDQ_NERR];
+	uint_t			smmu_cmdq_nerr;
 	uint64_t		smmu_cmdq_errors;
 
 	kmutex_t		smmu_gerr_lock;
@@ -156,6 +183,10 @@ extern void smmu_dma_free(smmu_dma_t *);
 extern int smmu_queues_alloc(smmu_t *);
 extern void smmu_queues_free(smmu_t *);
 extern int smmu_cmdq_issue(smmu_t *, uint64_t, uint64_t);
+extern int smmu_cmdq_submit(smmu_t *, const smmu_cmd_t *, uint_t,
+    smmu_cmd_flags_t);
+extern uint_t smmu_cmd_tlbi(smmu_t *, uint16_t, uint64_t, uint64_t,
+    smmu_cmd_t *);
 extern uint_t smmu_evtq_intr(caddr_t, caddr_t);
 extern uint_t smmu_gerr_intr(caddr_t, caddr_t);
 extern uint32_t smmu_gerr_clear(smmu_t *);

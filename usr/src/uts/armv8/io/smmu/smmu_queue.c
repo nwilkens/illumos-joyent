@@ -35,7 +35,7 @@
  */
 
 /*
- * SMMUv3 command queue, event queue and global error handling.
+ * SMMUv3 event queue and global error handling.
  */
 
 #include <sys/types.h>
@@ -145,125 +145,6 @@ smmu_queues_free(smmu_t *sc)
 {
 	smmu_dma_free(&sc->smmu_cmdq.sq_dma);
 	smmu_dma_free(&sc->smmu_evtq.sq_dma);
-}
-
-static void
-smmu_cmdq_write(smmu_t *sc, uint32_t idx, uint64_t w0, uint64_t w1)
-{
-	smmu_queue_t *q = &sc->smmu_cmdq;
-	uint64_t *cmd = (uint64_t *)(q->sq_dma.sd_va + idx * SMMU_CMD_SIZE);
-
-	ASSERT3U(idx, <, SMMU_Q_NENT(q));
-	cmd[0] = w0;
-	cmd[1] = w1;
-	membar_producer();
-}
-
-/*
- * The SMMU stops consuming commands when it raises CMDQ_ERR and resumes
- * when the error is acknowledged.  An illegal command is replaced with a
- * CMD_SYNC first, or the SMMU would stop at it again.
- */
-static boolean_t
-smmu_cmdq_error(smmu_t *sc)
-{
-	smmu_queue_t *q = &sc->smmu_cmdq;
-	uint32_t gerrorn, cons;
-
-	ASSERT(MUTEX_HELD(&sc->smmu_cmdq_lock));
-
-	mutex_enter(&sc->smmu_gerr_lock);
-	if (sc->smmu_wedged) {
-		mutex_exit(&sc->smmu_gerr_lock);
-		return (B_FALSE);
-	}
-	gerrorn = smmu_read32(sc, SMMU_GERRORN);
-	if (((smmu_read32(sc, SMMU_GERROR) ^ gerrorn) &
-	    SMMU_GERROR_CMDQ_ERR) == 0) {
-		mutex_exit(&sc->smmu_gerr_lock);
-		return (B_FALSE);
-	}
-
-	cons = smmu_read32(sc, SMMU_CMDQ_CONS);
-	sc->smmu_cmdq_errors++;
-	if (SMMU_CMDQ_CONS_ERR(cons) == SMMU_CMDQ_ERR_ILL) {
-		smmu_cmdq_write(sc, SMMU_Q_IDX(q, cons),
-		    SMMU_CMD_SYNC | SMMU_CMD_SYNC_0_CS_NONE, 0);
-	}
-	smmu_write32(sc, SMMU_GERRORN, gerrorn ^ SMMU_GERROR_CMDQ_ERR);
-	mutex_exit(&sc->smmu_gerr_lock);
-
-	dev_err(sc->smmu_dip, CE_WARN, "command queue error %u at index %u",
-	    SMMU_CMDQ_CONS_ERR(cons), SMMU_Q_IDX(q, cons));
-	return (B_TRUE);
-}
-
-/*
- * Wait until the SMMU has at most maxpending commands left to consume.
- */
-static int
-smmu_cmdq_wait(smmu_t *sc, uint32_t maxpending)
-{
-	smmu_queue_t *q = &sc->smmu_cmdq;
-	int err = 0;
-
-	for (uint_t us = 0; ; us += SMMU_POLL_US) {
-		uint32_t pending;
-
-		if (smmu_cmdq_error(sc))
-			err = EIO;
-
-		pending = SMMU_Q_PTR(q,
-		    q->sq_prod - smmu_read32(sc, SMMU_CMDQ_CONS));
-		if (pending > SMMU_Q_NENT(q))
-			return (EIO);
-		if (pending <= maxpending)
-			return (err);
-		if (us >= SMMU_TIMEOUT_US)
-			return (ETIMEDOUT);
-
-		drv_usecwait(SMMU_POLL_US);
-	}
-}
-
-static int
-smmu_cmdq_enqueue(smmu_t *sc, uint64_t w0, uint64_t w1)
-{
-	smmu_queue_t *q = &sc->smmu_cmdq;
-	int err;
-
-	if ((err = smmu_cmdq_wait(sc, SMMU_Q_NENT(q) - 1)) != 0)
-		return (err);
-
-	smmu_cmdq_write(sc, SMMU_Q_IDX(q, q->sq_prod), w0, w1);
-	q->sq_prod = SMMU_Q_PTR(q, q->sq_prod + 1);
-	smmu_write32(sc, SMMU_CMDQ_PROD, q->sq_prod);
-
-	return (0);
-}
-
-/*
- * Issue one command followed by a CMD_SYNC and wait for both to complete.
- */
-int
-smmu_cmdq_issue(smmu_t *sc, uint64_t w0, uint64_t w1)
-{
-	int err;
-
-	mutex_enter(&sc->smmu_cmdq_lock);
-	if ((err = smmu_cmdq_enqueue(sc, w0, w1)) == 0 &&
-	    (err = smmu_cmdq_enqueue(sc,
-	    SMMU_CMD_SYNC | SMMU_CMD_SYNC_0_CS_NONE, 0)) == 0) {
-		err = smmu_cmdq_wait(sc, 0);
-	}
-	mutex_exit(&sc->smmu_cmdq_lock);
-
-	if (err != 0) {
-		dev_err(sc->smmu_dip, CE_WARN, "command 0x%x failed: error %d",
-		    (uint_t)(w0 & 0xff), err);
-	}
-
-	return (err);
 }
 
 /*
