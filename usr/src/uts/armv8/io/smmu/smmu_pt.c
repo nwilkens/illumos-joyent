@@ -89,22 +89,29 @@ smmu_ptp_store(smmu_ptp_t *ptp, uint_t idx, uint64_t pte)
 static smmu_ptp_t *
 smmu_ptp_alloc(smmu_pt_t *pt, boolean_t leaf)
 {
+	int kmflag = pt->spt_nosleep ? KM_NOSLEEP : KM_SLEEP;
 	smmu_ptp_t *ptp;
 
 	if (pt->spt_ntables >= pt->spt_maxtables)
 		return (NULL);
 
-	ptp = kmem_zalloc(sizeof (*ptp), KM_SLEEP);
+	if ((ptp = kmem_zalloc(sizeof (*ptp), kmflag)) == NULL)
+		return (NULL);
 
-	if (smmu_dma_alloc(pt->spt_sc, SMMU_PT_PAGESIZE, SMMU_PT_PAGESIZE,
-	    &ptp->spp_dma) != 0) {
+	if (!leaf && (ptp->spp_child = kmem_zalloc(
+	    SMMU_PT_NENT * sizeof (smmu_ptp_t *), kmflag)) == NULL) {
 		kmem_free(ptp, sizeof (*ptp));
 		return (NULL);
 	}
 
-	if (!leaf) {
-		ptp->spp_child = kmem_zalloc(
-		    SMMU_PT_NENT * sizeof (smmu_ptp_t *), KM_SLEEP);
+	if (smmu_dma_alloc_flags(pt->spt_sc, SMMU_PT_PAGESIZE,
+	    SMMU_PT_PAGESIZE, &ptp->spp_dma, !pt->spt_nosleep) != 0) {
+		if (ptp->spp_child != NULL) {
+			kmem_free(ptp->spp_child,
+			    SMMU_PT_NENT * sizeof (smmu_ptp_t *));
+		}
+		kmem_free(ptp, sizeof (*ptp));
+		return (NULL);
 	}
 
 	pt->spt_ntables++;
@@ -236,6 +243,8 @@ smmu_pt_map(smmu_pt_t *pt, uint64_t iova, uint64_t pa, uint64_t len,
 	    (prot & (SMMU_PROT_READ | SMMU_PROT_WRITE)) == 0) {
 		return (EINVAL);
 	}
+
+	pt->spt_nosleep = (prot & SMMU_PROT_NOSLEEP) != 0;
 
 	if (!(prot & SMMU_PROT_WRITE))
 		attr |= SMMU_PTE_AP_RDONLY;

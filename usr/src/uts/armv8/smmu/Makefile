@@ -37,7 +37,7 @@ include $(UTSBASE)/armv8/Makefile.armv8
 ALL_TARGET	= $(BINARY)
 INSTALL_TARGET	= $(BINARY) $(ROOTMODULE) $(ROOT_CONFFILE)
 
-LDFLAGS		+= -N misc/acpidev
+LDFLAGS		+= -N misc/acpidev -N drv/rootnex
 
 #
 #	Default build targets.

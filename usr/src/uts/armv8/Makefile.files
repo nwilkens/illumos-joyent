@@ -224,6 +224,7 @@ SMMU_OBJS +=			\
 	smmu.o			\
 	smmu_cmdq.o		\
 	smmu_dev.o		\
+	smmu_dma.o		\
 	smmu_domain.o		\
 	smmu_hw.o		\
 	smmu_pt.o		\

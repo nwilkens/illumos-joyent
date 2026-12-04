@@ -361,6 +361,25 @@ smmu_attach_find(smmu_t *sc, uint32_t sid)
 }
 
 /*
+ * The attachment of a stream to a domain, or NULL.  It lasts until the
+ * stream is detached.
+ */
+smmu_attach_t *
+smmu_stream_attached(smmu_t *sc, uint32_t sid)
+{
+	smmu_attach_t *sa;
+
+	if (!(sc->smmu_flags & SMMU_F_ENABLED))
+		return (NULL);
+
+	mutex_enter(&sc->smmu_strtab_lock);
+	sa = smmu_attach_find(sc, sid);
+	mutex_exit(&sc->smmu_strtab_lock);
+
+	return (sa);
+}
+
+/*
  * Only streams that the IORT routes to this SMMU can be changed.  If the
  * command that makes the SMMU reload the entry fails, the SMMU may still be
  * using the old configuration.  What it enforces is then unknown, and this

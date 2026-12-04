@@ -21,6 +21,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/dditypes.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,6 +46,7 @@ extern int smmu_pci_lookup(uint32_t, uint8_t, uint8_t, uint8_t, smmu_t **,
     uint32_t *);
 extern int smmu_stream_get(smmu_t *, uint32_t, smmu_stream_state_t *);
 extern int smmu_stream_set(smmu_t *, uint32_t, smmu_stream_state_t);
+extern boolean_t smmu_dip_translated(dev_info_t *);
 
 #ifdef __cplusplus
 }

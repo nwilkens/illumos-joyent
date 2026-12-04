@@ -125,7 +125,8 @@ typedef enum smmu_prot {
 	SMMU_PROT_READ		= 1 << 0,
 	SMMU_PROT_WRITE		= 1 << 1,
 	SMMU_PROT_DEVICE	= 1 << 2,	/* device memory attributes */
-	SMMU_PROT_BLOCK		= 1 << 3	/* 2MB blocks where aligned */
+	SMMU_PROT_BLOCK		= 1 << 3,	/* 2MB blocks where aligned */
+	SMMU_PROT_NOSLEEP	= 1 << 4	/* the caller cannot block */
 } smmu_prot_t;
 
 /*
@@ -145,6 +146,7 @@ typedef struct smmu_pt {
 	smmu_ptp_t		*spt_root;
 	uint_t			spt_ntables;
 	uint_t			spt_maxtables;
+	boolean_t		spt_nosleep;
 } smmu_pt_t;
 
 /* Limits on one domain, unless changed before its first mapping. */
@@ -301,6 +303,8 @@ extern void smmu_write32(smmu_t *, uint32_t, uint32_t);
 extern void smmu_write64(smmu_t *, uint32_t, uint64_t);
 extern int smmu_wait32(smmu_t *, uint32_t, uint32_t, uint32_t);
 extern int smmu_dma_alloc(smmu_t *, size_t, size_t, smmu_dma_t *);
+extern int smmu_dma_alloc_flags(smmu_t *, size_t, size_t, smmu_dma_t *,
+    boolean_t);
 extern void smmu_dma_free(smmu_dma_t *);
 
 extern int smmu_bringup(smmu_t *);
@@ -334,7 +338,9 @@ extern int smmu_dom_map_identity(smmu_domain_t *, uint64_t, uint64_t,
     smmu_prot_t);
 extern int smmu_dom_map(smmu_domain_t *, uint64_t, uint64_t, smmu_prot_t,
     const smmu_iova_req_t *, uint64_t *);
-extern int smmu_dom_unmap(smmu_domain_t *, uint64_t, uint64_t);
+extern int smmu_dom_map_cookies(smmu_domain_t *, const ddi_dma_cookie_t *,
+    uint_t, uint64_t, smmu_prot_t, const smmu_iova_req_t *, uint64_t *);
+extern int smmu_dom_unmap(smmu_domain_t *, uint64_t, uint64_t, boolean_t);
 extern int smmu_dom_stream_hold(smmu_domain_t *, uint32_t, boolean_t);
 extern void smmu_dom_stream_rele(smmu_domain_t *, uint32_t);
 extern int smmu_atc_invalidate(smmu_t *, const uint32_t *, uint_t, uint64_t,
@@ -344,6 +350,8 @@ extern int smmu_stream_attach(smmu_t *, uint32_t, smmu_domain_t *,
 extern int smmu_stream_detach(smmu_t *, uint32_t, smmu_stream_state_t);
 extern void smmu_strtab_init(smmu_t *);
 extern void smmu_dev_init(smmu_t *);
+extern smmu_attach_t *smmu_stream_attached(smmu_t *, uint32_t);
+extern void smmu_dma_init(void);
 
 extern int smmu_strtab_alloc(smmu_t *);
 extern void smmu_strtab_free(smmu_t *);

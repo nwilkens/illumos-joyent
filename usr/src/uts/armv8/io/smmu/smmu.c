@@ -169,6 +169,14 @@ smmu_wait32(smmu_t *sc, uint32_t off, uint32_t mask, uint32_t val)
 int
 smmu_dma_alloc(smmu_t *sc, size_t size, size_t align, smmu_dma_t *dma)
 {
+	return (smmu_dma_alloc_flags(sc, size, align, dma, B_TRUE));
+}
+
+int
+smmu_dma_alloc_flags(smmu_t *sc, size_t size, size_t align, smmu_dma_t *dma,
+    boolean_t sleep)
+{
+	int (*waitfp)(caddr_t) = sleep ? DDI_DMA_SLEEP : DDI_DMA_DONTWAIT;
 	ddi_dma_attr_t dma_attr = {
 		.dma_attr_version = DMA_ATTR_V0,
 		.dma_attr_addr_lo = 0,
@@ -194,13 +202,13 @@ smmu_dma_alloc(smmu_t *sc, size_t size, size_t align, smmu_dma_t *dma)
 
 	bzero(dma, sizeof (*dma));
 
-	if (ddi_dma_alloc_handle(sc->smmu_dip, &dma_attr, DDI_DMA_SLEEP, NULL,
+	if (ddi_dma_alloc_handle(sc->smmu_dip, &dma_attr, waitfp, NULL,
 	    &dma->sd_dmah) != DDI_SUCCESS) {
 		goto fail;
 	}
 
 	if (ddi_dma_mem_alloc(dma->sd_dmah, size, &acc_attr,
-	    DDI_DMA_CONSISTENT, DDI_DMA_SLEEP, NULL, &dma->sd_va, &real_size,
+	    DDI_DMA_CONSISTENT, waitfp, NULL, &dma->sd_va, &real_size,
 	    &dma->sd_acch) != DDI_SUCCESS) {
 		goto fail_handle;
 	}
@@ -208,7 +216,7 @@ smmu_dma_alloc(smmu_t *sc, size_t size, size_t align, smmu_dma_t *dma)
 	bzero(dma->sd_va, real_size);
 
 	if (ddi_dma_addr_bind_handle(dma->sd_dmah, NULL, dma->sd_va,
-	    real_size, DDI_DMA_RDWR | DDI_DMA_CONSISTENT, DDI_DMA_SLEEP, NULL,
+	    real_size, DDI_DMA_RDWR | DDI_DMA_CONSISTENT, waitfp, NULL,
 	    &cookie, &ncookies) != DDI_DMA_MAPPED) {
 		goto fail_mem;
 	}
@@ -578,6 +586,8 @@ _init(void)
 	if ((err = mod_install(&smmu_modlinkage)) != 0) {
 		list_destroy(&smmu_list);
 		mutex_destroy(&smmu_list_lock);
+	} else {
+		smmu_dma_init();
 	}
 
 	return (err);

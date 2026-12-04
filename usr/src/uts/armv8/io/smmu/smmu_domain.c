@@ -213,7 +213,8 @@ smmu_atc_invalidate(smmu_t *sc, const uint32_t *sids, uint_t nsids,
  * cached for part of a domain, or for all of it if npages is 0.
  */
 static int
-smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
+smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages,
+    smmu_cmd_flags_t flags)
 {
 	smmu_cmd_t cmds[SMMU_TLBI_MAXCMDS];
 	uint32_t sids[SMMU_DOM_MAXATS];
@@ -230,10 +231,8 @@ smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
 		    cmds);
 	}
 
-	if ((err = smmu_cmdq_submit(dom->sd_sc, cmds, n,
-	    SMMU_CMDF_SLEEP)) != 0) {
+	if ((err = smmu_cmdq_submit(dom->sd_sc, cmds, n, flags)) != 0)
 		return (err);
-	}
 
 	mutex_enter(&dom->sd_lock);
 	nsids = dom->sd_nats;
@@ -241,7 +240,7 @@ smmu_dom_invalidate(smmu_domain_t *dom, uint64_t iova, uint64_t npages)
 	mutex_exit(&dom->sd_lock);
 
 	return (smmu_atc_invalidate(dom->sd_sc, sids, nsids, iova, npages,
-	    SMMU_CMDF_SLEEP));
+	    flags));
 }
 
 static int
@@ -330,7 +329,7 @@ smmu_dom_destroy(smmu_domain_t *dom)
 	}
 	mutex_exit(&dom->sd_lock);
 
-	if (smmu_dom_invalidate(dom, 0, 0) != 0)
+	if (smmu_dom_invalidate(dom, 0, 0, SMMU_CMDF_SLEEP) != 0)
 		return (EIO);
 
 	while ((m = list_remove_head(&dom->sd_resv)) != NULL) {
@@ -429,27 +428,48 @@ smmu_dom_map_identity(smmu_domain_t *dom, uint64_t pa, uint64_t len,
 }
 
 /*
- * Map len bytes of memory at pa, which need not be page aligned, at an I/O
- * address that meets req.  The address has pa's offset in its page, so an
- * alignment beyond a page can only be met for a page aligned pa.  May block.
- * Returns ENOSPC when the arena has no address that fits and EAGAIN when the
- * domain is at one of its limits.
+ * Map the memory that a list of DMA cookies describes at one run of I/O
+ * addresses that meets req.  Each cookie's address plus cpu_off is physical
+ * memory.  The memory need not start or end on a page boundary, but where
+ * one cookie does not carry on from the one before, both have to meet the
+ * break on a page boundary, as the cookies of one buffer do.  The address
+ * returned has the first cookie's offset in its page, so an alignment
+ * beyond a page can only be met for a page aligned buffer.
+ *
+ * Blocks unless prot has SMMU_PROT_NOSLEEP.  Returns ENOSPC when the arena
+ * has no address that fits and EAGAIN when the domain is at one of its
+ * limits.
  */
 int
-smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
+smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
+    uint_t ncookies, uint64_t cpu_off, smmu_prot_t prot,
     const smmu_iova_req_t *req, uint64_t *iovap)
 {
-	uint64_t off = pa & SMMU_PT_PAGEMASK;
 	uint64_t align = SMMU_PT_PAGESIZE, nocross = 0;
-	uint64_t minaddr = 0, maxaddr = 0, size;
+	uint64_t minaddr = 0, maxaddr = 0, size, off, len = 0, done = 0;
+	uint64_t run_pa = 0, run_len = 0, prev_end = 0;
 	smmu_map_t *m;
 	void *va;
 	int err;
 
-	if (len == 0 || len > SMMU_DOM_MAXBYTES || len > UINT64_MAX - pa ||
-	    (prot & ~(SMMU_PROT_READ | SMMU_PROT_WRITE | SMMU_PROT_DEVICE))) {
+	if (ncookies == 0 || (prot & ~(SMMU_PROT_READ | SMMU_PROT_WRITE |
+	    SMMU_PROT_DEVICE | SMMU_PROT_NOSLEEP))) {
 		return (EINVAL);
 	}
+
+	for (uint_t i = 0; i < ncookies; i++) {
+		uint64_t pa = cookies[i].dmac_laddress + cpu_off;
+		uint64_t clen = cookies[i].dmac_size;
+
+		if (clen == 0 || clen > SMMU_DOM_MAXBYTES - len ||
+		    clen > UINT64_MAX - pa || (i != 0 && pa != prev_end &&
+		    ((pa | prev_end) & SMMU_PT_PAGEMASK) != 0)) {
+			return (EINVAL);
+		}
+		prev_end = pa + clen;
+		len += clen;
+	}
+	off = (cookies[0].dmac_laddress + cpu_off) & SMMU_PT_PAGEMASK;
 	size = P2ROUNDUP(off + len, SMMU_PT_PAGESIZE);
 
 	if (req != NULL) {
@@ -511,19 +531,52 @@ smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
 	if (dom->sd_nmaps >= dom->sd_maxmaps ||
 	    dom->sd_mapped + size > dom->sd_maxbytes) {
 		err = EAGAIN;
-	} else {
-		err = smmu_pt_map(&dom->sd_pt, m->sm_iova, pa - off, size,
-		    prot);
+	}
+	/* Cookies that carry on from one another are mapped as one run. */
+	for (uint_t i = 0; i <= ncookies && err == 0; i++) {
+		uint64_t pa = 0, rlen;
+
+		if (i < ncookies) {
+			pa = cookies[i].dmac_laddress + cpu_off;
+			if (run_len == 0)
+				run_pa = pa;
+			if (pa == run_pa + run_len) {
+				run_len += cookies[i].dmac_size;
+				continue;
+			}
+		}
+
+		rlen = P2ROUNDUP((run_pa & SMMU_PT_PAGEMASK) + run_len,
+		    SMMU_PT_PAGESIZE);
+		if ((err = smmu_pt_map(&dom->sd_pt, m->sm_iova + done,
+		    run_pa & ~SMMU_PT_PAGEMASK, rlen, prot)) == 0) {
+			done += rlen;
+		}
+		if (i < ncookies) {
+			run_pa = pa;
+			run_len = cookies[i].dmac_size;
+		}
 	}
 	if (err == 0) {
 		avl_add(&dom->sd_maps, m);
 		dom->sd_nmaps++;
 		dom->sd_mapped += size;
+	} else if (done != 0) {
+		VERIFY0(smmu_pt_unmap(&dom->sd_pt, m->sm_iova, done));
 	}
 	mutex_exit(&dom->sd_lock);
 
+	/*
+	 * The part of a failed mapping that was in the tables for a moment
+	 * is forgotten like any other before its address is reused.  If
+	 * that fails the address is not reused.
+	 */
 	if (err != 0) {
-		vmem_xfree(dom->sd_arena, va, size + SMMU_PT_PAGESIZE);
+		if (done == 0 || smmu_dom_invalidate(dom, m->sm_iova,
+		    done / SMMU_PT_PAGESIZE, 0) == 0) {
+			vmem_xfree(dom->sd_arena, va,
+			    size + SMMU_PT_PAGESIZE);
+		}
 		kmem_free(m, sizeof (*m));
 	} else {
 		*iovap = m->sm_iova + off;
@@ -533,14 +586,28 @@ smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
 	return (err);
 }
 
+int
+smmu_dom_map(smmu_domain_t *dom, uint64_t pa, uint64_t len, smmu_prot_t prot,
+    const smmu_iova_req_t *req, uint64_t *iovap)
+{
+	const ddi_dma_cookie_t cookie = {
+		.dmac_laddress = pa,
+		.dmac_size = len
+	};
+
+	return (smmu_dom_map_cookies(dom, &cookie, 1, 0, prot, req, iovap));
+}
+
 /*
- * Undo one smmu_dom_map(): iova and len must be what it returned and was
- * given.  May block.  If the SMMU cannot be told to forget the mapping, EIO
+ * Undo one mapping: iova and len must be the address that was returned and
+ * the length that was mapped.  Blocks only if sleep is set.  If the SMMU,
+ * or a device with ATS on, cannot be told to forget the mapping, an error
  * is returned; the mapping stays on the domain's books and its I/O address
  * is never used again, and the caller must keep the memory.
  */
 int
-smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len)
+smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len,
+    boolean_t sleep)
 {
 	smmu_map_t key, *m;
 	int err;
@@ -563,10 +630,10 @@ smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len)
 	m->sm_unmapped = B_TRUE;
 	mutex_exit(&dom->sd_lock);
 
-	if (smmu_dom_invalidate(dom, m->sm_iova,
-	    m->sm_len / SMMU_PT_PAGESIZE) != 0) {
+	if ((err = smmu_dom_invalidate(dom, m->sm_iova,
+	    m->sm_len / SMMU_PT_PAGESIZE, sleep ? SMMU_CMDF_SLEEP : 0)) != 0) {
 		smmu_dom_rele(dom);
-		return (EIO);
+		return (err);
 	}
 
 	mutex_enter(&dom->sd_lock);
