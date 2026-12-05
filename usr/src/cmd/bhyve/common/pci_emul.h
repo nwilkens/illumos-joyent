@@ -109,6 +109,9 @@ struct pcibar {
 	uint64_t		size;
 	uint64_t		addr;
 	uint8_t			lobits;
+#ifndef	__FreeBSD__
+	bool			registered;	/* decoded by a handler */
+#endif
 };
 
 #define PI_NAMESZ	40

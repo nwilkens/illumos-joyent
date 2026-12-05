@@ -671,6 +671,14 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 	struct mem_range mr;
 
 	pe = pi->pi_d;
+#ifndef	__FreeBSD__
+	/*
+	 * The guest places BARs, and may place one over another device's
+	 * range; such a BAR is not decoded until it moves.
+	 */
+	if (registration == pi->pi_bar[idx].registered)
+		return;
+#endif
 	switch (pi->pi_bar[idx].type) {
 	case PCIBAR_IO:
 #ifdef	__amd64
@@ -722,7 +730,17 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 		error = EINVAL;
 		break;
 	}
+#ifdef	__FreeBSD__
 	assert(error == 0);
+#else
+	if (error != 0) {
+		assert(registration);
+		EPRINTLN("%s: BAR %d at 0x%lx overlaps another range; "
+		    "not decoded", pi->pi_name, idx, pi->pi_bar[idx].addr);
+		return;
+	}
+	pi->pi_bar[idx].registered = registration != 0;
+#endif
 
 	if (pe->pe_baraddr != NULL)
 		(*pe->pe_baraddr)(pi, idx, registration, pi->pi_bar[idx].addr);
