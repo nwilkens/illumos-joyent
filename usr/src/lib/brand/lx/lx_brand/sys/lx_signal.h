@@ -126,6 +126,7 @@ typedef struct lx_sigaltstack {
 #define	LX_FPSIMD_MAGIC		0x46508001
 #define	LX_ESR_MAGIC		0x45535201
 #define	LX_SC_RESERVED_SIZE	4096
+#define	LX_SIGCTX_ALIGN		16
 
 typedef struct lx_aarch64_ctx {
 	uint32_t magic;

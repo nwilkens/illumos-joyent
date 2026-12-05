@@ -45,58 +45,52 @@
  * for them; tracers use PTRACE_GETREGSET instead.
  */
 
-/* ARGSUSED */
 int
-lx_user_regs_copyin(lx_lwp_data_t *lwpd, void *uregsp)
+lx_user_regs_copyin(lx_lwp_data_t *lwpd __unused, void *uregsp __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_user_regs_copyout(lx_lwp_data_t *lwpd, void *uregsp)
+lx_user_regs_copyout(lx_lwp_data_t *lwpd __unused, void *uregsp __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_user_fpregs_copyin(lx_lwp_data_t *lwpd, void *uregsp)
+lx_user_fpregs_copyin(lx_lwp_data_t *lwpd __unused, void *uregsp __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_user_fpregs_copyout(lx_lwp_data_t *lwpd, void *uregsp)
+lx_user_fpregs_copyout(lx_lwp_data_t *lwpd __unused, void *uregsp __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_user_fpxregs_copyin(lx_lwp_data_t *lwpd, void *uregsp)
+lx_user_fpxregs_copyin(lx_lwp_data_t *lwpd __unused, void *uregsp __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_user_fpxregs_copyout(lx_lwp_data_t *lwpd, void *uregsp)
+lx_user_fpxregs_copyout(lx_lwp_data_t *lwpd __unused, void *uregsp __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_ptrace_peekuser(lx_lwp_data_t *lwpd, uintptr_t offset, void *uptr)
+lx_ptrace_peekuser(lx_lwp_data_t *lwpd __unused, uintptr_t offset __unused,
+    void *uptr __unused)
 {
 	return (EIO);
 }
 
-/* ARGSUSED */
 int
-lx_ptrace_pokeuser(lx_lwp_data_t *lwpd, uintptr_t offset, void *uptr)
+lx_ptrace_pokeuser(lx_lwp_data_t *lwpd __unused, uintptr_t offset __unused,
+    void *uptr __unused)
 {
 	return (EIO);
 }
@@ -132,6 +126,7 @@ typedef union lx_user_regset {
 CTASSERT(sizeof (lx_user_pt_regs_t) == 272);
 CTASSERT(sizeof (lx_user_fpsimd_state_t) == 528);
 CTASSERT(sizeof (lx_user_regset_t) == 528);
+CTASSERT(REG_X0 == 0);
 
 static int
 lx_rw_uc(proc_t *p, void *ucp, void *kucp, size_t ucsz, boolean_t writing)
@@ -282,7 +277,7 @@ lx_regset_get(lx_lwp_data_t *lwpd, int type, lx_user_regset_t *rs,
 
 	switch (type) {
 	case LX_NT_PRSTATUS:
-		for (i = 0; i < 31; i++)
+		for (i = 0; i < ARRAY_SIZE(rs->lxrs_gpr.lxur_regs); i++)
 			rs->lxrs_gpr.lxur_regs[i] = uc.uc_mcontext.gregs[i];
 		rs->lxrs_gpr.lxur_sp = uc.uc_mcontext.gregs[REG_SP];
 		rs->lxrs_gpr.lxur_pc = uc.uc_mcontext.gregs[REG_PC];
@@ -336,11 +331,11 @@ lx_regset_set(lx_lwp_data_t *lwpd, int type, lx_user_regset_t *rs)
 		    PSR_F)) != 0) {
 			return (EINVAL);
 		}
-		x7 = uc.uc_mcontext.gregs[7];
-		for (i = 0; i < 31; i++)
+		x7 = uc.uc_mcontext.gregs[REG_X7];
+		for (i = 0; i < ARRAY_SIZE(rs->lxrs_gpr.lxur_regs); i++)
 			uc.uc_mcontext.gregs[i] = rs->lxrs_gpr.lxur_regs[i];
 		if (lx_regset_syscall_stop(lwpd))
-			uc.uc_mcontext.gregs[7] = x7;
+			uc.uc_mcontext.gregs[REG_X7] = x7;
 		uc.uc_mcontext.gregs[REG_SP] = rs->lxrs_gpr.lxur_sp;
 		uc.uc_mcontext.gregs[REG_PC] = rs->lxrs_gpr.lxur_pc;
 		uc.uc_mcontext.gregs[REG_SPSR] =

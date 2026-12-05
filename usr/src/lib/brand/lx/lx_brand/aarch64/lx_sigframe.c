@@ -33,6 +33,7 @@
 #include <sys/debug.h>
 #include <sys/elf.h>
 #include <sys/stack.h>
+#include <sys/sysmacros.h>
 #include <sys/syscall.h>
 #include <sys/lx_types.h>
 #include <sys/lx_brand.h>
@@ -113,7 +114,6 @@ lx_sigframe_segv(void)
 	abort();
 }
 
-/* ARGSUSED */
 void
 lx_build_signal_frame(int lx_sig, siginfo_t *sip, void *p, void *sp,
     uintptr_t *hargs)
@@ -145,7 +145,7 @@ lx_build_signal_frame(int lx_sig, siginfo_t *sip, void *p, void *sp,
 	}
 	(void) stol_sigset(&ucp->uc_sigmask, &luc->uc_sigmask);
 
-	for (i = 0; i < 31; i++)
+	for (i = 0; i < ARRAY_SIZE(luc->uc_mcontext.sc_regs); i++)
 		luc->uc_mcontext.sc_regs[i] = LX_REG(ucp, REG_X0 + i);
 	luc->uc_mcontext.sc_sp = LX_REG(ucp, REG_SP);
 	luc->uc_mcontext.sc_pc = LX_REG(ucp, REG_PC);
@@ -204,8 +204,10 @@ lx_sigframe_valid(const lx_sigcontext_t *sc, lx_fpsimd_context_t *fpsimd)
 	}
 
 	for (;;) {
-		if (limit - off < sizeof (head) || (off & 15) != 0)
+		if (limit - off < sizeof (head) ||
+		    !IS_P2ALIGNED(off, LX_SIGCTX_ALIGN)) {
 			return (B_FALSE);
+		}
 
 		bcopy(&sc->sc_reserved[off], &head, sizeof (head));
 		if (limit - off < head.size)
@@ -263,7 +265,7 @@ lx_rt_sigreturn(void)
 	lx_sigreturn_find_native_context(__func__, &sigucp, &retucp,
 	    sp + sizeof (lx_sigstack_t));
 
-	for (i = 0; i < 31; i++)
+	for (i = 0; i < ARRAY_SIZE(sc->sc_regs); i++)
 		LX_REG(sigucp, REG_X0 + i) = sc->sc_regs[i];
 	LX_REG(sigucp, REG_SP) = sc->sc_sp;
 	LX_REG(sigucp, REG_PC) = sc->sc_pc;
