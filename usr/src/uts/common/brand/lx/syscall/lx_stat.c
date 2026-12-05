@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2016 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -84,7 +85,30 @@ struct lx_stat64_32 {
 };
 #pragma pack()
 
-#if defined(_LP64)
+#if defined(__aarch64__)
+/*
+ * The arm64 stat is the asm-generic layout, not the x86-64 one.
+ */
+struct lx_stat64_64 {
+	uint64_t	st_dev;
+	uint64_t	st_ino;
+	uint32_t	st_mode;
+	uint32_t	st_nlink;
+	uint32_t	st_uid;
+	uint32_t	st_gid;
+	uint64_t	st_rdev;
+	uint64_t	st_pad1;
+	int64_t		st_size;
+	int32_t		st_blksize;
+	int32_t		st_pad2;
+	int64_t		st_blocks;
+	lx_timespec64_t	st_atime;
+	lx_timespec64_t	st_mtime;
+	lx_timespec64_t	st_ctime;
+	uint32_t	st_unused[2];
+};
+CTASSERT(sizeof (struct lx_stat64_64) == 128);
+#elif defined(_LP64)
 struct lx_stat64_64 {
 	uint64_t	st_dev;
 	uint64_t	st_ino;

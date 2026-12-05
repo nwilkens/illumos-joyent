@@ -23,6 +23,7 @@
  * Use is subject to license terms.
  * Copyright 2015 Joyent, Inc.
  * Copyright 2024 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_LX_FCNTL_H
@@ -51,10 +52,17 @@ extern "C" {
 #define	LX_O_SYNC		010000
 #define	LX_O_FSYNC		LX_O_SYNC
 #define	LX_O_ASYNC		020000
+#if defined(__aarch64__)
+#define	LX_O_DIRECTORY		040000
+#define	LX_O_NOFOLLOW		0100000
+#define	LX_O_DIRECT		0200000
+#define	LX_O_LARGEFILE		0400000
+#else
 #define	LX_O_DIRECT		040000
 #define	LX_O_LARGEFILE		0100000
 #define	LX_O_DIRECTORY		0200000
 #define	LX_O_NOFOLLOW		0400000
+#endif
 #define	LX_O_CLOEXEC		02000000
 #define	LX_O_PATH		010000000
 

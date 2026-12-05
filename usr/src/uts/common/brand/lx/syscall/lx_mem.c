@@ -13,6 +13,7 @@
  * Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -76,6 +77,10 @@ extern int smmap_common(caddr_t *, size_t, int, int, struct file *, offset_t);
 
 #define	LX_PROT_GROWSDOWN	0x01000000
 #define	LX_PROT_GROWSUP		0x02000000
+#if defined(__aarch64__)
+#define	LX_PROT_BTI		0x10
+#define	LX_PROT_MTE		0x20
+#endif
 
 /* Internal segment map flags */
 #define	LX_SM_READ	0x01
@@ -311,6 +316,17 @@ lx_mprotect(uintptr_t addr, size_t len, int prot)
 		return (set_errno(EINVAL));
 	}
 	prot &= ~(LX_PROT_GROWMASK);
+#if defined(__aarch64__)
+	/*
+	 * Branch target identification is not enforced, but ld.so asks for
+	 * it on BTI binaries and fails if refused.  Memory tagging is not
+	 * supported.
+	 */
+	if ((prot & LX_PROT_MTE) != 0) {
+		return (set_errno(EINVAL));
+	}
+	prot &= ~LX_PROT_BTI;
+#endif
 
 	if ((addr & PAGEOFFSET) != 0) {
 		return (set_errno(EINVAL));
@@ -358,7 +374,7 @@ lx_ltos_mmap_flags(int flags)
 	if (flags & LX_MAP_NORESERVE)
 		new_flags |= MAP_NORESERVE;
 
-#if defined(_LP64)
+#if defined(__amd64)
 	if (flags & LX_MAP_32BIT)
 		new_flags |= MAP_32BIT;
 #endif
@@ -379,6 +395,15 @@ lx_mmap_common(void *addr, size_t len, int prot, int flags, int fd, off64_t off)
 	 */
 	if (flags & LX_MAP_ANONYMOUS)
 		fd = -1;
+
+#if defined(__aarch64__)
+	/* See lx_mprotect(). */
+	if ((prot & LX_PROT_MTE) != 0) {
+		(void) set_errno(EINVAL);
+		return ((void *)-1);
+	}
+	prot &= ~LX_PROT_BTI;
+#endif
 
 	/*
 	 * We refuse, as a matter of principle, to overcommit memory.
