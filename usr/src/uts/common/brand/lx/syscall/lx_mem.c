@@ -318,14 +318,12 @@ lx_mprotect(uintptr_t addr, size_t len, int prot)
 	prot &= ~(LX_PROT_GROWMASK);
 #if defined(__aarch64__)
 	/*
-	 * Branch target identification is not enforced, but ld.so asks for
-	 * it on BTI binaries and fails if refused.  Memory tagging is not
-	 * supported.
+	 * Linux refuses PROT_BTI and PROT_MTE here on a CPU without branch
+	 * target identification or memory tagging, which is what we report.
 	 */
-	if ((prot & LX_PROT_MTE) != 0) {
+	if ((prot & (LX_PROT_BTI | LX_PROT_MTE)) != 0) {
 		return (set_errno(EINVAL));
 	}
-	prot &= ~LX_PROT_BTI;
 #endif
 
 	if ((addr & PAGEOFFSET) != 0) {
@@ -397,7 +395,10 @@ lx_mmap_common(void *addr, size_t len, int prot, int flags, int fd, off64_t off)
 		fd = -1;
 
 #if defined(__aarch64__)
-	/* See lx_mprotect(). */
+	/*
+	 * Linux mmap(2) ignores PROT_BTI on a CPU without branch target
+	 * identification.  Memory tagging is not supported.
+	 */
 	if ((prot & LX_PROT_MTE) != 0) {
 		(void) set_errno(EINVAL);
 		return ((void *)-1);
