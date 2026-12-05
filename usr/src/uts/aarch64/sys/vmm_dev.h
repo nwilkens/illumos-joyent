@@ -96,6 +96,29 @@ struct vm_devmem_offset {
 	off_t		offset;
 };
 
+#define	VM_VGIC_V3	3
+
+/* Guest physical addresses of the vGIC registers (VM_ATTACH_VGIC) */
+struct vm_vgic_descr {
+	uint32_t	vgd_version;	/* VM_VGIC_V3 */
+	uint32_t	vgd_pad;
+	uint64_t	vgd_dist_start;
+	uint64_t	vgd_dist_size;
+	uint64_t	vgd_redist_start;
+	uint64_t	vgd_redist_size;
+};
+
+/* An SPI, by INTID (VM_ASSERT_IRQ, VM_DEASSERT_IRQ, VM_PULSE_IRQ) */
+struct vm_irq {
+	uint32_t	irq;
+};
+
+/* A write of msg to the doorbell at addr (VM_RAISE_MSI) */
+struct vm_msi {
+	uint64_t	msg;
+	uint64_t	addr;
+};
+
 struct vmm_resv_query {
 	size_t	vrq_free_sz;
 	size_t	vrq_alloc_sz;
@@ -135,6 +158,7 @@ struct vmm_resv_target {
 #define	VM_ALLOC_MEMSEG		(VMM_LOCK_IOC_BASE | 0x05)
 #define	VM_MMAP_MEMSEG		(VMM_LOCK_IOC_BASE | 0x06)
 #define	VM_MUNMAP_MEMSEG	(VMM_LOCK_IOC_BASE | 0x08)
+#define	VM_ATTACH_VGIC		(VMM_LOCK_IOC_BASE | 0x40)
 
 /* All other ioctls */
 #define	VM_GET_MEMSEG		(VMM_IOC_BASE | 0x02)
@@ -144,6 +168,10 @@ struct vmm_resv_target {
 #define	VM_STAT_DESC		(VMM_IOC_BASE | 0x17)
 #define	VM_DESTROY_SELF		(VMM_IOC_BASE | 0x25)
 #define	VM_DESTROY_PENDING	(VMM_IOC_BASE | 0x26)
+#define	VM_ASSERT_IRQ		(VMM_IOC_BASE | 0x40)
+#define	VM_DEASSERT_IRQ		(VMM_IOC_BASE | 0x41)
+#define	VM_PULSE_IRQ		(VMM_IOC_BASE | 0x42)
+#define	VM_RAISE_MSI		(VMM_IOC_BASE | 0x43)
 #define	VM_DEVMEM_GETOFFSET	(VMM_IOC_BASE | 0xff)
 
 #define	VMM_CTL_DEV		"/dev/vmmctl"
