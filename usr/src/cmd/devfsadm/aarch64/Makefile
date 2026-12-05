@@ -22,7 +22,11 @@
 # Copyright (c) 1998, 2010, Oracle and/or its affiliates. All rights reserved.
 #
 
-LINK_OBJS_aarch64 = misc_link_aarch64.o
+LINK_OBJS_aarch64 = \
+	misc_link_aarch64.o \
+	lx_link_aarch64.o
+
+lx_link_aarch64.o lx_link_aarch64.po := CPPFLAGS += -I$(UTSBASE)/common/brand/lx
 
 include ../Makefile.com
 
