@@ -12,6 +12,7 @@
  * Copyright 2007 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2015 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_LX_SIGSTACK_H
@@ -50,7 +51,25 @@ extern "C" {
  *	 should be preserved.  The Linux structures (rt_sigframe, et al)
  *	 are defined in "arch/x86/include/asm/sigframe.h".
  */
-#if defined(_LP64)
+#if defined(__aarch64__)
+/*
+ * This is the Linux struct rt_sigframe followed by the frame record that
+ * x29 points to when the handler is called.
+ */
+typedef struct lx_sigstack {
+	lx_siginfo_t si;
+	lx_ucontext_t uc;
+	uint64_t fr_fp;
+	uint64_t fr_lr;
+} lx_sigstack_t;
+
+/* Register arguments for the handler: x0, x1, x2, x29, x30 */
+#define	LX_SIG_NHARGS		5
+
+extern void lx_sigframe_init(uintptr_t);
+extern void lx_build_signal_frame(int, siginfo_t *, void *, void *,
+    uintptr_t *);
+#elif defined(_LP64)
 typedef struct lx_sigstack {
 	void (*retaddr)();	/* address of real lx_rt_sigreturn code */
 	lx_ucontext_t uc;	/* saved user context */
@@ -69,6 +88,10 @@ struct lx_sigstack {
 	lx_fpstate_t fpstate;	/* saved FP state */
 	char trampoline[8];	/* code for trampoline to lx_rt_sigreturn() */
 };
+#endif
+
+#if !defined(LX_SIG_NHARGS)
+#define	LX_SIG_NHARGS		3
 #endif
 
 #ifdef	__cplusplus

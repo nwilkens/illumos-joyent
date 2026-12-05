@@ -27,11 +27,14 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
 #include <sys/param.h>
+#if defined(__x86)
 #include <sys/segments.h>
+#endif
 #include <sys/lx_types.h>
 #include <sys/lx_brand.h>
 #include <sys/lx_misc.h>
@@ -278,6 +281,7 @@ typedef struct lx_sigdeliver_frame {
 	lx_sigbackup_t *lxsdf_sigbackup;
 } lx_sigdeliver_frame_t;
 
+#if defined(__x86)
 struct lx_oldsigstack {
 	void (*retaddr)();	/* address of real lx_sigreturn code */
 	int sig;		/* signal number */
@@ -286,6 +290,7 @@ struct lx_oldsigstack {
 	int sig_extra;		/* signal mask for signals [32 .. NSIG - 1] */
 	char trampoline[8];	/* code for trampoline to lx_sigreturn() */
 };
+#endif
 
 /*
  * The lx_sighandlers structure needs to be a global due to the semantics of
@@ -306,9 +311,16 @@ struct lx_oldsigstack {
  */
 static lx_sighandlers_t lx_sighandlers;
 
+struct lx_sigaction *
+lx_get_sigaction(int lx_sig)
+{
+	return (&lx_sighandlers.lx_sa[lx_sig]);
+}
+
 static void lx_sigdeliver(int, siginfo_t *, ucontext_t *, size_t, void (*)(),
     void (*)(), struct lx_sigaction *);
 
+#if defined(__x86)
 /*
  * stol_stack() and ltos_stack() convert between Illumos and Linux stack_t
  * structures.
@@ -332,8 +344,9 @@ ltos_stack(lx_stack_t *fr, stack_t *to)
 	to->ss_flags = fr->ss_flags;
 	to->ss_size = fr->ss_size;
 }
+#endif
 
-static int
+int
 ltos_sigset(lx_sigset_t *lx_sigsetp, sigset_t *s_sigsetp)
 {
 	lx_sigset_t l;
@@ -353,7 +366,7 @@ ltos_sigset(lx_sigset_t *lx_sigsetp, sigset_t *s_sigsetp)
 	return (0);
 }
 
-static int
+int
 stol_sigset(sigset_t *s_sigsetp, lx_sigset_t *lx_sigsetp)
 {
 	lx_sigset_t l;
@@ -490,8 +503,12 @@ stol_siginfo(siginfo_t *siginfop, lx_siginfo_t *lx_siginfop)
 
 		default:
 			lx_siginfo.lsi_pid = siginfop->si_pid;
+#if defined(__aarch64__)
+			lx_siginfo.lsi_uid = siginfop->si_uid;
+#else
 			lx_siginfo.lsi_uid =
 			    LX_UID32_TO_UID16(siginfop->si_uid);
+#endif
 			lx_siginfo.lsi_value = siginfop->si_value;
 			break;
 	}
@@ -501,6 +518,7 @@ stol_siginfo(siginfo_t *siginfop, lx_siginfo_t *lx_siginfop)
 	return ((ret != 0) ? -errno : 0);
 }
 
+#if defined(__x86)
 static void
 stol_fpstate(fpregset_t *fpr, lx_fpstate_t *lfpr)
 {
@@ -604,6 +622,7 @@ ltos_fpstate(lx_fpstate_t *lfpr, fpregset_t *fpr)
 		bcopy(lfpr->_xmm, fpsp->xmm, sizeof (fpsp->xmm));
 #endif
 }
+#endif	/* __x86 */
 
 /*
  * We do not use the system sigaltstack() infrastructure as that would conflict
@@ -901,7 +920,7 @@ lx_rt_sigtimedwait(uintptr_t set, uintptr_t sinfo, uintptr_t toutp,
 	    ? -errno : stol_signo[rc]);
 }
 
-static void
+void
 lx_sigreturn_find_native_context(const char *caller, ucontext_t **sigucp,
     ucontext_t **retucp, uintptr_t sp)
 {
@@ -1061,6 +1080,7 @@ lx_sigreturn(void)
 }
 #endif
 
+#if defined(__x86)
 /*
  * This signal return syscall is used by both 32-bit and 64-bit code.
  */
@@ -1222,6 +1242,7 @@ lx_rt_sigreturn(void)
 	/*NOTREACHED*/
 	return (0);
 }
+#endif	/* __x86 */
 
 
 #if defined(_ILP32)
@@ -1304,6 +1325,7 @@ lx_build_old_signal_frame(int lx_sig, siginfo_t *sip, void *p, void *sp,
  * modern Linux signals. This is the only stack-builder function for 64-bit
  * code (32-bit code also calls this when using "modern" signals).
  */
+#if defined(__x86)
 /* ARGSUSED4 */
 static void
 lx_build_signal_frame(int lx_sig, siginfo_t *sip, void *p, void *sp,
@@ -1442,6 +1464,7 @@ lx_build_signal_frame(int lx_sig, siginfo_t *sip, void *p, void *sp,
 	    sizeof (lx_ssp->trampoline));
 #endif
 }
+#endif	/* __x86 */
 
 /*
  * This is the interposition handler for Linux signals.
@@ -1536,7 +1559,11 @@ lx_call_user_handler(int sig, siginfo_t *sip, void *p)
 	 */
 	if (lxsap->lxsa_flags & LX_SA_RESTART) {
 		uintptr_t flags = (uintptr_t)ucp->uc_brand_data[0];
+#if defined(__aarch64__)
+		long ret = (long)LX_REG(ucp, REG_X0);
+#else
 		long ret = (long)LX_REG(ucp, REG_R0);
+#endif
 		boolean_t interrupted = (ret == -lx_errno(EINTR, -1));
 
 		/*
@@ -1546,6 +1573,17 @@ lx_call_user_handler(int sig, siginfo_t *sip, void *p)
 		 * when we return from this signal handler.
 		 */
 		if ((flags & LX_UC_RESTART_SYSCALL) && interrupted) {
+#if defined(__aarch64__)
+			/*
+			 * The kernel saves the original x0 here, as Linux
+			 * keeps orig_x0.  The call number is still in x8.
+			 */
+			lx_debug("restarting interrupted system call %ld",
+			    (long)LX_REG(ucp, REG_X8));
+			LX_REG(ucp, REG_PC) -= 4;
+			LX_REG(ucp, REG_X0) =
+			    (uintptr_t)ucp->uc_brand_data[2];
+#else
 			int syscall_num = (int)(uintptr_t)ucp->uc_brand_data[2];
 
 			lx_debug("restarting interrupted system call %d",
@@ -1564,6 +1602,7 @@ lx_call_user_handler(int sig, siginfo_t *sip, void *p)
 			 */
 			LX_REG(ucp, REG_PC) -= 2;
 			LX_REG(ucp, REG_R0) = syscall_num;
+#endif
 		}
 	}
 }
@@ -1586,7 +1625,7 @@ lx_sigdeliver(int lx_sig, siginfo_t *sip, ucontext_t *ucp, size_t stacksz,
 	lx_tsd_t *lxtsd = lx_get_tsd();
 	int totsz = 0;
 	uintptr_t flags;
-	uintptr_t hargs[3];
+	uintptr_t hargs[LX_SIG_NHARGS];
 	uintptr_t orig_sp = 0;
 
 	/*
@@ -1671,8 +1710,13 @@ lx_sigdeliver(int lx_sig, siginfo_t *sip, ucontext_t *ucp, size_t stacksz,
 		 * We are moving to the user-provided alternate signal
 		 * stack.
 		 */
+#if defined(__aarch64__)
+		lxfp = (uintptr_t)lxtsd->lxtsd_sigaltstack.ss_sp +
+		    lxtsd->lxtsd_sigaltstack.ss_size;
+#else
 		lxfp = SA((uintptr_t)lxtsd->lxtsd_sigaltstack.ss_sp) +
 		    SA(lxtsd->lxtsd_sigaltstack.ss_size) - STACK_ALIGN;
+#endif
 		lx_debug("lx_sigdeliver: moving to ALTSTACK sp %p\n", lxfp);
 		LX_SIGNAL_ALTSTACK_ENABLE(lxfp);
 	} else if (flags & LX_UC_STACK_BRAND) {
@@ -1729,7 +1773,7 @@ lx_sigdeliver(int lx_sig, siginfo_t *sip, ucontext_t *ucp, size_t stacksz,
 	 *   - frame of size "stacksz" from the stack builder
 	 *   ----------------------------------------------------- new %sp
 	 */
-#if defined(_LP64)
+#if defined(__amd64)
 	/*
 	 * The AMD64 ABI requires us to align the stack such that when the
 	 * called function pushes the base pointer, the stack is 16 byte
@@ -1798,7 +1842,7 @@ lx_sigdeliver(int lx_sig, siginfo_t *sip, ucontext_t *ucp, size_t stacksz,
 	/*
 	 * Build the Linux signal handling frame:
 	 */
-#if defined(_LP64)
+#if defined(__amd64)
 	lxfp -= SA(stacksz) + 8;
 #else
 	lxfp -= SA(stacksz);
@@ -1850,7 +1894,13 @@ lx_sigdeliver(int lx_sig, siginfo_t *sip, ucontext_t *ucp, size_t stacksz,
 		LX_REG(&jump_uc, REG_SP) = lxfp;
 		LX_REG(&jump_uc, REG_PC) = (uintptr_t)user_handler;
 
-#if defined(_LP64)
+#if defined(__aarch64__)
+		LX_REG(&jump_uc, REG_X0) = hargs[0];
+		LX_REG(&jump_uc, REG_X1) = hargs[1];
+		LX_REG(&jump_uc, REG_X2) = hargs[2];
+		LX_REG(&jump_uc, REG_FP) = hargs[3];
+		LX_REG(&jump_uc, REG_LR) = hargs[4];
+#elif defined(_LP64)
 		/*
 		 * Pass signal handler arguments by registers on AMD64.
 		 */
@@ -2017,7 +2067,7 @@ lx_sigaction_common(int lx_sig, struct lx_sigaction *lxsp,
 				}
 
 				lx_debug("interposing handler @ 0x%p for "
-				    "signal %d (lx %d), flags 0x%x",
+				    "signal %d (lx %d), flags 0x%lx",
 				    lxsa.lxsa_handler, sig, lx_sig,
 				    lxsa.lxsa_flags);
 

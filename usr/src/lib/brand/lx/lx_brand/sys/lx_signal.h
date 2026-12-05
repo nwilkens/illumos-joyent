@@ -22,6 +22,7 @@
  * Copyright 2007 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2015 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_LX_SIGNAL_H
@@ -57,7 +58,11 @@ extern "C" {
 #define	LX_SIG_UNBLOCK		1
 #define	LX_SIG_SETMASK		2
 
+#if defined(__aarch64__)
+#define	LX_MINSIGSTKSZ		5120
+#else
 #define	LX_MINSIGSTKSZ		2048
+#endif
 #define	LX_SS_ONSTACK		1
 #define	LX_SS_DISABLE		2
 
@@ -67,7 +72,7 @@ extern "C" {
 
 typedef struct lx_sigaction {
 	void (*lxsa_handler)();
-	int lxsa_flags;
+	ulong_t lxsa_flags;
 	void (*lxsa_restorer)(void);
 	lx_sigset_t lxsa_mask;
 } lx_sigaction_t;
@@ -110,7 +115,55 @@ typedef struct lx_sigaltstack {
 #define	LX_X86_FXSR_MAGIC	0x0000
 #define	LX_X86_FXSR_NONE	0xffff
 
-#if defined(_LP64)
+#if defined(__aarch64__)
+
+/*
+ * The arm64 layouts are in the Linux src tree in
+ * arch/arm64/include/uapi/asm/sigcontext.h and arch/arm64/kernel/signal.c.
+ * Records in sc_reserved start with a magic number and a size, and the
+ * list ends with a zero record.
+ */
+#define	LX_FPSIMD_MAGIC		0x46508001
+#define	LX_ESR_MAGIC		0x45535201
+#define	LX_SC_RESERVED_SIZE	4096
+
+typedef struct lx_aarch64_ctx {
+	uint32_t magic;
+	uint32_t size;
+} lx_aarch64_ctx_t;
+
+typedef struct lx_fpsimd_context {
+	lx_aarch64_ctx_t head;
+	uint32_t fpsr;
+	uint32_t fpcr;
+	upad128_t vregs[32];
+} lx_fpsimd_context_t;
+
+typedef struct lx_sigcontext {
+	uint64_t sc_fault_address;
+	uint64_t sc_regs[31];
+	uint64_t sc_sp;
+	uint64_t sc_pc;
+	uint64_t sc_pstate;
+	uint64_t sc_pad;
+	uint8_t sc_reserved[LX_SC_RESERVED_SIZE];
+} lx_sigcontext_t;
+
+/*
+ * glibc uses a 1024-bit sigset_t, so Linux leaves room for one after
+ * uc_sigmask.
+ */
+typedef struct lx_ucontext {
+	ulong_t uc_flags;
+	struct lx_ucontext *uc_link;
+	lx_stack_t uc_stack;
+	lx_sigset_t uc_sigmask;
+	uint8_t uc_unused[1024 / 8 - sizeof (lx_sigset_t)];
+	uint64_t uc_pad;
+	lx_sigcontext_t uc_mcontext;
+} lx_ucontext_t;
+
+#elif defined(_LP64)
 
 typedef struct lx_fpstate {
 	ushort_t cwd;
@@ -250,6 +303,7 @@ typedef struct lx_sigcontext {
 } lx_sigcontext_t;
 #endif
 
+#if !defined(__aarch64__)
 typedef struct lx_ucontext {
 	ulong_t uc_flags;		/* Linux always sets this to 0 */
 	struct lx_ucontext *uc_link;	/* Linux always sets this to NULL */
@@ -257,6 +311,7 @@ typedef struct lx_ucontext {
 	lx_sigcontext_t uc_sigcontext;
 	lx_sigset_t uc_sigmask;
 } lx_ucontext_t;
+#endif
 
 typedef struct lx_sigbackup lx_sigbackup_t;
 struct lx_sigbackup {
@@ -278,6 +333,11 @@ extern void lx_sighandlers_save(lx_sighandlers_t *);
 extern void lx_sighandlers_restore(lx_sighandlers_t *);
 
 extern int stol_siginfo(siginfo_t *siginfop, lx_siginfo_t *lx_siginfop);
+extern int ltos_sigset(lx_sigset_t *, sigset_t *);
+extern struct lx_sigaction *lx_get_sigaction(int);
+extern int stol_sigset(sigset_t *, lx_sigset_t *);
+extern void lx_sigreturn_find_native_context(const char *, ucontext_t **,
+    ucontext_t **, uintptr_t);
 extern int stol_status(int);
 
 #endif	/* !defined(_ASM) */
