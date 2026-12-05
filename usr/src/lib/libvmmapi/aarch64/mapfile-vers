@@ -35,8 +35,11 @@ SYMBOL_VERSION ILLUMOSprivate {
 		vcpu_id;
 		vm_activate_cpu;
 		vm_alloc_memseg;
+		vm_assert_irq;
+		vm_attach_vgic;
 		vm_close;
 		vm_create;
+		vm_deassert_irq;
 		vm_destroy;
 		vm_get_device_fd;
 		vm_get_devmem_offset;
@@ -49,6 +52,8 @@ SYMBOL_VERSION ILLUMOSprivate {
 		vm_mmap_memseg;
 		vm_munmap_memseg;
 		vm_open;
+		vm_pulse_irq;
+		vm_raise_msi;
 		vm_run;
 		vm_set_register;
 		vm_setup_memory;

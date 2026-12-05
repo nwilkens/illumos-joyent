@@ -71,6 +71,13 @@ int	vm_run(struct vcpu *vcpu, const struct vm_entry *entry,
     struct vm_exit *exit);
 int	vm_suspend(struct vmctx *ctx, enum vm_suspend_how how);
 
+int	vm_attach_vgic(struct vmctx *ctx, uint64_t dist_start, size_t dist_size,
+    uint64_t redist_start, size_t redist_size);
+int	vm_assert_irq(struct vmctx *ctx, uint32_t irq);
+int	vm_deassert_irq(struct vmctx *ctx, uint32_t irq);
+int	vm_pulse_irq(struct vmctx *ctx, uint32_t irq);
+int	vm_raise_msi(struct vmctx *ctx, uint64_t addr, uint64_t msg);
+
 #ifdef __cplusplus
 }
 #endif

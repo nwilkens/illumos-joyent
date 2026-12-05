@@ -369,3 +369,57 @@ vm_suspend(struct vmctx *ctx, enum vm_suspend_how how)
 	vs.source = -1;
 	return (ioctl(ctx->fd, VM_SUSPEND, &vs));
 }
+
+int
+vm_attach_vgic(struct vmctx *ctx, uint64_t dist_start, size_t dist_size,
+    uint64_t redist_start, size_t redist_size)
+{
+	struct vm_vgic_descr vd;
+
+	bzero(&vd, sizeof (vd));
+	vd.vgd_version = VM_VGIC_V3;
+	vd.vgd_dist_start = dist_start;
+	vd.vgd_dist_size = dist_size;
+	vd.vgd_redist_start = redist_start;
+	vd.vgd_redist_size = redist_size;
+	return (ioctl(ctx->fd, VM_ATTACH_VGIC, &vd));
+}
+
+static int
+vm_irq_ioctl(struct vmctx *ctx, int cmd, uint32_t irq)
+{
+	struct vm_irq vi;
+
+	bzero(&vi, sizeof (vi));
+	vi.irq = irq;
+	return (ioctl(ctx->fd, cmd, &vi));
+}
+
+int
+vm_assert_irq(struct vmctx *ctx, uint32_t irq)
+{
+	return (vm_irq_ioctl(ctx, VM_ASSERT_IRQ, irq));
+}
+
+int
+vm_deassert_irq(struct vmctx *ctx, uint32_t irq)
+{
+	return (vm_irq_ioctl(ctx, VM_DEASSERT_IRQ, irq));
+}
+
+int
+vm_pulse_irq(struct vmctx *ctx, uint32_t irq)
+{
+	return (vm_irq_ioctl(ctx, VM_PULSE_IRQ, irq));
+}
+
+int
+vm_raise_msi(struct vmctx *ctx, uint64_t addr, uint64_t msg)
+{
+	struct vm_msi vmsi;
+
+	bzero(&vmsi, sizeof (vmsi));
+	vmsi.addr = addr;
+	vmsi.msg = msg;
+	return (ioctl(ctx->fd, VM_RAISE_MSI, &vmsi));
+}
