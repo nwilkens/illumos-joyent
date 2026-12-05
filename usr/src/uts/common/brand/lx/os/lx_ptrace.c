@@ -240,6 +240,9 @@ extern int lx_user_fpregs_copyin(lx_lwp_data_t *, void *);
 extern int lx_user_fpregs_copyout(lx_lwp_data_t *, void *);
 extern int lx_user_fpxregs_copyin(lx_lwp_data_t *, void *);
 extern int lx_user_fpxregs_copyout(lx_lwp_data_t *, void *);
+#if defined(__aarch64__)
+extern int lx_user_regset(lx_lwp_data_t *, int, void *, boolean_t);
+#endif
 
 /*
  * Macros for checking the state of an LWP via "br_ptrace_flags":
@@ -2667,6 +2670,18 @@ retry:
 	case LX_PTRACE_KILL:
 		error = lx_ptrace_kill(remote);
 		break;
+
+#if defined(__aarch64__)
+	case LX_PTRACE_GETREGSET:
+		error = lx_user_regset(remote, (int)addr, (void *)data,
+		    B_FALSE);
+		break;
+
+	case LX_PTRACE_SETREGSET:
+		error = lx_user_regset(remote, (int)addr, (void *)data,
+		    B_TRUE);
+		break;
+#endif
 
 	default:
 		error = EINVAL;

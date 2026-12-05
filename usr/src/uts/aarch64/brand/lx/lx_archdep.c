@@ -23,12 +23,15 @@
 #include <sys/proc.h>
 #include <sys/klwp.h>
 #include <sys/brand.h>
+#include <sys/archsystm.h>
 #include <sys/controlregs.h>
 #include <sys/privregs.h>
 #include <sys/stack.h>
 #include <sys/ucontext.h>
 #include <sys/watchpoint.h>
 #include <sys/sdt.h>
+#include <sys/uio.h>
+#include <sys/sysmacros.h>
 #include <sys/lx_brand.h>
 #include <sys/lx_misc.h>
 
@@ -92,6 +95,271 @@ int
 lx_ptrace_pokeuser(lx_lwp_data_t *lwpd, uintptr_t offset, void *uptr)
 {
 	return (EIO);
+}
+
+/*
+ * Register sets for PTRACE_GETREGSET and PTRACE_SETREGSET, from the Linux
+ * headers include/uapi/linux/elf.h and arch/arm64/include/uapi/asm/ptrace.h.
+ */
+#define	LX_NT_PRSTATUS		1
+#define	LX_NT_PRFPREG		2
+#define	LX_NT_ARM_TLS		0x401
+
+typedef struct lx_user_pt_regs {
+	uint64_t	lxur_regs[31];
+	uint64_t	lxur_sp;
+	uint64_t	lxur_pc;
+	uint64_t	lxur_pstate;
+} lx_user_pt_regs_t;
+
+typedef struct lx_user_fpsimd_state {
+	upad128_t	lxuf_vregs[32];
+	uint32_t	lxuf_fpsr;
+	uint32_t	lxuf_fpcr;
+	uint32_t	lxuf_reserved[2];
+} lx_user_fpsimd_state_t;
+
+typedef union lx_user_regset {
+	lx_user_pt_regs_t	lxrs_gpr;
+	lx_user_fpsimd_state_t	lxrs_fpr;
+	uint64_t		lxrs_tls[2];
+} lx_user_regset_t;
+
+CTASSERT(sizeof (lx_user_pt_regs_t) == 272);
+CTASSERT(sizeof (lx_user_fpsimd_state_t) == 528);
+CTASSERT(sizeof (lx_user_regset_t) == 528);
+
+static int
+lx_rw_uc(proc_t *p, void *ucp, void *kucp, size_t ucsz, boolean_t writing)
+{
+	int error = 0;
+	size_t rem = ucsz;
+	off_t pos = 0;
+
+	VERIFY(MUTEX_HELD(&p->p_lock));
+
+	/*
+	 * Grab P_PR_LOCK so that we can drop p_lock while doing I/O.
+	 */
+	sprlock_proc(p);
+
+	/*
+	 * Drop p_lock while we do I/O to avoid deadlock with the clock thread.
+	 */
+	mutex_exit(&p->p_lock);
+	while (rem != 0) {
+		uintptr_t addr = (uintptr_t)ucp + pos;
+		size_t len = MIN(rem, PAGESIZE - (addr & PAGEOFFSET));
+
+		if (writing) {
+			error = uwrite(p, (caddr_t)kucp + pos, len, addr);
+		} else {
+			error = uread(p, (caddr_t)kucp + pos, len, addr);
+		}
+
+		if (error != 0) {
+			break;
+		}
+
+		rem -= len;
+		pos += len;
+	}
+	mutex_enter(&p->p_lock);
+
+	sprunlock(p);
+	mutex_enter(&p->p_lock);
+
+	return (error);
+}
+
+/*
+ * The Linux thread pointer is live in the LWP only while it runs Linux code.
+ */
+static ulong_t
+lx_regset_tp_get(lx_lwp_data_t *lwpd)
+{
+	if (lwpd->br_stack_mode == LX_STACK_MODE_BRAND)
+		return (lx_tpidr_get(lwpd->br_lwp));
+	return (lwpd->br_lx_tpidr);
+}
+
+static void
+lx_regset_tp_set(lx_lwp_data_t *lwpd, ulong_t tp)
+{
+	if (lwpd->br_stack_mode == LX_STACK_MODE_BRAND)
+		lx_tpidr_set(lwpd->br_lwp, tp);
+	else
+		lwpd->br_lx_tpidr = tp;
+}
+
+/*
+ * Read or write the general registers where lx_regs_location() finds them.
+ * A set reads and writes with forwrite so both use the same location.
+ */
+static int
+lx_regset_gregs(lx_lwp_data_t *lwpd, ucontext_t *uc, boolean_t forwrite,
+    boolean_t writing)
+{
+	klwp_t *lwp = lwpd->br_lwp;
+	void *ucp;
+
+	switch (lx_regs_location(lwpd, &ucp, forwrite)) {
+	case LX_REG_LOC_LWP:
+		if (writing) {
+			setgregs(lwp, uc->uc_mcontext.gregs);
+		} else {
+			getgregs(lwp, uc->uc_mcontext.gregs);
+		}
+		return (0);
+
+	case LX_REG_LOC_UCP:
+		if (lx_rw_uc(lwptoproc(lwp), ucp, uc, sizeof (*uc),
+		    writing) != 0) {
+			return (EIO);
+		}
+		return (0);
+
+	default:
+		return (EIO);
+	}
+}
+
+static int
+lx_regset_get(lx_lwp_data_t *lwpd, int type, lx_user_regset_t *rs,
+    boolean_t forwrite)
+{
+	ucontext_t uc;
+	fpregset_t fp;
+	uint_t i;
+
+	switch (type) {
+	case LX_NT_PRSTATUS:
+		if (lx_regset_gregs(lwpd, &uc, forwrite, B_FALSE) != 0)
+			return (EIO);
+		for (i = 0; i < 31; i++)
+			rs->lxrs_gpr.lxur_regs[i] = uc.uc_mcontext.gregs[i];
+		rs->lxrs_gpr.lxur_sp = uc.uc_mcontext.gregs[REG_SP];
+		rs->lxrs_gpr.lxur_pc = uc.uc_mcontext.gregs[REG_PC];
+		rs->lxrs_gpr.lxur_pstate = uc.uc_mcontext.gregs[REG_SPSR];
+		return (0);
+
+	case LX_NT_PRFPREG:
+		getfpregs(lwpd->br_lwp, &fp);
+		bcopy(fp.d_fpregs, rs->lxrs_fpr.lxuf_vregs,
+		    sizeof (rs->lxrs_fpr.lxuf_vregs));
+		rs->lxrs_fpr.lxuf_fpsr = fp.fp_sr;
+		rs->lxrs_fpr.lxuf_fpcr = fp.fp_cr;
+		return (0);
+
+	case LX_NT_ARM_TLS:
+		rs->lxrs_tls[0] = lx_regset_tp_get(lwpd);
+		return (0);
+
+	default:
+		return (EINVAL);
+	}
+}
+
+static int
+lx_regset_set(lx_lwp_data_t *lwpd, int type, lx_user_regset_t *rs)
+{
+	ucontext_t uc;
+	fpregset_t fp;
+	uint_t i;
+
+	switch (type) {
+	case LX_NT_PRSTATUS:
+		/*
+		 * Read first so that the thread pointer and anything else not
+		 * in user_pt_regs is written back unchanged.  Only the user
+		 * bits of PSTATE may change, as in setgregs().
+		 */
+		if (lx_regset_gregs(lwpd, &uc, B_TRUE, B_FALSE) != 0)
+			return (EIO);
+		for (i = 0; i < 31; i++)
+			uc.uc_mcontext.gregs[i] = rs->lxrs_gpr.lxur_regs[i];
+		uc.uc_mcontext.gregs[REG_SP] = rs->lxrs_gpr.lxur_sp;
+		uc.uc_mcontext.gregs[REG_PC] = rs->lxrs_gpr.lxur_pc;
+		uc.uc_mcontext.gregs[REG_SPSR] =
+		    (uc.uc_mcontext.gregs[REG_SPSR] & ~PSR_USERMASK) |
+		    (rs->lxrs_gpr.lxur_pstate & PSR_USERMASK);
+		if (lx_regset_gregs(lwpd, &uc, B_TRUE, B_TRUE) != 0)
+			return (EIO);
+		return (0);
+
+	case LX_NT_PRFPREG:
+		getfpregs(lwpd->br_lwp, &fp);
+		bcopy(rs->lxrs_fpr.lxuf_vregs, fp.d_fpregs,
+		    sizeof (fp.d_fpregs));
+		fp.fp_sr = rs->lxrs_fpr.lxuf_fpsr;
+		fp.fp_cr = rs->lxrs_fpr.lxuf_fpcr;
+		setfpregs(lwpd->br_lwp, &fp);
+		return (0);
+
+	case LX_NT_ARM_TLS:
+		lx_regset_tp_set(lwpd, rs->lxrs_tls[0]);
+		return (0);
+
+	default:
+		return (EINVAL);
+	}
+}
+
+/*
+ * PTRACE_GETREGSET and PTRACE_SETREGSET.  As in Linux, the length must be a
+ * multiple of the register size, is cut down to the size of the set, and is
+ * written back to the caller's iovec.
+ */
+int
+lx_user_regset(lx_lwp_data_t *lwpd, int type, void *uiovp, boolean_t set)
+{
+	struct iovec *uiov = uiovp;
+	struct iovec iov;
+	lx_user_regset_t rs;
+	size_t unit, max;
+	int error;
+
+	switch (type) {
+	case LX_NT_PRSTATUS:
+		unit = sizeof (uint64_t);
+		max = sizeof (lx_user_pt_regs_t);
+		break;
+	case LX_NT_PRFPREG:
+		unit = sizeof (uint32_t);
+		max = sizeof (lx_user_fpsimd_state_t);
+		break;
+	case LX_NT_ARM_TLS:
+		unit = sizeof (uint64_t);
+		max = sizeof (rs.lxrs_tls);
+		break;
+	default:
+		return (EINVAL);
+	}
+
+	if (copyin(uiov, &iov, sizeof (iov)) != 0)
+		return (EFAULT);
+	if (iov.iov_len % unit != 0)
+		return (EINVAL);
+	iov.iov_len = MIN(iov.iov_len, max);
+
+	bzero(&rs, sizeof (rs));
+	if ((error = lx_regset_get(lwpd, type, &rs, set)) != 0)
+		return (error);
+
+	if (set) {
+		if (copyin(iov.iov_base, &rs, iov.iov_len) != 0)
+			return (EFAULT);
+		if ((error = lx_regset_set(lwpd, type, &rs)) != 0)
+			return (error);
+	} else {
+		if (copyout(&rs, iov.iov_base, iov.iov_len) != 0)
+			return (EFAULT);
+	}
+
+	if (suword64(&uiov->iov_len, (uint64_t)iov.iov_len) != 0)
+		return (EFAULT);
+
+	return (0);
 }
 
 extern int getsetcontext(int, void *);
