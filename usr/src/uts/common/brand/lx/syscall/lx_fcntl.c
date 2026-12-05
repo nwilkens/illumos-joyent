@@ -185,7 +185,8 @@ lx_fcntl_getfl(int fd)
 }
 
 #if defined(__aarch64__)
-#define	LX_SETFL_MASK	(O_NONBLOCK | O_APPEND | O_SYNC | O_DSYNC | FASYNC);
+/* As in Linux, F_SETFL does not change O_SYNC or O_DSYNC. */
+#define	LX_SETFL_MASK	(O_NONBLOCK | O_APPEND | FASYNC)
 #else
 #define	LX_SETFL_MASK	(O_NONBLOCK | O_APPEND | O_SYNC |  FASYNC);
 #endif
@@ -217,12 +218,7 @@ lx_fcntl_setfl(int fd, ulong_t arg)
 		flags |= O_NONBLOCK;
 	if (arg & LX_O_APPEND)
 		flags |= O_APPEND;
-#if defined(__aarch64__)
-	if (arg & LX___O_SYNC)
-		flags |= O_SYNC;
-	else if (arg & LX_O_DSYNC)
-		flags |= O_DSYNC;
-#else
+#if !defined(__aarch64__)
 	if (arg & LX_O_SYNC)
 		flags |= O_SYNC;
 #endif
