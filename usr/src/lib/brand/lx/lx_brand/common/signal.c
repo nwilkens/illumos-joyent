@@ -1895,9 +1895,12 @@ lx_sigdeliver(int lx_sig, siginfo_t *sip, ucontext_t *ucp, size_t stacksz,
 		LX_REG(&jump_uc, REG_PC) = (uintptr_t)user_handler;
 
 #if defined(__aarch64__)
+		/* Linux leaves x1 and x2 alone without SA_SIGINFO. */
 		LX_REG(&jump_uc, REG_X0) = hargs[0];
-		LX_REG(&jump_uc, REG_X1) = hargs[1];
-		LX_REG(&jump_uc, REG_X2) = hargs[2];
+		if (lxsap->lxsa_flags & LX_SA_SIGINFO) {
+			LX_REG(&jump_uc, REG_X1) = hargs[1];
+			LX_REG(&jump_uc, REG_X2) = hargs[2];
+		}
 		LX_REG(&jump_uc, REG_FP) = hargs[3];
 		LX_REG(&jump_uc, REG_LR) = hargs[4];
 #elif defined(_LP64)
