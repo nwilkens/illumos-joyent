@@ -38,6 +38,7 @@
  * Copyright 2014 Pluribus Networks Inc.
  * Copyright 2018 Joyent, Inc.
  * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
@@ -60,18 +61,26 @@
 #include <machine/vmm.h>
 #include <vmmapi.h>
 
+#ifdef	__amd64
 #include "acpi.h"
+#endif
 #include "bhyverun.h"
+#ifdef	__amd64
 #include "bootrom.h"
+#endif
 #include "config.h"
 #include "debug.h"
+#ifdef	__amd64
 #include "inout.h"
 #include "ioapic.h"
+#endif
 #include "mem.h"
 #include "pci_emul.h"
 #include "pci_irq.h"
+#ifdef	__amd64
 #include "pci_lpc.h"
 #include "pci_passthru.h"
+#endif
 #include "qemu_fwcfg.h"
 
 #define CONF1_ADDR_PORT	   0x0cf8
@@ -114,9 +123,11 @@ static struct businfo *pci_businfo[MAXBUSES];
 SET_DECLARE(pci_devemu_set, struct pci_devemu);
 
 static uint64_t pci_emul_iobase;
+#ifdef	__amd64
 static uint8_t *pci_emul_rombase;
 static uint64_t pci_emul_romoffset;
 static uint8_t *pci_emul_romlim;
+#endif
 static uint64_t pci_emul_membase32;
 static uint64_t pci_emul_membase64;
 static uint64_t pci_emul_memlim64;
@@ -140,13 +151,19 @@ struct boot_device {
 static TAILQ_HEAD(boot_list, boot_device) boot_devices = TAILQ_HEAD_INITIALIZER(
     boot_devices);
 
+#ifdef	__amd64
 #define	PCI_EMUL_IOBASE		0x2000
 #define	PCI_EMUL_IOLIMIT	0x10000
+#else
+#define	PCI_EMUL_IOBASE		0xdf000000UL
+#define	PCI_EMUL_IOLIMIT	0xe0000000UL
+#endif
 
 #define PCI_EMUL_ROMSIZE 0x10000000
 
 #define	PCI_EMUL_ECFG_BASE	0xE0000000		    /* 3.5GB */
 #define	PCI_EMUL_ECFG_SIZE	(MAXBUSES * 1024 * 1024)    /* 1MB per bus */
+#ifdef	__amd64
 SYSRES_MEM(PCI_EMUL_ECFG_BASE, PCI_EMUL_ECFG_SIZE);
 
 /*
@@ -155,6 +172,10 @@ SYSRES_MEM(PCI_EMUL_ECFG_BASE, PCI_EMUL_ECFG_SIZE);
  */
 #define PCI_EMUL_MEMBASE32 0xC0000000
 #define	PCI_EMUL_MEMLIMIT32	PCI_EMUL_ECFG_BASE
+#else
+#define	PCI_EMUL_MEMBASE32	0xa0000000UL
+#define	PCI_EMUL_MEMLIMIT32	PCI_EMUL_IOBASE
+#endif
 #define	PCI_EMUL_MEMSIZE64	(32*GB)
 
 static struct pci_devemu *pci_emul_finddev(const char *name);
@@ -389,7 +410,11 @@ pci_config_read_reg(const struct pcisel *const host_sel, nvlist_t *nvl,
 	if (config == NULL) {
 		return def;
 	} else if (host_sel != NULL && strcmp(config, "host") == 0) {
+#ifdef	__amd64
 		return pci_host_read_config(host_sel, reg, size);
+#else
+		errx(1, "cannot fetch host PCI configuration");
+#endif
 	} else {
 		return strtol(config, NULL, 16);
 	}
@@ -509,6 +534,7 @@ pci_msix_pba_bar(struct pci_devinst *pi)
 		return (-1);
 }
 
+#ifdef	__amd64
 static int
 pci_emul_io_handler(struct vmctx *ctx __unused, int in, int port,
     int bytes, uint32_t *eax, void *arg)
@@ -537,6 +563,37 @@ pci_emul_io_handler(struct vmctx *ctx __unused, int in, int port,
 	}
 	return (-1);
 }
+#else
+static int
+pci_emul_iomem_handler(struct vcpu *vcpu __unused, int dir,
+    uint64_t addr, int size, uint64_t *val, void *arg1, long arg2)
+{
+	struct pci_devinst *pdi = arg1;
+	struct pci_devemu *pe = pdi->pi_d;
+	uint64_t offset;
+	int bidx = (int)arg2;
+
+	assert(bidx <= PCI_BARMAX);
+	assert(pdi->pi_bar[bidx].type == PCIBAR_IO);
+
+	offset = addr - pdi->pi_bar[bidx].addr;
+
+	/* Port I/O is 1, 2 or 4 bytes wide and stays within the BAR. */
+	if ((size != 1 && size != 2 && size != 4) ||
+	    offset + size > pdi->pi_bar[bidx].size) {
+		if (dir == MEM_F_READ)
+			*val = ~0UL;
+		return (0);
+	}
+
+	if (dir == MEM_F_READ)
+		*val = (*pe->pe_barread)(pdi, bidx, offset, size);
+	else
+		(*pe->pe_barwrite)(pdi, bidx, offset, size, *val);
+
+	return (0);
+}
+#endif /* !__amd64 */
 
 static int
 pci_emul_mem_handler(struct vcpu *vcpu __unused, int dir,
@@ -608,12 +665,15 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 {
 	struct pci_devemu *pe;
 	int error;
+#ifdef	__amd64
 	struct inout_port iop;
+#endif
 	struct mem_range mr;
 
 	pe = pi->pi_d;
 	switch (pi->pi_bar[idx].type) {
 	case PCIBAR_IO:
+#ifdef	__amd64
 		bzero(&iop, sizeof(struct inout_port));
 		iop.name = pi->pi_name;
 		iop.port = pi->pi_bar[idx].addr;
@@ -625,6 +685,20 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 			error = register_inout(&iop);
 		} else
 			error = unregister_inout(&iop);
+#else
+		bzero(&mr, sizeof(struct mem_range));
+		mr.name = pi->pi_name;
+		mr.base = pi->pi_bar[idx].addr;
+		mr.size = pi->pi_bar[idx].size;
+		if (registration) {
+			mr.flags = MEM_F_RW;
+			mr.handler = pci_emul_iomem_handler;
+			mr.arg1 = pi;
+			mr.arg2 = idx;
+			error = register_mem(&mr);
+		} else
+			error = unregister_mem(&mr);
+#endif
 		break;
 	case PCIBAR_MEM32:
 	case PCIBAR_MEM64:
@@ -957,6 +1031,10 @@ int
 pci_emul_alloc_rom(struct pci_devinst *const pdi, const uint64_t size,
     void **const addr)
 {
+#ifndef	__amd64
+	warnx("%s: option ROMs are not supported", __func__);
+	return (-1);
+#else
 	/* allocate ROM space once on first call */
 	if (pci_emul_rombase == 0) {
 		pci_emul_rombase = vm_create_devmem(pdi->pi_vmctx, VM_PCIROM,
@@ -999,6 +1077,7 @@ pci_emul_alloc_rom(struct pci_devinst *const pdi, const uint64_t size,
 	pci_emul_romoffset += rom_size;
 
 	return (0);
+#endif
 }
 
 int
@@ -1117,6 +1196,9 @@ pci_emul_init(struct vmctx *ctx, struct pci_devemu *pde, int bus, int slot,
 	pdi->pi_lintr.state = IDLE;
 	pdi->pi_lintr.pirq_pin = 0;
 	pdi->pi_lintr.ioapic_irq = 0;
+#ifndef	__amd64
+	pdi->pi_lintr.gic_irq = 0;
+#endif
 	pdi->pi_d = pde;
 	snprintf(pdi->pi_name, PI_NAMESZ, "%s@pci.%d.%d.%d", pde->pe_emu, bus,
 	    slot, func);
@@ -1477,7 +1559,12 @@ init_bootorder(void)
 	}
 	fclose(fp);
 
+#ifdef	__amd64
 	return (qemu_fwcfg_add_file("bootorder", bootorder_len + 1, bootorder));
+#else
+	free(bootorder);
+	return (0);
+#endif
 }
 
 #define	BUSIO_ROUNDUP		32
@@ -1617,7 +1704,9 @@ init_pci(struct vmctx *ctx)
 			}
 		}
 	}
+#ifdef	__amd64
 	lpc_pirq_routed();
+#endif
 
 	if ((error = init_bootorder()) != 0) {
 		warnx("%s: Unable to init bootorder", __func__);
@@ -1661,6 +1750,7 @@ init_pci(struct vmctx *ctx)
 	return (0);
 }
 
+#ifdef	__amd64
 static void
 pci_apic_prt_entry(int bus __unused, int slot, int pin, int pirq_pin __unused,
     int ioapic_irq, void *arg __unused)
@@ -1865,6 +1955,7 @@ pci_write_dsdt(void)
 	dsdt_line("}");
 	dsdt_unindent(1);
 }
+#endif	/* __amd64 */
 
 int
 pci_bus_configured(int bus)
@@ -1912,7 +2003,11 @@ pci_generate_msix(struct pci_devinst *pi, int index)
 	mte = &pi->pi_msix.table[index];
 	if ((mte->vector_control & PCIM_MSIX_VCTRL_MASK) == 0) {
 		/* XXX Set PBA bit if interrupt is disabled */
+#ifdef	__amd64
 		vm_lapic_msi(pi->pi_vmctx, mte->addr, mte->msg_data);
+#else
+		vm_raise_msi(pi->pi_vmctx, mte->addr, mte->msg_data);
+#endif
 	}
 }
 
@@ -1921,8 +2016,13 @@ pci_generate_msi(struct pci_devinst *pi, int index)
 {
 
 	if (pci_msi_enabled(pi) && index < pci_msi_maxmsgnum(pi)) {
+#ifdef	__amd64
 		vm_lapic_msi(pi->pi_vmctx, pi->pi_msi.addr,
 			     pi->pi_msi.msg_data + index);
+#else
+		vm_raise_msi(pi->pi_vmctx, pi->pi_msi.addr,
+		    pi->pi_msi.msg_data + index);
+#endif
 	}
 }
 
@@ -1968,12 +2068,17 @@ pci_lintr_request(struct pci_devinst *pi)
 static void
 pci_lintr_route(struct pci_devinst *pi)
 {
+#ifdef	__amd64
 	struct businfo *bi;
 	struct intxinfo *ii;
+#endif
 
 	if (pi->pi_lintr.pin == 0)
 		return;
 
+#ifndef	__amd64
+	pci_irq_route(pi);
+#else
 	bi = pci_businfo[pi->pi_bus];
 	assert(bi != NULL);
 	ii = &bi->slotinfo[pi->pi_slot].si_intpins[pi->pi_lintr.pin - 1];
@@ -1997,6 +2102,7 @@ pci_lintr_route(struct pci_devinst *pi)
 	pi->pi_lintr.ioapic_irq = ii->ii_ioapic_irq;
 	pi->pi_lintr.pirq_pin = ii->ii_pirq_pin;
 	pci_set_cfgdata8(pi, PCIR_INTLINE, pirq_irq(ii->ii_pirq_pin));
+#endif
 }
 
 void
@@ -2325,7 +2431,9 @@ pci_cfgrw(int in, int bus, int slot, int func, int coff, int bytes,
 				break;
 			case PCIBAR_IO:
 				addr = *valp & mask;
+#ifdef	__amd64
 				addr &= 0xffff;
+#endif
 				bar = addr | pi->pi_bar[idx].lobits;
 				/*
 				 * Register the new BAR value for interception
@@ -2389,6 +2497,7 @@ pci_cfgrw(int in, int bus, int slot, int func, int coff, int bytes,
 	}
 }
 
+#ifdef	__amd64
 static int cfgenable, cfgbus, cfgslot, cfgfunc, cfgoff;
 
 static int
@@ -2444,6 +2553,7 @@ INOUT_PORT(pci_cfgdata, CONF1_DATA_PORT+0, IOPORT_F_INOUT, pci_emul_cfgdata);
 INOUT_PORT(pci_cfgdata, CONF1_DATA_PORT+1, IOPORT_F_INOUT, pci_emul_cfgdata);
 INOUT_PORT(pci_cfgdata, CONF1_DATA_PORT+2, IOPORT_F_INOUT, pci_emul_cfgdata);
 INOUT_PORT(pci_cfgdata, CONF1_DATA_PORT+3, IOPORT_F_INOUT, pci_emul_cfgdata);
+#endif	/* __amd64 */
 
 #define PCI_EMUL_TEST
 #ifdef PCI_EMUL_TEST

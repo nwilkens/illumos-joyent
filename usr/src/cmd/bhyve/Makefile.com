@@ -15,6 +15,7 @@
 # Copyright 2020 Oxide Computer Company
 # Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2026 Hans Rosenfeld
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 PROG =		bhyve
@@ -24,73 +25,89 @@ include $(SRC)/cmd/Makefile.cmd.64
 include $(SRC)/cmd/Makefile.ctf
 
 COMMON_OBJS = \
-	acpi.o			\
-	acpi_device.o		\
-	basl.o			\
-	bhyvegc.o		\
 	bhyverun.o		\
 	block_if.o		\
-	bootrom.o		\
 	config.o		\
-	console.o		\
-	crc16.o			\
-	gdb.o			\
 	hexdump.o		\
 	ilstr.o			\
 	iov.o			\
 	mem.o			\
 	mevent.o		\
+	pci_emul.o		\
+	pci_hostbridge.o	\
+	pci_virtio_block.o	\
+	pci_virtio_console.o	\
+	pci_virtio_rnd.o	\
+	privileges.o		\
+	sockstream.o		\
+	uart_backend.o		\
+	virtio.o		\
+	bhyve_sol_glue.o
+
+#
+# These sources live in ../common but depend on the x86 platform.
+#
+COMMON_OBJS_amd64 = \
+	acpi.o			\
+	acpi_device.o		\
+	basl.o			\
+	bhyvegc.o		\
+	bootrom.o		\
+	console.o		\
+	crc16.o			\
+	gdb.o			\
 	net_backend_dlpi.o	\
 	net_backends.o		\
 	net_utils.o		\
 	pci_ahci.o		\
 	pci_e82545.o		\
-	pci_emul.o		\
-	pci_hostbridge.o	\
 	pci_irq.o		\
 	pci_nvme.o		\
 	pci_uart.o		\
 	pci_virtio_9p.o		\
-	pci_virtio_block.o	\
-	pci_virtio_console.o	\
 	pci_virtio_net.o	\
-	pci_virtio_rnd.o	\
 	pci_virtio_scsi.o	\
 	pci_virtio_scsi_uscsi.o	\
 	pci_virtio_viona.o	\
 	pci_xhci.o		\
-	privileges.o		\
 	qemu_fwcfg.o		\
 	qemu_loader.o		\
 	smbiostbl.o		\
-	sockstream.o		\
 	tpm_device.o		\
 	tpm_emul_passthru.o	\
 	tpm_emul_swtpm.o	\
 	tpm_intf_crb.o		\
 	tpm_ppi_qemu.o		\
-	uart_backend.o		\
 	uart_emul.o		\
 	usb_emul.o		\
 	usb_mouse.o		\
-	virtio.o		\
-	vmgenc.o		\
-	bhyve_sol_glue.o
+	vmgenc.o
+
+COMMON_OBJS_aarch64 = \
+	rtc_pl031.o		\
+	uart_pl011.o
+
+COMMON_OBJS += $(COMMON_OBJS_$(MACH64))
 
 CFLAGS64 +=	$(CCVERBOSE)
 CFLAGS64 +=	-_gcc=-Wimplicit-function-declaration
 
+BHYVE_UTS_amd64 = \
+		-I$(SRC)/uts/intel/io/vmm \
+		-I$(SRC)/uts/common \
+		-I$(SRC)/uts/intel
+BHYVE_UTS_aarch64 = \
+		-I$(SRC)/uts/aarch64
+
 CPPFLAGS =	-I../common \
 		-I$(COMPAT)/bhyve -I$(CONTRIB)/bhyve \
-		-I$(COMPAT)/bhyve/amd64 -I$(CONTRIB)/bhyve/amd64 \
+		-I$(COMPAT)/bhyve/$(MACH64) -I$(CONTRIB)/bhyve/$(MACH64) \
 		-I$(CONTRIB)/bhyve/dev/usb/controller \
 		-I$(CONTRIB)/bhyve/dev/mii \
 		-I$(SRC)/lib/lib9p/common \
 		-I$(SRC)/uts/common/io/e1000api \
 		$(CPPFLAGS.master) \
-		-I$(SRC)/uts/intel/io/vmm \
-		-I$(SRC)/uts/common \
-		-I$(SRC)/uts/intel \
+		$(BHYVE_UTS_$(MACH64)) \
 		-DWITHOUT_CAPSICUM \
 		-DOPENSSL_API_COMPAT=10101
 
@@ -101,7 +118,7 @@ pics/pci_virtio_scsi_uscsi.o := CFLAGS64 += -_gcc=-Wswitch-default
 
 CSTD=		$(CSTD_GNU99)
 
-$(PROG) := LDLIBS += \
+BHYVE_LDLIBS_amd64 = \
 	-l9p \
 	-lcmdutils \
 	-lsunw_crypto \
@@ -117,10 +134,15 @@ $(PROG) := LDLIBS += \
 	-luuid \
 	-lvmmapi \
 	-lz
-ADJUNCT_LIBS += libz.so libsunw_crypto.so
+BHYVE_LDLIBS_aarch64 = \
+	-lmd \
+	-lnvpair \
+	-lsocket \
+	-lumem \
+	-lvmmapi
+
+$(PROG) := LDLIBS += $(BHYVE_LDLIBS_$(MACH64))
 $(PROG) := LDFLAGS += $(ZASLR)
-$(PROG) := LDFLAGS += -Wl,-L$(ROOT)/usr/lib/scsi/$(MACH64)
-$(PROG) := LDFLAGS += -Wl,-R/usr/lib/scsi/$(MACH64)
 
 OBJS =		$(BHYVE_OBJS:%=pics/%)
 

@@ -11,6 +11,7 @@
 
 #
 # Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 BHYVE_OBJS = $(COMMON_OBJS)	\
@@ -40,5 +41,9 @@ BHYVE_OBJS = $(COMMON_OBJS)	\
 include ../Makefile.com
 
 CPPFLAGS += -I.
+
+ADJUNCT_LIBS += libz.so libsunw_crypto.so
+$(PROG) := LDFLAGS += -Wl,-L$(ROOT)/usr/lib/scsi/$(MACH64)
+$(PROG) := LDFLAGS += -Wl,-R/usr/lib/scsi/$(MACH64)
 
 install: all $(ROOTUSRSBINPROG)

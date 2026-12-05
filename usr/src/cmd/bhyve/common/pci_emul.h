@@ -28,6 +28,7 @@
 /*
  * Copyright 2018 Joyent, Inc.
  * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _PCI_EMUL_H_
@@ -146,6 +147,9 @@ struct pci_devinst {
 		enum lintr_stat	state;
 		int		pirq_pin;
 		int	  	ioapic_irq;
+#ifndef	__amd64
+		int		gic_irq;
+#endif
 		pthread_mutex_t	lock;
 	} pi_lintr;
 

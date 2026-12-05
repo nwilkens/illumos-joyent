@@ -39,6 +39,7 @@
  * Copyright 2018 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
  * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
@@ -47,13 +48,16 @@
 #include <sys/capsicum.h>
 #endif
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 
 #ifdef __FreeBSD__
 #include <amd64/vmm/intel/vmcs.h>
 #else
 #include <sys/cpuset.h>
+#ifdef	__amd64
 #include <intel/vmcs.h>
+#endif
 #endif
 
 #include <machine/atomic.h>
@@ -85,20 +89,30 @@
 #endif
 #include <vmmapi.h>
 
+#ifdef	__amd64
 #include "acpi.h"
+#endif
 #include "bhyverun.h"
+#ifdef	__amd64
 #include "bootrom.h"
+#endif
 #include "config.h"
 #include "debug.h"
 #include "gdb.h"
+#ifdef	__amd64
 #include "ioapic.h"
+#endif
 #include "mem.h"
 #include "mevent.h"
 #include "pci_emul.h"
+#ifdef	__amd64
 #include "pci_lpc.h"
+#endif
 #include "qemu_fwcfg.h"
 #include "tpm_device.h"
+#ifdef	__amd64
 #include "spinup_ap.h"
+#endif
 #include "vmgenc.h"
 #include "vmexit.h"
 #ifndef __FreeBSD__
@@ -401,7 +415,9 @@ fbsdrun_start_thread(void *param)
 	}
 #endif
 
+#ifdef	__amd64
 	gdb_cpu_add(vi->vcpu);
+#endif
 
 	vm_loop(vi->ctx, vi->vcpu);
 
@@ -426,8 +442,12 @@ fbsdrun_addcpu(int vcpuid, bool suspend)
 	CPU_SET_ATOMIC(vcpuid, &cpumask);
 
 	if (suspend) {
+#ifdef	__amd64
 		error = vm_suspend_cpu(vi->vcpu);
 		assert(error == 0);
+#else
+		errx(EX_USAGE, "suspend_at_boot is not supported");
+#endif
 	}
 
 	error = pthread_create(&thr, NULL, fbsdrun_start_thread, vi);
@@ -467,11 +487,13 @@ vm_loop(struct vmctx *ctx, struct vcpu *vcpu)
 	struct vm_exit vme;
 	int error, rc;
 	enum vm_exitcode exitcode;
-	cpuset_t active_cpus;
 	struct vm_entry *ventry;
+#ifdef	__amd64
+	cpuset_t active_cpus;
 
 	error = vm_active_cpus(ctx, &active_cpus);
 	assert(CPU_ISSET(vcpu_id(vcpu), &active_cpus));
+#endif
 
 	ventry = vmentry_vcpu(vcpu_id(vcpu));
 
@@ -513,6 +535,7 @@ vm_loop(struct vmctx *ctx, struct vcpu *vcpu)
 static int
 num_vcpus_allowed(struct vmctx *ctx, struct vcpu *vcpu)
 {
+#ifdef	__amd64
 	uint16_t sockets, cores, threads, maxcpus;
 #ifdef __FreeBSD__
 	int tmp, error;
@@ -535,6 +558,10 @@ num_vcpus_allowed(struct vmctx *ctx, struct vcpu *vcpu)
 		return (maxcpus);
 	else
 		return (1);
+#else
+	/* arm64 guests have one vCPU until PSCI CPU_ON is supported. */
+	return (1);
+#endif
 }
 
 static struct vmctx *
@@ -542,11 +569,19 @@ do_open(const char *vmname)
 {
 	struct vmctx *ctx;
 	int error;
-	bool reinit, romboot;
+	bool romboot;
+#ifdef	__amd64
+	bool reinit = false;
+#endif
 
-	reinit = romboot = false;
+	romboot = false;
 
+#ifdef	__amd64
 	romboot = bootrom_boot();
+#else
+	/* The platform code finds the guest's boot image. */
+	romboot = true;
+#endif
 
 #ifndef __FreeBSD__
 	uint64_t create_flags = 0;
@@ -559,6 +594,7 @@ do_open(const char *vmname)
 #endif /* __FreeBSD__ */
 	if (error) {
 		if (errno == EEXIST) {
+#ifdef	__amd64
 			if (romboot) {
 				reinit = true;
 			} else {
@@ -567,6 +603,11 @@ do_open(const char *vmname)
 				 * userspace bootloader.
 				 */
 			}
+#else
+			/* An arm64 VM cannot be reinitialized. */
+			perror("vm_create");
+			exit(4);
+#endif
 		} else {
 			perror("vm_create");
 			exit(4);
@@ -600,6 +641,7 @@ do_open(const char *vmname)
 		err(EX_OSERR, "vm_limit_rights");
 #endif
 
+#ifdef	__amd64
 	if (reinit) {
 #ifndef __FreeBSD__
 		error = vm_reinit(ctx, 0);
@@ -611,6 +653,7 @@ do_open(const char *vmname)
 			exit(4);
 		}
 	}
+#endif
 	return (ctx);
 }
 
@@ -766,6 +809,7 @@ main(int argc, char *argv[])
 		exit(4);
 	}
 
+#ifdef	__amd64
 	/*
 	 * The kernel refuses a topology with more vCPUs than the VM may have,
 	 * so this follows the check above, which says what the limit is.
@@ -776,6 +820,7 @@ main(int argc, char *argv[])
 		    "%u cores and %u threads", cpu_sockets, cpu_cores,
 		    cpu_threads);
 	}
+#endif
 
 	bhyve_init_vcpu(bsp);
 
@@ -817,11 +862,14 @@ main(int argc, char *argv[])
 	}
 
 	init_mem(guest_ncpus);
+#ifdef	__amd64
 	init_bootrom(ctx);
+#endif
 
 	if (bhyve_init_platform(ctx, bsp) != 0)
 		exit(4);
 
+#ifdef	__amd64
 	if (qemu_fwcfg_init(ctx) != 0) {
 		fprintf(stderr, "qemu fwcfg initialization error\n");
 		exit(4);
@@ -832,6 +880,7 @@ main(int argc, char *argv[])
 		fprintf(stderr, "Could not add qemu fwcfg opt/bhyve/hw.ncpu\n");
 		exit(4);
 	}
+#endif
 
 	/*
 	 * Exit if a device emulation finds an error in its initialization
@@ -841,11 +890,14 @@ main(int argc, char *argv[])
 		    strerror(errno));
 		exit(4);
 	}
+#ifdef	__amd64
 	if (init_tpm(ctx) != 0) {
 		EPRINTLN("Failed to init TPM device");
 		exit(4);
 	}
+#endif
 
+#ifdef	__amd64
 	/*
 	 * Initialize after PCI, to allow a bootrom file to reserve the high
 	 * region.
@@ -879,6 +931,7 @@ main(int argc, char *argv[])
 		error = vcpu_reset(bsp);
 		assert(error == 0);
 	}
+#endif	/* __amd64 */
 
 	if (bhyve_init_platform_late(ctx, bsp) != 0)
 		exit(4);
