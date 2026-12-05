@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <stdlib.h>
@@ -90,9 +91,9 @@ run_command(const char *path, char *const argv[], char *const envp[],
 	 * child process:
 	 */
 	if (pipe_stream_init(psl, &cmd.cmd_pipe[0], &cmd,
-	    (void *)STDOUT_FILENO) != 0 ||
+	    (void *)(uintptr_t)STDOUT_FILENO) != 0 ||
 	    pipe_stream_init(psl, &cmd.cmd_pipe[1], &cmd,
-	    (void *)STDERR_FILENO) != 0) {
+	    (void *)(uintptr_t)STDERR_FILENO) != 0) {
 		e = errno;
 		post_error(&cmd, "could not init pipe streams");
 		goto out;
@@ -198,7 +199,7 @@ static int
 cb_data(const uint8_t *buf, size_t sz, void *arg0, void *arg1)
 {
 	cmd_t *cmd = arg0;
-	int fd = (int)arg1;
+	int fd = (int)(uintptr_t)arg1;
 	unsigned int i;
 
 	if (cmd->cmd_cancel) {
@@ -254,7 +255,7 @@ static void
 cb_eof(void *arg0, void *arg1)
 {
 	cmd_t *cmd = arg0;
-	int fd = (int)arg1;
+	int fd = (int)(uintptr_t)arg1;
 
 	if (cmd->cmd_cancel) {
 		return;
@@ -270,7 +271,7 @@ static void
 cb_error(int e, void *arg0, void *arg1)
 {
 	cmd_t *cmd = arg0;
-	int fd = (int)arg1;
+	int fd = (int)(uintptr_t)arg1;
 
 	if (cmd->cmd_cancel) {
 		return;
