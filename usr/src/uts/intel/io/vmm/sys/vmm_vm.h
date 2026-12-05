@@ -28,6 +28,7 @@ typedef struct vm_page vm_page_t;
 typedef struct vm_object vm_object_t;
 
 typedef void (*vmc_inval_cb_t)(void *, uintptr_t, size_t);
+typedef void (*vmc_pte_func_t)(void *, pfn_t, uint64_t *);
 
 typedef enum vmspace_bit_operation {
 	VBO_RESET_DIRTY = 1,
@@ -63,6 +64,7 @@ vm_page_t *vmc_hold_ext(vm_client_t *, uintptr_t, int, int);
 uint64_t vmc_table_enter(vm_client_t *);
 void vmc_table_exit(vm_client_t *);
 int vmc_fault(vm_client_t *, uintptr_t, int);
+int vmc_fault_apply(vm_client_t *, uintptr_t, int, vmc_pte_func_t, void *);
 vm_client_t *vmc_clone(vm_client_t *);
 int vmc_set_inval_cb(vm_client_t *, vmc_inval_cb_t, void *);
 void vmc_destroy(vm_client_t *);

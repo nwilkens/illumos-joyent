@@ -1400,6 +1400,31 @@ vmc_fault(vm_client_t *vmc, uintptr_t gpa, int prot)
 }
 
 /*
+ * Fault in the page at `gpa` as vmc_fault() does, then call `func` with its
+ * PFN and leaf page table entry while the vmspace mappings cannot change.
+ */
+int
+vmc_fault_apply(vm_client_t *vmc, uintptr_t gpa, int prot,
+    vmc_pte_func_t func, void *arg)
+{
+	vmspace_t *vms = vmc->vmc_space;
+	uint64_t *ptep;
+	pfn_t pfn;
+	int err;
+
+	err = vmc_activate(vmc);
+	if (err == 0) {
+		err = vmspace_lookup_map(vms, gpa & PAGEMASK, prot, &pfn,
+		    &ptep);
+		if (err == 0)
+			func(arg, pfn, ptep);
+		vmc_deactivate(vmc);
+	}
+
+	return (err);
+}
+
+/*
  * Allocate an additional vm_client_t, based on an existing one.  Only the
  * associatation with the vmspace is cloned, not existing holds or any
  * configured invalidation function.
