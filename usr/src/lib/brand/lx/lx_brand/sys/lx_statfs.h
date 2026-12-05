@@ -22,6 +22,7 @@
  * Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2017 Joyent, Inc.  All rights reserved.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_LX_STATFS_H
@@ -44,8 +45,13 @@ struct lx_statfs {
 	u_longlong_t	f_fsid;
 	size_t		f_namelen;
 	size_t		f_frsize;
-	size_t		f_spare[5];
+	size_t		f_flags;
+	size_t		f_spare[4];
 };
+
+#define	LX_ST_RDONLY	0x0001
+#define	LX_ST_NOSUID	0x0002
+#define	LX_ST_VALID	0x0020
 
 struct lx_statfs64 {
 	int		f_type;

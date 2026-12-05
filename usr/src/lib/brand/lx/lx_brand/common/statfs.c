@@ -22,6 +22,7 @@
  * Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2017 Joyent, Inc.  All rights reserved.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <assert.h>
@@ -195,6 +196,15 @@ stol_statfs(const char *path, struct lx_statfs *l, struct statvfs *s)
 	l->f_fsid = s->f_fsid;
 	l->f_namelen = s->f_namemax;
 	l->f_frsize = s->f_frsize;
+#if defined(__aarch64__)
+	l->f_flags = LX_ST_VALID;
+	if (s->f_flag & ST_RDONLY)
+		l->f_flags |= LX_ST_RDONLY;
+	if (s->f_flag & ST_NOSUID)
+		l->f_flags |= LX_ST_NOSUID;
+#else
+	l->f_flags = 0;
+#endif
 	bzero(&(l->f_spare), sizeof (l->f_spare));
 
 	return (0);

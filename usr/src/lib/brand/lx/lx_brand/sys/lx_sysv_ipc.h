@@ -23,6 +23,7 @@
  * Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2015 Joyent, Inc.  All rights reserved.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _LX_SYSV_IPC_H
@@ -132,12 +133,19 @@ struct lx_msginfo {
 #define	LX_SEM_UNDO	0x1000
 #define	LX_SEMVMX	32767
 
+/*
+ * The asm-generic layout used by arm64 has no padding after the times.
+ */
 struct lx_semid_ds {
 	struct lx_ipc_perm	sem_perm;
 	time_t			sem_otime;
+#if !defined(__aarch64__)
 	ulong_t			_unused1;
+#endif
 	time_t			sem_ctime;
+#if !defined(__aarch64__)
 	ulong_t			_unused2;
+#endif
 	ulong_t			sem_nsems;
 	ulong_t			_unused3;
 	ulong_t			_unused4;
@@ -194,7 +202,11 @@ struct lx_shmid_ds {
 #endif
 	pid_t			shm_cpid;
 	pid_t			shm_lpid;
+#if defined(__aarch64__)
+	ulong_t			shm_nattch;
+#else
 	ushort_t		shm_nattch;
+#endif
 	ulong_t			_unused4;
 	ulong_t			_unused5;
 };

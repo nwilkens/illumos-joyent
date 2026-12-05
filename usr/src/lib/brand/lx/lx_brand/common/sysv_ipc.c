@@ -786,7 +786,7 @@ lx_shmctl_ipcstat(int shmid, void *buf)
 	shmds.shm_ctime = sol_shmds.shm_ctime;
 	shmds.shm_cpid = sol_shmds.shm_cpid;
 	shmds.shm_lpid = sol_shmds.shm_lpid;
-	shmds.shm_nattch = (ushort_t)sol_shmds.shm_nattch;
+	shmds.shm_nattch = sol_shmds.shm_nattch;
 
 	if (uucopy(&shmds, buf, sizeof (shmds)))
 		return (-errno);
