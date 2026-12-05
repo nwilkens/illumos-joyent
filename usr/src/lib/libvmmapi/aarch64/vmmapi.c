@@ -315,6 +315,39 @@ vm_activate_cpu(struct vcpu *vcpu)
 	return (ioctl(vcpu->ctx->fd, VM_ACTIVATE_CPU, &ac));
 }
 
+/*
+ * The vCPU's exit statistics, in a buffer that stays valid until the calling
+ * thread's next call.
+ */
+uint64_t *
+vm_get_stats(struct vcpu *vcpu, struct timeval *ret_tv, int *ret_entries)
+{
+	static __thread struct vm_stats vmstats;
+
+	bzero(&vmstats, sizeof (vmstats));
+	vmstats.cpuid = vcpu->vcpuid;
+	vmstats.index = 0;
+	if (ioctl(vcpu->ctx->fd, VM_STATS_IOC, &vmstats) != 0)
+		return (NULL);
+	if (ret_entries != NULL)
+		*ret_entries = vmstats.num_entries;
+	if (ret_tv != NULL)
+		*ret_tv = vmstats.tv;
+	return (vmstats.statbuf);
+}
+
+const char *
+vm_get_stat_desc(struct vmctx *ctx, int index)
+{
+	static __thread struct vm_stat_desc statdesc;
+
+	bzero(&statdesc, sizeof (statdesc));
+	statdesc.index = index;
+	if (ioctl(ctx->fd, VM_STAT_DESC, &statdesc) != 0)
+		return (NULL);
+	return (statdesc.desc);
+}
+
 int
 vm_run(struct vcpu *vcpu, const struct vm_entry *entry, struct vm_exit *exit)
 {

@@ -22,6 +22,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/time.h>
 #include <sys/vmm.h>
 #include <stdbool.h>
 
@@ -63,6 +64,9 @@ void	*vm_map_gpa(struct vmctx *ctx, uint64_t gpa, size_t len);
 int	vm_set_register(struct vcpu *vcpu, int reg, uint64_t val);
 int	vm_get_register(struct vcpu *vcpu, int reg, uint64_t *retval);
 int	vm_activate_cpu(struct vcpu *vcpu);
+uint64_t *vm_get_stats(struct vcpu *vcpu, struct timeval *ret_tv,
+	    int *ret_entries);
+const char *vm_get_stat_desc(struct vmctx *ctx, int index);
 int	vm_run(struct vcpu *vcpu, const struct vm_entry *entry,
     struct vm_exit *exit);
 int	vm_suspend(struct vmctx *ctx, enum vm_suspend_how how);
