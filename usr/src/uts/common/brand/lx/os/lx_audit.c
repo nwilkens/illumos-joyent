@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -242,7 +243,11 @@
  * If no arch is specified (possible with '-S syslog', '-S all', or '-w <file>')
  * the rule applies to both architectures and LX_RF_AUDIT_ARCH is not passed.
  */
+#if defined(__aarch64__)
+#define	LX_AUDIT_ARCH64		0xc00000b7
+#else
 #define	LX_AUDIT_ARCH64		0xc000003e
+#endif
 #define	LX_AUDIT_ARCH32		0x40000003
 
 /*
@@ -725,9 +730,12 @@ lx_audit_syscall_fmt_rcd(int sysnum, uint32_t arch, long ret,
 		return;
 	}
 
+#if defined(__x86)
 	if (arch == LX_AUDIT_ARCH32) {
 		items = MIN(4, lx_sysent32[sysnum].sy_narg);
-	} else {
+	} else
+#endif
+	{
 		ASSERT3U(arch, ==, LX_AUDIT_ARCH64);
 		items = MIN(4, lx_sysent64[sysnum].sy_narg);
 	}

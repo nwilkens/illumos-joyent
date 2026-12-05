@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2016 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -849,15 +850,24 @@ cgrp_run_rel_agent(void *a)
 	ASSERT_STACK_ALIGNED();
 
 	p->p_cstime = p->p_stime = p->p_cutime = p->p_utime = 0;
+#if defined(__x86)
 	p->p_usrstack = (caddr_t)USRSTACK32;
 	p->p_model = DATAMODEL_ILP32;
+#else
+	p->p_usrstack = (caddr_t)USRSTACK;
+	p->p_model = DATAMODEL_LP64;
+#endif
 	p->p_stkprot = PROT_ZFOD & ~PROT_EXEC;
 	p->p_datprot = PROT_ZFOD & ~PROT_EXEC;
 	p->p_stk_ctl = INT32_MAX;
 
 	p->p_as = as_alloc();
 	p->p_as->a_proc = p;
+#if defined(__x86)
 	p->p_as->a_userlimit = (caddr_t)USERLIMIT32;
+#else
+	p->p_as->a_userlimit = (caddr_t)USERLIMIT;
+#endif
 	(void) hat_setup(p->p_as->a_hat, HAT_INIT);
 
 	VERIFY((cg = zone_getspecific(core_zone_key, z)) != NULL);

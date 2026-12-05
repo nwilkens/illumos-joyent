@@ -23,6 +23,7 @@
  * Use is subject to license terms.
  * Copyright 2016 Joyent, Inc.
  * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -136,12 +137,16 @@
 #include <sys/errno.h>
 #include <sys/brand.h>
 #include <sys/lx_brand.h>
+#if defined(__x86)
 #include <sys/lx_ldt.h>
+#endif
 #include <sys/lx_misc.h>
 #include <lx_signum.h>
 #include <lx_syscall.h>
+#if defined(__x86)
 #include <sys/x86_archext.h>
 #include <sys/controlregs.h>
+#endif
 
 /*
  * We currently only support a single clone-group (CLONE_FS) but the design
@@ -422,10 +427,12 @@ lx_helper_clone(int64_t *rval, int flags, void *ptidp, void *tls, void *ctidp)
 {
 	struct lx_lwp_data *lwpd = ttolxlwp(curthread);
 	struct lx_proc_data *lproc = ttolxproc(curthread);
+#if defined(__x86)
 	struct ldt_info info;
 	struct user_desc descr;
 	int tls_index;
 	int entry = -1;
+#endif
 	int signo;
 
 	signo = flags & LX_CSIGNAL;
@@ -436,6 +443,7 @@ lx_helper_clone(int64_t *rval, int flags, void *ptidp, void *tls, void *ctidp)
 		lproc->l_signal = signo;
 	} else {
 		if (flags & LX_CLONE_SETTLS) {
+#if defined(__x86)
 			if (get_udatamodel() == DATAMODEL_ILP32) {
 				if (copyin((caddr_t)tls, &info, sizeof (info)))
 					return (set_errno(EFAULT));
@@ -466,6 +474,9 @@ lx_helper_clone(int64_t *rval, int flags, void *ptidp, void *tls, void *ctidp)
 				 */
 				lwpd->br_lx_fsbase = (uintptr_t)tls;
 			}
+#elif defined(__aarch64__)
+			lwpd->br_lx_tpidr = (uintptr_t)tls;
+#endif
 		}
 
 		lwpd->br_clear_ctidp =
@@ -484,14 +495,18 @@ lx_helper_clone(int64_t *rval, int flags, void *ptidp, void *tls, void *ctidp)
 
 		if ((flags & LX_CLONE_CHILD_SETTID) && (ctidp != NULL) &&
 		    (suword32(ctidp, lwpd->br_pid) != 0)) {
+#if defined(__x86)
 			if (entry >= 0)
 				lx_clear_gdt(entry);
+#endif
 			return (set_errno(EFAULT));
 		}
 		if ((flags & LX_CLONE_PARENT_SETTID) && (ptidp != NULL) &&
 		    (suword32(ptidp, lwpd->br_pid) != 0)) {
+#if defined(__x86)
 			if (entry >= 0)
 				lx_clear_gdt(entry);
+#endif
 			return (set_errno(EFAULT));
 		}
 	}

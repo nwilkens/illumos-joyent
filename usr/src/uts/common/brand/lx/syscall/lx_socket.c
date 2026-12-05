@@ -2073,7 +2073,7 @@ lx_recvmsg(int sock, void *msg, int flags)
 		goto noiov;
 	}
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	if (get_udatamodel() != DATAMODEL_NATIVE) {
 		/* convert from 32bit iovec structs */
 		struct iovec32 luiov32[IOV_MAX_STACK], *uiov32;
@@ -2121,7 +2121,7 @@ lx_recvmsg(int sock, void *msg, int flags)
 			kmem_free(uiov32, iov32size);
 		}
 	} else
-#endif /* defined(_LP64) */
+#endif /* defined(_SYSCALL32_IMPL) */
 	{
 		if (copyin(smsg.msg_iov, uiov,
 		    iovcnt * sizeof (struct iovec)) != 0) {
@@ -2530,7 +2530,7 @@ lx_sendmsg(int sock, void *msg, int flags)
 		aiov = buf;
 	}
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	if (get_udatamodel() != DATAMODEL_NATIVE) {
 		/* convert from 32bit iovec structs */
 		struct iovec32 buf32[IOV_MAX_STACK], *aiov32 = buf32;
@@ -2576,7 +2576,7 @@ lx_sendmsg(int sock, void *msg, int flags)
 			kmem_free(aiov32, iov32size);
 		}
 	} else
-#endif /* defined(_LP64) */
+#endif /* defined(_SYSCALL32_IMPL) */
 	{
 		if (copyin(smsg.msg_iov, aiov,
 		    iovcnt * sizeof (struct iovec)) != 0) {

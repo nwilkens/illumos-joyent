@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS__LX_MISC_H
@@ -39,8 +40,10 @@ extern void lx_forklwp(klwp_t *, klwp_t *);
 
 extern void lx_affinity_forklwp(klwp_t *, klwp_t *);
 
+#if defined(__x86)
 extern void lx_set_gdt(int, user_desc_t *);
 extern void lx_clear_gdt(int);
+#endif
 
 extern longlong_t lx_nosys();
 
@@ -51,8 +54,10 @@ extern boolean_t lx_clone_grp_member(lx_proc_data_t *, uint_t);
 extern int lx_clone_grp_walk(lx_proc_data_t *, uint_t,
     int (*)(proc_t *, void *), void *);
 
+#if defined(__x86)
 extern greg_t lx_fixsegreg(greg_t, model_t);
 extern uintptr_t lx_fsbase(klwp_t *, uintptr_t);
+#endif
 extern void lx_exit_with_sig(proc_t *, sigqueue_t *);
 extern boolean_t lx_wait_filter(proc_t *, proc_t *);
 extern void lx_sigfd_translate(k_siginfo_t *);
@@ -116,8 +121,10 @@ extern int lx_helper_setgroups(int, gid_t *);
 extern int lx_helper_rt_sigqueueinfo(pid_t, int, siginfo_t *);
 extern int lx_helper_rt_tgsigqueueinfo(pid_t, pid_t, int, siginfo_t *);
 
+#if defined(__amd64)
 extern boolean_t lx_vsyscall_iscall(klwp_t *, uintptr_t, int *);
 extern void lx_vsyscall_enter(proc_t *, klwp_t *, int);
+#endif
 
 extern void lx_check_strict_failure(lx_lwp_data_t *);
 

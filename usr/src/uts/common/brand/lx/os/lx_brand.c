@@ -28,7 +28,7 @@
  * Copyright 2020 Joyent, Inc.
  * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2024 MNX Cloud, Inc.
- * Copyright 2025 Edgecast Cloud LLC.
+ * Copyright 2026 Edgecast Cloud LLC.
  * Copyright 2026 Oxide Computer Company
  */
 
@@ -170,7 +170,9 @@
 #include <sys/zone.h>
 #include <sys/brand.h>
 #include <sys/sdt.h>
+#if defined(__x86)
 #include <sys/x86_archext.h>
+#endif
 #include <sys/controlregs.h>
 #include <sys/core.h>
 #include <sys/stack.h>
@@ -246,15 +248,17 @@ static int lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 static boolean_t lx_native_exec(uint8_t, const char **);
 static uint32_t lx_map32limit(proc_t *);
 
+#if defined(__x86)
 static void lx_savecontext(ucontext_t *);
 static void lx_restorecontext(ucontext_t *);
+#endif
 static caddr_t lx_sendsig_stack(int);
 static void lx_sendsig(int);
 #if defined(_SYSCALL32_IMPL)
 static void lx_savecontext32(ucontext32_t *);
 #endif
 static int lx_setid_clear(vattr_t *, cred_t *);
-#if defined(_LP64)
+#if defined(__amd64)
 static int lx_pagefault(proc_t *, klwp_t *, caddr_t, enum fault_type,
     enum seg_rw);
 #endif
@@ -299,15 +303,23 @@ struct brand_ops lx_brops = {
 	lx_sigcld_repost,		/* b_sigcld_repost */
 	lx_ptrace_issig_stop,		/* b_issig_stop */
 	lx_ptrace_sig_ignorable,	/* b_sig_ignorable */
+#if defined(__x86)
 	lx_savecontext,			/* b_savecontext */
+#else
+	NULL,				/* b_savecontext */
+#endif
 #if defined(_SYSCALL32_IMPL)
 	lx_savecontext32,		/* b_savecontext32 */
 #endif
+#if defined(__x86)
 	lx_restorecontext,		/* b_restorecontext */
+#else
+	NULL,				/* b_restorecontext */
+#endif
 	lx_sendsig_stack,		/* b_sendsig_stack */
 	lx_sendsig,			/* b_sendsig */
 	lx_setid_clear,			/* b_setid_clear */
-#if defined(_LP64)
+#if defined(__amd64)
 	lx_pagefault,			/* b_pagefault */
 #else
 	NULL,
@@ -318,6 +330,7 @@ struct brand_ops lx_brops = {
 	lx_acct_out			/* b_acct_out */
 };
 
+#if defined(__x86)
 struct brand_mach_ops lx_mops = {
 	NULL,
 	NULL,
@@ -327,6 +340,11 @@ struct brand_mach_ops lx_mops = {
 	lx_fixsegreg,
 	lx_fsbase
 };
+#elif defined(__aarch64__)
+struct brand_mach_ops lx_mops = {
+	NULL				/* b_callsys */
+};
+#endif
 
 struct brand lx_brand = {
 	BRAND_VER_1,
@@ -552,7 +570,7 @@ lx_lwp_set_native_stack_current(lx_lwp_data_t *lwpd, uintptr_t new_sp)
 	lwpd->br_ntv_stack_current = new_sp;
 }
 
-#if defined(_LP64)
+#if defined(__amd64)
 static int
 lx_pagefault(proc_t *p, klwp_t *lwp, caddr_t addr, enum fault_type type,
     enum seg_rw rw)
@@ -666,6 +684,7 @@ lx_sendsig(int sig)
 	}
 }
 
+#if defined(__x86)
 /*
  * This hook runs prior to the context restoration, allowing us to take action
  * or modify the context before it is loaded.
@@ -787,6 +806,7 @@ lx_savecontext(ucontext_t *ucp)
 
 	ucp->uc_brand_data[0] = (void *)flags;
 }
+#endif /* __x86 */
 
 #if defined(_SYSCALL32_IMPL)
 static void
@@ -1402,7 +1422,7 @@ lx_brandsys(int cmd, int64_t *rval, uintptr_t arg1, uintptr_t arg2,
 				return (EFAULT);
 			}
 		}
-#ifdef _LP64
+#if defined(_SYSCALL32_IMPL)
 		else {
 			/* 32-bit userland on 64-bit kernel */
 			lx_brand_registration32_t reg32;
@@ -1481,7 +1501,7 @@ lx_brandsys(int cmd, int64_t *rval, uintptr_t arg1, uintptr_t arg2,
 				return (EFAULT);
 			}
 		}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 		else {
 			/* 32-bit userland on 64-bit kernel */
 			lx_elf_data32_t led32;
@@ -2003,7 +2023,7 @@ lx_copy_procdata(proc_t *cp, proc_t *pp)
 	bzero(cpd->l_clone_grps, sizeof (cpd->l_clone_grps));
 }
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 static void
 Ehdr32to64(Elf32_Ehdr *src, Ehdr *dst)
 {
@@ -2022,7 +2042,7 @@ Ehdr32to64(Elf32_Ehdr *src, Ehdr *dst)
 	dst->e_shnum =		src->e_shnum;
 	dst->e_shstrndx =	src->e_shstrndx;
 }
-#endif /* _LP64 */
+#endif /* _SYSCALL32_IMPL */
 
 static void
 restoreexecenv(struct execenv *ep, stack_t *sp)
@@ -2043,13 +2063,13 @@ lx_map_vdso(struct uarg *args, struct cred *cred, uintptr_t *sysinfo)
 	vnode_t *vp;
 	vattr_t attr;
 	caddr_t addr;
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	uintptr_t entry = (uintptr_t)NULL;
 #endif
 
 	*sysinfo = (uintptr_t)NULL;
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	if (args->to_model != DATAMODEL_NATIVE) {
 		fpath = LX_VDSO_PATH32;
 	}
@@ -2088,7 +2108,7 @@ lx_map_vdso(struct uarg *args, struct cred *cred, uintptr_t *sysinfo)
 		return ((uintptr_t)NULL);
 	}
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	if (args->to_model != DATAMODEL_NATIVE) {
 		Elf32_Ehdr ehdr;
 		ssize_t resid;
@@ -2134,7 +2154,7 @@ lx_map_vdso(struct uarg *args, struct cred *cred, uintptr_t *sysinfo)
 	if (err != 0) {
 		return ((uintptr_t)NULL);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	*sysinfo = entry;
 #endif
 	return ((uintptr_t)addr);
@@ -2179,7 +2199,7 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 	 */
 	bzero(&edp, sizeof (edp));
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	if (args->to_model != DATAMODEL_NATIVE) {
 		lib_path = LX_LIB_PATH32;
 	}
@@ -2241,7 +2261,7 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 		}
 		kmem_free(phdrbase, phdrsize);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	else {
 		Elf32_Ehdr ehdr;
 		Elf32_Phdr *phdrp;
@@ -2319,7 +2339,7 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 		error = elfexec(nvp, uap, args, idata, INTP_MAXDEPTH + 1,
 		    execsz, setid, exec_file, cred, brand_action);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	else {
 		error = elf32exec(nvp, uap, args, idata, INTP_MAXDEPTH + 1,
 		    execsz, setid, exec_file, cred, brand_action);
@@ -2357,7 +2377,7 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 		    &voffset, exec_file, &interp, &env.ex_bssbase,
 		    &env.ex_brkbase, &env.ex_brksize, NULL, NULL);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	else {
 		Elf32_Ehdr	ehdr32;
 		Elf32_Addr	uphdr_vaddr32;
@@ -2448,7 +2468,7 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 			    &uphdr_vaddr, &voffset, exec_file, NULL, NULL,
 			    NULL, NULL, NULL, &ldaddr);
 		}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 		else {
 			Elf32_Ehdr	ehdr32;
 			Elf32_Addr	uphdr_vaddr32;
@@ -2573,7 +2593,7 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 		    sizeof (phdr_auxv)) == -1)
 			return (EFAULT);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	else {
 		auxv32_t phdr_auxv32[4] = {
 		    { AT_SUN_BRAND_LX_PHDR, 0 },
@@ -2683,6 +2703,7 @@ lx_syscall_init(void)
 {
 	int i;
 
+#if defined(__x86)
 	/*
 	 * Count up the 32-bit Linux system calls.  Note that lx_sysent32
 	 * has (LX_NSYSCALLS + 1) entries.
@@ -2690,6 +2711,7 @@ lx_syscall_init(void)
 	for (i = 0; i <= LX_NSYSCALLS && lx_sysent32[i].sy_name != NULL; i++)
 		continue;
 	lx_nsysent32 = i;
+#endif
 
 #if defined(_LP64)
 	/*

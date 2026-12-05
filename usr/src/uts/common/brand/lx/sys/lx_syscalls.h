@@ -24,6 +24,7 @@
  * Use is subject to license terms.
  * Copyright 2018 Joyent, Inc.
  * Copyright 2019 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_LINUX_SYSCALLS_H
@@ -278,7 +279,7 @@ extern long lx_waitpid();
 extern long lx_write();
 extern long lx_writev();
 
-#if defined(_LP64)
+#if defined(__amd64)
 /*
  * Linux vsyscall addresses:
  */
@@ -320,6 +321,13 @@ extern long lx_writev();
 #define	LX_SYS_clock_gettime	265
 #define	LX_SYS_io_setup		245
 #define	LX_SYS_getcpu		318
+#elif defined(__aarch64__)
+#define	LX_SYS_io_setup		0
+#define	LX_SYS_mount		40
+#define	LX_SYS_close		57
+#define	LX_SYS_clock_gettime	113
+#define	LX_SYS_getcpu		168
+#define	LX_SYS_gettimeofday	169
 #else
 #error "Architecture not supported"
 #endif /* defined(__amd64) */

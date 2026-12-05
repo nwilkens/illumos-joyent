@@ -25,6 +25,7 @@
 
 /*
  * Copyright 2022 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/errno.h>
@@ -44,7 +45,9 @@
 #include <sys/cmn_err.h>
 #include <sys/siginfo.h>
 #include <sys/contract/process_impl.h>
+#if defined(__x86)
 #include <sys/x86_archext.h>
+#endif
 #include <sys/sdt.h>
 #include <lx_signum.h>
 #include <lx_syscall.h>
@@ -56,6 +59,7 @@
 #include <sys/dlpi.h>
 #include <sys/sysmacros.h>
 
+#if defined(__x86)
 /* Linux specific functions and definitions */
 static void lx_save(void *);
 static void lx_restore(void *);
@@ -67,6 +71,7 @@ static const struct ctxop_template lx_ctxop_template = {
 	.ct_restore	= lx_restore,
 	.ct_exit	= lx_save,
 };
+#endif
 
 /*
  * Set the return code for the forked child, always zero
@@ -114,11 +119,16 @@ lx_exec()
 	 */
 	(void) lx_ptrace_stop_for_option(LX_PTRACE_O_TRACEEXEC, B_FALSE, 0, 0);
 
+#if defined(__x86)
 	/* clear the fs/gsbase values until the app. can reinitialize them */
 	lwpd->br_lx_fsbase = (uintptr_t)NULL;
 	lwpd->br_ntv_fsbase = (uintptr_t)NULL;
 	lwpd->br_lx_gsbase = (uintptr_t)NULL;
 	lwpd->br_ntv_gsbase = (uintptr_t)NULL;
+#elif defined(__aarch64__)
+	lwpd->br_lx_tpidr = 0;
+	lwpd->br_ntv_tpidr = 0;
+#endif
 
 	/*
 	 * Clear the native stack flags.  This will be reinitialised by
@@ -128,6 +138,7 @@ lx_exec()
 	lwpd->br_ntv_stack = 0;
 	lwpd->br_ntv_stack_current = 0;
 
+#if defined(__x86)
 	ctxop_install(lwptot(lwp), &lx_ctxop_template, lwp);
 
 	/*
@@ -141,6 +152,7 @@ lx_exec()
 	kpreempt_disable();
 	lx_restore(lwp);
 	kpreempt_enable();
+#endif
 
 	/*
 	 * The exec syscall doesn't return (so we don't call lx_syscall_return)
@@ -202,9 +214,11 @@ lx_cleanlwp(klwp_t *lwp, proc_t *p)
 	 * It's ok if this function happens to be called more than once (for
 	 * example, if we exec a native binary).
 	 */
+#if defined(__x86)
 	kpreempt_disable();
 	lx_save(lwp);
 	kpreempt_enable();
+#endif
 }
 
 void
@@ -353,12 +367,14 @@ lx_freelwp(klwp_t *lwp)
 	 */
 	lwp->lwp_brand_syscall = NULL;
 
+#if defined(__x86)
 	/*
 	 * If this process is being de-branded during an exec(),
 	 * the LX ctxops may have already been removed, so the result
 	 * from ctxop_remove is irrelevant.
 	 */
 	(void) ctxop_remove(lwptot(lwp), &lx_ctxop_template, lwp);
+#endif
 	if (lwpd->br_pid != 0) {
 		lx_pid_rele(lwptoproc(lwp)->p_pid, lwptot(lwp)->t_tid);
 	}
@@ -469,14 +485,21 @@ lx_initlwp(klwp_t *lwp, void *lwpbd)
 		lwpd->br_ppid = tp->t_procp->p_ppid;
 		lwpd->br_ptid = -1;
 	} else if (plwpd != NULL) {
+#if defined(__x86)
 		bcopy(plwpd->br_tls, lwpd->br_tls, sizeof (lwpd->br_tls));
+#endif
 		lwpd->br_ppid = plwpd->br_pid;
 		lwpd->br_ptid = curthread->t_tid;
+#if defined(__x86)
 		/* The child inherits the fs/gsbase values from the parent */
 		lwpd->br_lx_fsbase = plwpd->br_lx_fsbase;
 		lwpd->br_ntv_fsbase = plwpd->br_ntv_fsbase;
 		lwpd->br_lx_gsbase = plwpd->br_lx_gsbase;
 		lwpd->br_ntv_gsbase = plwpd->br_ntv_gsbase;
+#elif defined(__aarch64__)
+		lwpd->br_lx_tpidr = plwpd->br_lx_tpidr;
+		lwpd->br_ntv_tpidr = plwpd->br_ntv_tpidr;
+#endif
 	} else {
 		/*
 		 * Oddball case: the parent thread isn't a Linux process.
@@ -509,7 +532,9 @@ lx_initlwp(klwp_t *lwp, void *lwpbd)
 	 */
 	lwpd->br_lpid = NULL;
 
+#if defined(__x86)
 	ctxop_install(lwptot(lwp), &lx_ctxop_template, lwp);
+#endif
 
 	/*
 	 * Install branded system call hooks for this LWP:
@@ -575,7 +600,12 @@ lx_forklwp(klwp_t *srclwp, klwp_t *dstlwp)
 
 	dst->br_ppid = src->br_pid;
 	dst->br_ptid = lwptot(srclwp)->t_tid;
+#if defined(__x86)
 	bcopy(src->br_tls, dst->br_tls, sizeof (dst->br_tls));
+#elif defined(__aarch64__)
+	dst->br_lx_tpidr = src->br_lx_tpidr;
+	dst->br_ntv_tpidr = src->br_ntv_tpidr;
+#endif
 
 	switch (src->br_stack_mode) {
 	case LX_STACK_MODE_BRAND:
@@ -618,6 +648,7 @@ lx_forklwp(klwp_t *srclwp, klwp_t *dstlwp)
 	}
 }
 
+#if defined(__x86)
 /*
  * When switching a Linux process off the CPU, clear its GDT entries.
  */
@@ -669,6 +700,7 @@ lx_clear_gdt(int entry)
 {
 	gdt_update_usegd(entry, &null_udesc);
 }
+#endif /* __x86 */
 
 longlong_t
 lx_nosys()
@@ -676,6 +708,7 @@ lx_nosys()
 	return (set_errno(ENOSYS));
 }
 
+#if defined(__x86)
 /*
  * Brand-specific routine to check if given non-Solaris standard segment
  * register values should be modified to other values.
@@ -724,6 +757,7 @@ lx_fsbase(klwp_t *lwp, uintptr_t fsbase)
 
 	return (lwpd->br_ntv_fsbase);
 }
+#endif /* __x86 */
 
 /*
  * These two functions simulate winfo and post_sigcld for the lx brand. The

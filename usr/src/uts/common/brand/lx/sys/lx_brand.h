@@ -25,7 +25,7 @@
 
 /*
  * Copyright 2019 Joyent, Inc.
- * Copyright 2025 Edgecast Cloud LLC.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _LX_BRAND_H
@@ -59,13 +59,25 @@ extern "C" {
 #define	LX_UNAME_RELEASE_2_4	"2.4.21"
 #define	LX_UNAME_VERSION	"BrandZ virtual linux"
 #define	LX_UNAME_MACHINE32	"i686"
+#if defined(__aarch64__)
+#define	LX_UNAME_MACHINE64	"aarch64"
+#else
 #define	LX_UNAME_MACHINE64	"x86_64"
+#endif
 
 #define	LX_LIB_PATH32	"/native/usr/lib/lx_brand.so.1"
+#if defined(__aarch64__)
+#define	LX_LIB_PATH64	"/native/usr/lib/lx_brand.so.1"
+#else
 #define	LX_LIB_PATH64	"/native/usr/lib/amd64/lx_brand.so.1"
+#endif
 
 #define	LX_VDSO_PATH32	"/native/usr/lib/brand/lx/lx_vdso.so.1"
+#if defined(__aarch64__)
+#define	LX_VDSO_PATH64	"/native/usr/lib/brand/lx/lx_vdso.so.1"
+#else
 #define	LX_VDSO_PATH64	"/native/usr/lib/brand/lx/amd64/lx_vdso.so.1"
+#endif
 
 #if defined(_LP64)
 #define	LX_LIB_PATH		LX_LIB_PATH64
@@ -80,7 +92,11 @@ extern "C" {
 /*
  * This must be large enough for both the 32-bit table and 64-bit table.
  */
+#if defined(__aarch64__)
+#define	LX_NSYSCALLS		469
+#else
 #define	LX_NSYSCALLS		358
+#endif
 
 /* Highest capability we know about */
 #define	LX_CAP_MAX_VALID	36
@@ -225,12 +241,14 @@ typedef struct lx_brand_registration32 {
 
 #endif /* _ASM */
 
+#if defined(__x86)
 /*
  * GDT usage
  */
 #define	GDT_TLSMIN	(GDT_BRANDMIN)
 #define	GDT_TLSMAX	(GDT_TLSMIN + 2)
 #define	LX_TLSNUM	(GDT_TLSMAX - GDT_TLSMIN)
+#endif
 
 #ifndef _ASM
 
@@ -513,12 +531,17 @@ struct lx_lwp_data {
 	int	br_exitwhy;		/* reason for thread (process) exit */
 	int	br_exitwhat;		/* exit code / killing signal */
 	cpuset_t *br_affinitymask;	/* bitmask of CPU sched affinities */
+#if defined(__x86)
 	struct user_desc br_tls[LX_TLSNUM];
 			/* descriptors used by libc for TLS */
 	ulong_t	br_lx_fsbase;		/* lx fsbase for 64-bit thread ptr */
 	ulong_t	br_ntv_fsbase;		/* native fsbase 64-bit thread ptr */
 	ulong_t	br_lx_gsbase;		/* lx user-land gsbase */
 	ulong_t	br_ntv_gsbase;		/* native user-land gsbase */
+#elif defined(__aarch64__)
+	ulong_t	br_lx_tpidr;		/* lx tpidr_el0 thread ptr */
+	ulong_t	br_ntv_tpidr;		/* native tpidr_el0 thread ptr */
+#endif
 	pid_t	br_pid;			/* converted pid for this thread */
 	pid_t	br_tgid;		/* thread group ID for this thread */
 	pid_t	br_ppid;		/* parent pid for this thread */
@@ -699,7 +722,9 @@ typedef struct lx_virt_disk {
 /*
  * Determine the upper bound on the system call number:
  */
-#if defined(_LP64)
+#if defined(__aarch64__)
+#define	LX_MAX_SYSCALL(lwp)	lx_nsysent64
+#elif defined(_LP64)
 #define	LX_MAX_SYSCALL(lwp)						\
 	((lwp_getdatamodel(lwp) == DATAMODEL_NATIVE) ?			\
 	    lx_nsysent64 : lx_nsysent32)
@@ -770,8 +795,10 @@ typedef struct lx_sysent {
 extern lx_sysent_t lx_sysent64[LX_NSYSCALLS + 1];
 extern int lx_nsysent64;
 #endif
+#if defined(__x86)
 extern lx_sysent_t lx_sysent32[LX_NSYSCALLS + 1];
 extern int lx_nsysent32;
+#endif
 
 #endif	/* _KERNEL */
 #endif /* _ASM */

@@ -23,7 +23,9 @@
 #include <sys/stropts.h>
 #include <sys/cmn_err.h>
 #include <sys/lx_brand.h>
+#if defined(__x86)
 #include <sys/x86_archext.h>
+#endif
 #include <sys/archsystm.h>
 #include <sys/fp.h>
 #include <sys/pool_pset.h>

@@ -442,7 +442,7 @@ lx_mount(const char *sourcep, const char *targetp, const char *fstypep,
 		/* The userspace emulation will do the lx_syscall_return() */
 		ttolxlwp(curthread)->br_eosys = JUSTRETURN;
 
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 		if (get_udatamodel() != DATAMODEL_NATIVE) {
 			lx_emulate_user32(ttolwp(curthread), LX_SYS32_mount,
 			    uargs);
