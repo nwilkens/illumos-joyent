@@ -21,6 +21,7 @@
 
 /*
  * Copyright 2017 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/systm.h>
@@ -411,6 +412,10 @@ lx_getdents64_format(caddr_t sbuf, caddr_t lbuf, int len, boolean_t is_sysfs)
 long
 lx_getdents64(int fd, caddr_t buf, size_t count)
 {
+#if defined(__aarch64__)
+	/* Linux takes count as an unsigned int and ignores the upper bits. */
+	count = (uint_t)count;
+#endif
 	return (lx_getdents_common(fd, buf, count,
 	    sizeof (struct lx_dirent64), lx_getdents64_format));
 }
