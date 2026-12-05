@@ -25,6 +25,7 @@
  * Copyright 2015 Nexenta Systems, Inc. All rights reserved.
  * Copyright 2020 Joyent, Inc.
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -1205,8 +1206,8 @@ prep_args(brand_handle_t bh, char *zonename, const char *login, char **argv)
 			return (NULL);
 		}
 
-		(void) snprintf(supath_check, sizeof (supath), "%s/root/%s",
-		    zonepath, SUPATH1);
+		(void) snprintf(supath_check, sizeof (supath_check),
+		    "%s/root/%s", zonepath, SUPATH1);
 		if (stat(supath_check, &sb) == 0) {
 			supath = SUPATH1;
 		} else {
