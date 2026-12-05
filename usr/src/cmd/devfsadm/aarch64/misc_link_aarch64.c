@@ -24,11 +24,14 @@
  *
  * Copyright 2018 Joyent, Inc.  All rights reserved.
  * Copyright 2022 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <devfsadm.h>
+#include <string.h>
 
 static int ln_minor_name(di_minor_t minor, di_node_t node);
+static int vmmctl(di_minor_t minor, di_node_t node);
 
 static devfsadm_create_t misc_cbt[] = {
 	{ "pseudo", "ddi_pseudo", "devfdt",
@@ -37,11 +40,17 @@ static devfsadm_create_t misc_cbt[] = {
 	{ "pseudo", "ddi_pseudo", "smbios",
 	    TYPE_EXACT | DRV_EXACT, ILEVEL_1, ln_minor_name,
 	},
+	{ "pseudo", "ddi_pseudo", "vmm",
+	    TYPE_EXACT | DRV_EXACT, ILEVEL_0, vmmctl,
+	},
 };
 
 DEVFSADM_CREATE_INIT_V0(misc_cbt);
 
 static devfsadm_remove_t misc_remove_cbt[] = {
+	{ "pseudo", "^vmmctl$", RM_ALWAYS | RM_PRE | RM_HOT,
+		ILEVEL_0, devfsadm_rm_all
+	},
 };
 
 DEVFSADM_REMOVE_INIT_V0(misc_remove_cbt);
@@ -54,5 +63,16 @@ static int
 ln_minor_name(di_minor_t minor, di_node_t node)
 {
 	(void) devfsadm_mklink(di_minor_name(minor), node, minor, 0);
+	return (DEVFSADM_CONTINUE);
+}
+
+/*
+ * /dev/vmmctl -> /devices/pseudo/vmm@0:ctl
+ */
+static int
+vmmctl(di_minor_t minor, di_node_t node)
+{
+	if (strcmp(di_minor_name(minor), "ctl") == 0)
+		(void) devfsadm_mklink("vmmctl", node, minor, 0);
 	return (DEVFSADM_CONTINUE);
 }
