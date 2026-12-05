@@ -316,16 +316,6 @@ lx_mprotect(uintptr_t addr, size_t len, int prot)
 		return (set_errno(EINVAL));
 	}
 	prot &= ~(LX_PROT_GROWMASK);
-#if defined(__aarch64__)
-	/*
-	 * Linux refuses PROT_BTI and PROT_MTE here on a CPU without branch
-	 * target identification or memory tagging, which is what we report.
-	 */
-	if ((prot & (LX_PROT_BTI | LX_PROT_MTE)) != 0) {
-		return (set_errno(EINVAL));
-	}
-#endif
-
 	if ((addr & PAGEOFFSET) != 0) {
 		return (set_errno(EINVAL));
 	} else if (len == 0) {
@@ -335,6 +325,15 @@ lx_mprotect(uintptr_t addr, size_t len, int prot)
 		/* Catch overflow (including when aligning len) */
 		return (set_errno(ENOMEM));
 	}
+#if defined(__aarch64__)
+	/*
+	 * Linux refuses PROT_BTI and PROT_MTE here on a CPU without branch
+	 * target identification or memory tagging, which is what we report.
+	 */
+	if ((prot & (LX_PROT_BTI | LX_PROT_MTE)) != 0) {
+		return (set_errno(EINVAL));
+	}
+#endif
 
 	return (mprotect((void *)addr, align_len, prot));
 }
