@@ -34,6 +34,19 @@
  *
  * The probe can run in interrupt context, so it uses only property lookups
  * that do not allocate.
+ *
+ * What a translated device can still reach:
+ *
+ * - With smmu_ats, anything.  The device marks transactions as translated
+ *   and the SMMU passes them without looking at the domain, so ATS is for
+ *   devices that are trusted.
+ * - The whole of the first and last page of a buffer that does not begin
+ *   and end on page boundaries, and so whatever else is in those pages.
+ * - For reading, a buffer bound with DDI_DMA_READ alone: stage 1 has no
+ *   permission that allows writes and not reads.
+ * - The reserved memory ranges that the IORT gives for its stream, and the
+ *   whole MSI doorbell frame of its ITS, with which it can raise the
+ *   interrupts of other devices of that ITS.
  */
 
 #include <sys/types.h>

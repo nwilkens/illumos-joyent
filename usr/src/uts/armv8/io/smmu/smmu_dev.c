@@ -615,6 +615,21 @@ smmu_dev_parse(void)
 		    "%u PCI functions; no SMMU will be enabled",
 		    SMMU_DEV_MAXSEL);
 	}
+
+	for (uint_t i = 0; i < smmu_dev_nsel; i++) {
+		const smmu_dev_sel_t *sel = &smmu_dev_sel[i];
+		dev_info_t *dip;
+		uint32_t sid;
+
+		if (!acpidev_iort_pci_stream(sel->sds_segment, sel->sds_bdf,
+		    &dip, &sid)) {
+			cmn_err(CE_WARN, "smmu: smmu_stage1 names %x/%x/%x/%x, "
+			    "which the IORT routes to no SMMU: its DMA "
+			    "handles will be refused", sel->sds_segment,
+			    sel->sds_bdf >> 8, (sel->sds_bdf >> 3) & 0x1f,
+			    sel->sds_bdf & 0x7);
+		}
+	}
 }
 
 boolean_t

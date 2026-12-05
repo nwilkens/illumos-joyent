@@ -38,12 +38,12 @@
  * Arm System Memory Management Unit version 3 (IHI 0070).
  *
  * One instance attaches to each SMMUv3 node of the ACPI IORT.  When
- * enabled, it takes the SMMU over from the
- * firmware with a stream table in which every StreamID that the IORT routes
- * to the SMMU (PCI requester IDs, named components and reserved memory
- * range nodes) bypasses translation and every other StreamID is invalid.
- * The functions that smmu_stage1 names are the exception: they are
- * translated (smmu_dev.c, smmu_dma.c) and never bypass.
+ * enabled, it takes the SMMU over from the firmware with a stream table in
+ * which every StreamID that the IORT routes to the SMMU (PCI requester IDs,
+ * named components and reserved memory range nodes) bypasses translation
+ * and every other StreamID is invalid.  The functions that smmu_stage1
+ * names are the exception: they are translated (smmu_dev.c, smmu_dma.c)
+ * and never bypass.
  *
  * Tunables
  *
@@ -58,6 +58,8 @@
  * "set smmu_enable_only=0x13000000".  When present, smmu_enable applies
  * only to the instances listed.  A list that is not exactly of that form
  * selects no instance.
+ *
+ * smmu_stage1 and smmu_ats (boot properties) are described in smmu_dev.c.
  *
  * Policy
  *
@@ -86,9 +88,10 @@
  *   again, and the tables and queues it may still be using are not freed.
  * - After a command fails or the SMMU reports service failure mode, what
  *   the SMMU enforces is unknown and the stream interfaces return EIO.
- * - ATS translation requests are refused (STE.EATS is 0) and, where ATS is
- *   implemented, CR0.ATSCHK makes the SMMU check transactions that claim to
- *   be translated already.
+ * - ATS translation requests are refused (STE.EATS is 0) except for a
+ *   stream that smmu_ats turned ATS on for.  Where ATS is implemented,
+ *   CR0.ATSCHK makes the SMMU refuse transactions that claim to be
+ *   translated already from every other stream.
  * - An SMMU that is not cache coherent, has preset tables or queues, or
  *   lacks wired event and global error interrupts is not enabled.  The
  *   COHACC flag of the IORT decides coherency, not IDR0.
@@ -98,7 +101,9 @@
  * - An enabled SMMU is never detached.  On an orderly reboot, halt or
  *   power off (a CB_CL_MDBOOT callback, which mdboot() runs before it
  *   resets the system; devo_quiesce does the same) it is disabled with
- *   GBPA at abort, so no stream reaches memory from then on.  Restoring the
+ *   GBPA at abort, so no stream reaches memory from then on.  Functions
+ *   with ATS on are first told to turn it off and to drop the translations
+ *   they hold.  Restoring the
  *   firmware's GBPA would give every device physical access again while
  *   other CPUs and devices are still running.  The cost is that firmware
  *   has to reset or reprogram the SMMU before it uses a device behind it;
@@ -107,8 +112,11 @@
  *
  * Locking
  *
- * smmu_strtab_lock protects stream table entries.  smmu_cmdq_lock protects
- * the command queue and is held until the commands have completed.
+ * smmu_strtab_lock protects stream table entries and the attachments.
+ * smmu_cmdq_lock protects the command queue; a thread that waits for its
+ * commands to complete drops it between polls.  A domain's sd_lock protects
+ * its page tables and mappings; it may be taken with smmu_strtab_lock held
+ * and is not held while commands are issued.
  * smmu_gerr_lock serialises writes to GERRORN.  The order is
  * smmu_strtab_lock, smmu_cmdq_lock, smmu_gerr_lock.  smmu_evtq_lock protects
  * the event queue; it is taken after smmu_gerr_lock where smmu_wedged is
