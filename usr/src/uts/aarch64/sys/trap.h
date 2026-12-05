@@ -26,6 +26,7 @@
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_TRAP_H
@@ -124,15 +125,15 @@ extern "C" {
  *
  * Arm® Architecture Registers for A-profile architecture pp. 599 (et seq)
  */
-/* [55:24] Instruction Specific Syndrome 2 */
+/* [55:32] Instruction Specific Syndrome 2 */
 #define	ESR_ISS2_SHIFT	32
-#define	ESR_ISS2_MASK	(0x3fffff << ESR_ISS2_SHIFT)
-#define	ESR_ISS2(esr)	((esr & ESR_ISS2_MASK) >> ESR_ISS2_SHIFT)
+#define	ESR_ISS2_MASK	(0xfffffful << ESR_ISS2_SHIFT)
+#define	ESR_ISS2(esr)	(((esr) & ESR_ISS2_MASK) >> ESR_ISS2_SHIFT)
 
 /* [31:26] Exception code */
 #define	ESR_EC_SHIFT	26
-#define	ESR_EC_MASK	(0x3f << ESR_EC_SHIFT)
-#define	ESR_EC(esr)	((esr & ESR_EC_MASK) >> ESR_EC_SHIFT)
+#define	ESR_EC_MASK	(0x3ful << ESR_EC_SHIFT)
+#define	ESR_EC(esr)	(((esr) & ESR_EC_MASK) >> ESR_EC_SHIFT)
 
 /* [25] instruction length */
 #define	ESR_IL_SHIFT	25
@@ -193,7 +194,7 @@ extern "C" {
 /* [23:20] cond */
 #define	ISS_MCR_COND_SHIFT	20
 #define	ISS_MCR_COND_MASK	(0xf << ISS_MCR_COND_SHIFT)
-#define	ISS_MCR_COND(iss)	((iss & ISS_MCR_COND_MASK) & ISS_MCR_COND_SHIFT)
+#define	ISS_MCR_COND(iss)	((iss & ISS_MCR_COND_MASK) >> ISS_MCR_COND_SHIFT)
 
 /* [19:17] OPC2 from insn */
 #define	ISS_MCR_OPC2_SHIFT	17
@@ -204,7 +205,7 @@ extern "C" {
 /* [16:14] OPC1 from insn */
 #define	ISS_MCR_OPC1_SHIFT	14
 #define	ISS_MCR_OPC1_MASK	(0x7 << ISS_MCR_OPC1_SHIFT)
-#define	ISS_MCR_OPC1(is)	((iss & ISS_MCR_OPC1_MASK) >> \
+#define	ISS_MCR_OPC1(iss)	((iss & ISS_MCR_OPC1_MASK) >> \
     ISS_MCR_OPC1_SHIFT)
 
 /* [13:10] CRn from insn */
@@ -215,7 +216,7 @@ extern "C" {
 /* [9:5] Rt from insn */
 #define	ISS_MCR_RT_SHIFT	5
 #define	ISS_MCR_RT_MASK		(0x1f << ISS_MCR_RT_SHIFT)
-#define	ISS_MCR_RT(iss)		((iss & ISS_MCR_RT_MASK) >> ISS_MCR_CRT_SHIFT)
+#define	ISS_MCR_RT(iss)		((iss & ISS_MCR_RT_MASK) >> ISS_MCR_RT_SHIFT)
 
 /* [4:1] CRm from insn */
 #define	ISS_MCR_CRM_SHIFT	1
@@ -229,7 +230,7 @@ extern "C" {
     ISS_MCR_DIRECTION_SHIFT)
 
 #define	ISS_MCR_DIRECTION_WRITE	0
-#define	ISS_MC_DIRECTION_READ	1
+#define	ISS_MCR_DIRECTION_READ	1
 
 /*
  * ISS encoding for LD64B/ST64B* pp. 614
@@ -244,7 +245,7 @@ extern "C" {
  */
 /* [24] cond valid? */
 #define	ISS_MCRR_CV_SHIFT	24
-#define	ISS_MCRR_CV_MASK	(0x1 << ISS_MCRR_CV_SHIFT))
+#define	ISS_MCRR_CV_MASK	(0x1 << ISS_MCRR_CV_SHIFT)
 #define	ISS_MCRR_CV(iss)	((iss & ISS_MCRR_CV_MASK) >> ISS_MCRR_CV_SHIFT)
 
 /* [23:20] cond (constant on aarch64) */
