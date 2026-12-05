@@ -704,6 +704,22 @@ lx_restorecontext(ucontext_t *ucp)
 		return;
 	}
 
+#if defined(__aarch64__)
+	/*
+	 * The brand flags are ignored, and the LWP left as it is, unless they
+	 * name at most one stack mode and the context carries the registers
+	 * for it.  The hook cannot fail the setcontext.
+	 */
+	if ((flags & LX_UC_STACK_NATIVE) != 0 &&
+	    (flags & LX_UC_STACK_BRAND) != 0) {
+		return;
+	}
+	if ((flags & (LX_UC_STACK_NATIVE | LX_UC_STACK_BRAND)) != 0 &&
+	    (ucp->uc_flags & UC_CPU) == 0) {
+		return;
+	}
+#endif
+
 	/*
 	 * We have a saved native stack pointer value that we must restore
 	 * into the per-LWP data.
