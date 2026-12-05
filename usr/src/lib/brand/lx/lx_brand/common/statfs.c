@@ -270,6 +270,7 @@ lx_fstatfs(uintptr_t p1, uintptr_t p2)
 	 * fstatfs emulation for a pipe.
 	 */
 	if (fstat64(fd, &sb) == 0 && S_ISFIFO(sb.st_mode)) {
+		bzero(&lxfs, sizeof (lxfs));
 		lxfs.f_type = LX_PIPEFS_MAGIC;
 		lxfs.f_bsize = 4096;
 		lxfs.f_blocks = 0;
@@ -331,6 +332,7 @@ lx_fstatfs64(uintptr_t p1, uintptr_t p2, uintptr_t p3)
 
 	lx_debug("\tfstatvfs64(%d, %d, 0x%p)", fd, p2, fs);
 	if (fstat64(fd, &sb) == 0 && S_ISFIFO(sb.st_mode)) {
+		bzero(&lxfs, sizeof (lxfs));
 		lxfs.f_type = LX_PIPEFS_MAGIC;
 		lxfs.f_bsize = 4096;
 		lxfs.f_blocks = 0;
