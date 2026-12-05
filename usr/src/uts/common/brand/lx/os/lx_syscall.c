@@ -92,13 +92,15 @@ static char *nosys_reasons[] = {
 lx_sysent_t lx_sysent64[LX_NSYSCALLS + 1];
 int lx_nsysent64;
 #endif
+#if defined(__x86)
 /*
  * System call handler table and entry count for Linux x86 (i386):
  */
 lx_sysent_t lx_sysent32[LX_NSYSCALLS + 1];
 int lx_nsysent32;
+#endif
 
-#if defined(_LP64)
+#if defined(__amd64)
 struct lx_vsyscall
 {
 	uintptr_t lv_addr;
@@ -175,7 +177,25 @@ lx_emulate_args(klwp_t *lwp, const lx_sysent_t *s, uintptr_t *args)
 	return (0);
 }
 
-#else	/* !__amd64 */
+#elif defined(__aarch64__)
+
+/* ARGSUSED */
+static int
+lx_emulate_args(klwp_t *lwp, const lx_sysent_t *s, uintptr_t *args)
+{
+	struct regs *rp = lwptoregs(lwp);
+
+	args[0] = rp->r_x0;
+	args[1] = rp->r_x1;
+	args[2] = rp->r_x2;
+	args[3] = rp->r_x3;
+	args[4] = rp->r_x4;
+	args[5] = rp->r_x5;
+
+	return (0);
+}
+
+#else	/* !__amd64 && !__aarch64__ */
 
 static int
 lx_emulate_args(klwp_t *lwp, const lx_sysent_t *s, uintptr_t *args)
@@ -342,7 +362,11 @@ lx_syscall_enter(void)
 	 * in the saved context if required.
 	 */
 	lwpd->br_syscall_restart = B_FALSE;
+#if defined(__aarch64__)
+	lwpd->br_syscall_num = (int)rp->r_x8;
+#else
 	lwpd->br_syscall_num = (int)rp->r_r0;
+#endif
 
 	/*
 	 * Hold for the ptrace(2) "syscall-entry-stop" condition if traced by
@@ -363,6 +387,9 @@ lx_syscall_enter(void)
 		return (0);
 	}
 
+#if defined(__aarch64__)
+	s = &lx_sysent64[syscall_num];
+#else
 #if defined(_LP64)
 	if (lwp_getdatamodel(lwp) == DATAMODEL_NATIVE) {
 		s = &lx_sysent64[syscall_num];
@@ -371,6 +398,7 @@ lx_syscall_enter(void)
 	{
 		s = &lx_sysent32[syscall_num];
 	}
+#endif
 
 	/*
 	 * Process the arguments for this system call and fire the DTrace
@@ -413,7 +441,7 @@ lx_syscall_enter(void)
 		/*
 		 * Pass to the usermode emulation routine.
 		 */
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 		if (get_udatamodel() != DATAMODEL_NATIVE) {
 			lx_emulate_user32(lwp, syscall_num, args);
 		} else
@@ -435,7 +463,7 @@ lx_syscall_enter(void)
 	}
 }
 
-#if defined(_LP64)
+#if defined(__amd64)
 /*
  * Emulate vsyscall support.
  *
@@ -525,6 +553,7 @@ lx_vsyscall_iscall(klwp_t *lwp, uintptr_t addr, int *scnum)
 }
 #endif
 
+#if defined(__x86)
 /*
  * Linux defines system call numbers for 32-bit x86 in the file:
  *   arch/x86/syscalls/syscall_32.tbl
@@ -894,8 +923,487 @@ lx_sysent_t lx_sysent32[] = {
 	{"bpf",		NULL,			NOSYS_NULL,	0}, /* 357 */
 	{"execveat",	NULL,			NOSYS_NULL,	0}, /* 358 */
 };
+#endif
 
-#if defined(_LP64)
+#if defined(__aarch64__)
+/*
+ * Linux defines system call numbers for arm64 in the file:
+ *   arch/arm64/tools/syscall_64.tbl
+ * Numbers with no arm64 system call are "nosys" so that the table is dense.
+ */
+lx_sysent_t lx_sysent64[] = {
+	{"io_setup",	lx_io_setup,		0,		2}, /* 0 */
+	{"io_destroy",	lx_io_destroy,		0,		1}, /* 1 */
+	{"io_submit",	lx_io_submit,		0,		3}, /* 2 */
+	{"io_cancel",	lx_io_cancel,		0,		3}, /* 3 */
+	{"io_getevents", lx_io_getevents,	0,		5}, /* 4 */
+	{"setxattr",	lx_setxattr,		0,		5}, /* 5 */
+	{"lsetxattr",	lx_lsetxattr,		0,		5}, /* 6 */
+	{"fsetxattr",	lx_fsetxattr,		0,		5}, /* 7 */
+	{"getxattr",	lx_getxattr,		0,		4}, /* 8 */
+	{"lgetxattr",	lx_lgetxattr,		0,		4}, /* 9 */
+	{"fgetxattr",	lx_fgetxattr,		0,		4}, /* 10 */
+	{"listxattr",	lx_listxattr,		0,		3}, /* 11 */
+	{"llistxattr",	lx_llistxattr,		0,		3}, /* 12 */
+	{"flistxattr",	lx_flistxattr,		0,		3}, /* 13 */
+	{"removexattr",	lx_removexattr,		0,		2}, /* 14 */
+	{"lremovexattr", lx_lremovexattr,	0,		2}, /* 15 */
+	{"fremovexattr", lx_fremovexattr,	0,		2}, /* 16 */
+	{"getcwd",	lx_getcwd,		0,		2}, /* 17 */
+	{"lookup_dcookie", NULL,		NOSYS_NO_EQUIV,	0}, /* 18 */
+	{"eventfd2",	lx_eventfd2,		0,		2}, /* 19 */
+	{"epoll_create1", lx_epoll_create1,	0,		1}, /* 20 */
+	{"epoll_ctl",	lx_epoll_ctl,		0,		4}, /* 21 */
+	{"epoll_pwait",	lx_epoll_pwait,		0,		5}, /* 22 */
+	{"dup",		lx_dup,			0,		1}, /* 23 */
+	{"dup3",	lx_dup3,		0,		3}, /* 24 */
+	{"fcntl",	lx_fcntl64,		0,		3}, /* 25 */
+	{"inotify_init1", NULL,			0,		1}, /* 26 */
+	{"inotify_add_watch", NULL,		0,		3}, /* 27 */
+	{"inotify_rm_watch", NULL,		0,		2}, /* 28 */
+	{"ioctl",	lx_ioctl,		0,		3}, /* 29 */
+	{"ioprio_set",	lx_ioprio_set,		0,		3}, /* 30 */
+	{"ioprio_get",	lx_ioprio_get,		0,		2}, /* 31 */
+	{"flock",	lx_flock,		0,		2}, /* 32 */
+	{"mknodat",	NULL,			0,		4}, /* 33 */
+	{"mkdirat",	lx_mkdirat,		0,		3}, /* 34 */
+	{"unlinkat",	lx_unlinkat,		0,		3}, /* 35 */
+	{"symlinkat",	lx_symlinkat,		0,		3}, /* 36 */
+	{"linkat",	lx_linkat,		0,		5}, /* 37 */
+	{"renameat",	lx_renameat,		0,		4}, /* 38 */
+	{"umount2",	lx_umount2,		0,		2}, /* 39 */
+	{"mount",	lx_mount,		0,		5}, /* 40 */
+	{"pivot_root",	NULL,			NOSYS_KERNEL,	0}, /* 41 */
+	{"nfsservctl",	NULL,			NOSYS_KERNEL,	0}, /* 42 */
+	{"statfs",	NULL,			0,		2}, /* 43 */
+	{"fstatfs",	NULL,			0,		2}, /* 44 */
+	{"truncate",	NULL,			0,		2}, /* 45 */
+	{"ftruncate",	NULL,			0,		2}, /* 46 */
+	{"fallocate",	lx_fallocate,		0,		4}, /* 47 */
+	{"faccessat",	lx_faccessat,		0,		4}, /* 48 */
+	{"chdir",	lx_chdir,		0,		1}, /* 49 */
+	{"fchdir",	lx_fchdir,		0,		1}, /* 50 */
+	{"chroot",	lx_chroot,		0,		1}, /* 51 */
+	{"fchmod",	lx_fchmod,		0,		2}, /* 52 */
+	{"fchmodat",	lx_fchmodat,		0,		3}, /* 53 */
+	{"fchownat",	lx_fchownat,		0,		5}, /* 54 */
+	{"fchown",	lx_fchown,		0,		3}, /* 55 */
+	{"openat",	lx_openat,		0,		4}, /* 56 */
+	{"close",	lx_close,		0,		1}, /* 57 */
+	{"vhangup",	lx_vhangup,		0,		0}, /* 58 */
+	{"pipe2",	lx_pipe2,		0,		2}, /* 59 */
+	{"quotactl",	NULL,			NOSYS_KERNEL,	0}, /* 60 */
+	{"getdents64",	lx_getdents64,		0,		3}, /* 61 */
+	{"lseek",	lx_lseek64,		0,		3}, /* 62 */
+	{"read",	lx_read,		0,		3}, /* 63 */
+	{"write",	lx_write,		0,		3}, /* 64 */
+	{"readv",	lx_readv,		0,		3}, /* 65 */
+	{"writev",	lx_writev,		0,		3}, /* 66 */
+	{"pread64",	lx_pread,		0,		4}, /* 67 */
+	{"pwrite64",	lx_pwrite,		0,		4}, /* 68 */
+	{"preadv",	lx_preadv,		0,		4}, /* 69 */
+	{"pwritev",	lx_pwritev,		0,		4}, /* 70 */
+	{"sendfile",	NULL,			0,		4}, /* 71 */
+	{"pselect6",	lx_pselect,		0,		6}, /* 72 */
+	{"ppoll",	lx_ppoll,		0,		5}, /* 73 */
+	{"signalfd4",	NULL,			0,		4}, /* 74 */
+	{"vmsplice",	NULL,			NOSYS_NULL,	0}, /* 75 */
+	{"splice",	lx_splice,		0,		6}, /* 76 */
+	{"tee",		NULL,			NOSYS_NULL,	0}, /* 77 */
+	{"readlinkat",	lx_readlinkat,		0,		4}, /* 78 */
+	{"newfstatat",	lx_fstatat64,		0,		4}, /* 79 */
+	{"fstat",	lx_fstat64,		0,		2}, /* 80 */
+	{"sync",	lx_sync,		0,		0}, /* 81 */
+	{"fsync",	NULL,			0,		1}, /* 82 */
+	{"fdatasync",	NULL,			0,		1}, /* 83 */
+	{"sync_file_range", lx_sync_file_range,	0,		4}, /* 84 */
+	{"timerfd_create", NULL,		0,		2}, /* 85 */
+	{"timerfd_settime", NULL,		0,		4}, /* 86 */
+	{"timerfd_gettime", NULL,		0,		2}, /* 87 */
+	{"utimensat",	NULL,			0,		4}, /* 88 */
+	{"acct",	lx_acct,		0,		1}, /* 89 */
+	{"capget",	NULL,			0,		2}, /* 90 */
+	{"capset",	NULL,			0,		2}, /* 91 */
+	{"personality",	lx_personality,		0,		1}, /* 92 */
+	{"exit",	NULL,			0,		1}, /* 93 */
+	{"exit_group",	NULL,			0,		1}, /* 94 */
+	{"waitid",	lx_waitid,		0,		4}, /* 95 */
+	{"set_tid_address", lx_set_tid_address,	0,		1}, /* 96 */
+	{"unshare",	lx_unshare,		0,		1}, /* 97 */
+	{"futex",	lx_futex,		0,		6}, /* 98 */
+	{"set_robust_list", lx_set_robust_list,	0,		2}, /* 99 */
+	{"get_robust_list", lx_get_robust_list,	0,		3}, /* 100 */
+	{"nanosleep",	lx_nanosleep,		0,		2}, /* 101 */
+	{"getitimer",	lx_getitimer,		0,		2}, /* 102 */
+	{"setitimer",	NULL,			0,		3}, /* 103 */
+	{"kexec_load",	NULL,			NOSYS_NULL,	0}, /* 104 */
+	{"init_module",	NULL,			NOSYS_KERNEL,	0}, /* 105 */
+	{"delete_module", NULL,			NOSYS_KERNEL,	0}, /* 106 */
+	{"timer_create", lx_timer_create,	0,		3}, /* 107 */
+	{"timer_gettime", NULL,			0,		2}, /* 108 */
+	{"timer_getoverrun", NULL,		0,		1}, /* 109 */
+	{"timer_settime", NULL,			0,		4}, /* 110 */
+	{"timer_delete", NULL,			0,		1}, /* 111 */
+	{"clock_settime", lx_clock_settime,	0,		2}, /* 112 */
+	{"clock_gettime", lx_clock_gettime,	0,		2}, /* 113 */
+	{"clock_getres", lx_clock_getres,	0,		2}, /* 114 */
+	{"clock_nanosleep", NULL,		0,		4}, /* 115 */
+	{"syslog",	lx_syslog,		0,		3}, /* 116 */
+	{"ptrace",	lx_ptrace,		0,		4}, /* 117 */
+	{"sched_setparam", lx_sched_setparam,	0,		2}, /* 118 */
+	{"sched_setscheduler", lx_sched_setscheduler, 0,	3}, /* 119 */
+	{"sched_getscheduler", lx_sched_getscheduler, 0,	1}, /* 120 */
+	{"sched_getparam", lx_sched_getparam,	0,		2}, /* 121 */
+	{"sched_setaffinity", lx_sched_setaffinity, 0,		3}, /* 122 */
+	{"sched_getaffinity", lx_sched_getaffinity, 0,		3}, /* 123 */
+	{"sched_yield",	lx_sched_yield,		0,		0}, /* 124 */
+	{"sched_get_priority_max", lx_sched_get_priority_max, 0, 1}, /* 125 */
+	{"sched_get_priority_min", lx_sched_get_priority_min, 0, 1}, /* 126 */
+	{"sched_rr_get_interval", lx_sched_rr_get_interval, 0,	2}, /* 127 */
+	{"restart_syscall", NULL,		NOSYS_NULL,	0}, /* 128 */
+	{"kill",	lx_kill,		0,		2}, /* 129 */
+	{"tkill",	lx_tkill,		0,		2}, /* 130 */
+	{"tgkill",	lx_tgkill,		0,		3}, /* 131 */
+	{"sigaltstack",	NULL,			0,		2}, /* 132 */
+	{"rt_sigsuspend", NULL,			0,		2}, /* 133 */
+	{"rt_sigaction", NULL,			0,		4}, /* 134 */
+	{"rt_sigprocmask", NULL,		0,		4}, /* 135 */
+	{"rt_sigpending", NULL,			0,		2}, /* 136 */
+	{"rt_sigtimedwait", NULL,		0,		4}, /* 137 */
+	{"rt_sigqueueinfo", NULL,		0,		3}, /* 138 */
+	{"rt_sigreturn", NULL,			0,		0}, /* 139 */
+	{"setpriority",	lx_setpriority,		0,		3}, /* 140 */
+	{"getpriority",	lx_getpriority,		0,		2}, /* 141 */
+	{"reboot",	lx_reboot,		0,		4}, /* 142 */
+	{"setregid",	lx_setregid,		0,		0}, /* 143 */
+	{"setgid",	lx_setgid,		0,		1}, /* 144 */
+	{"setreuid",	lx_setreuid,		0,		0}, /* 145 */
+	{"setuid",	lx_setuid,		0,		1}, /* 146 */
+	{"setresuid",	lx_setresuid,		0,		3}, /* 147 */
+	{"getresuid",	lx_getresuid,		0,		3}, /* 148 */
+	{"setresgid",	lx_setresgid,		0,		3}, /* 149 */
+	{"getresgid",	lx_getresgid,		0,		3}, /* 150 */
+	{"setfsuid",	lx_setfsuid,		0,		1}, /* 151 */
+	{"setfsgid",	lx_setfsgid,		0,		1}, /* 152 */
+	{"times",	lx_times,		0,		1}, /* 153 */
+	{"setpgid",	lx_setpgid,		0,		2}, /* 154 */
+	{"getpgid",	lx_getpgid,		0,		1}, /* 155 */
+	{"getsid",	lx_getsid,		0,		1}, /* 156 */
+	{"setsid",	lx_setsid,		0,		0}, /* 157 */
+	{"getgroups",	NULL,			0,		2}, /* 158 */
+	{"setgroups",	NULL,			0,		2}, /* 159 */
+	{"uname",	lx_uname,		0,		1}, /* 160 */
+	{"sethostname",	lx_sethostname,		0,		2}, /* 161 */
+	{"setdomainname", lx_setdomainname,	0,		2}, /* 162 */
+	{"getrlimit",	lx_getrlimit,		0,		2}, /* 163 */
+	{"setrlimit",	lx_setrlimit,		0,		2}, /* 164 */
+	{"getrusage",	lx_getrusage,		0,		2}, /* 165 */
+	{"umask",	lx_umask,		0,		1}, /* 166 */
+	{"prctl",	lx_prctl,		0,		5}, /* 167 */
+	{"getcpu",	lx_getcpu,		0,		3}, /* 168 */
+	{"gettimeofday", lx_gettimeofday,	0,		2}, /* 169 */
+	{"settimeofday", NULL,			0,		2}, /* 170 */
+	{"adjtimex",	NULL,			0,		1}, /* 171 */
+	{"getpid",	lx_getpid,		0,		0}, /* 172 */
+	{"getppid",	lx_getppid,		0,		0}, /* 173 */
+	{"getuid",	lx_getuid,		0,		0}, /* 174 */
+	{"geteuid",	lx_geteuid,		0,		0}, /* 175 */
+	{"getgid",	lx_getgid,		0,		0}, /* 176 */
+	{"getegid",	lx_getegid,		0,		0}, /* 177 */
+	{"gettid",	lx_gettid,		0,		0}, /* 178 */
+	{"sysinfo",	lx_sysinfo64,		0,		1}, /* 179 */
+	{"mq_open",	NULL,			NOSYS_NULL,	0}, /* 180 */
+	{"mq_unlink",	NULL,			NOSYS_NULL,	0}, /* 181 */
+	{"mq_timedsend", NULL,			NOSYS_NULL,	0}, /* 182 */
+	{"mq_timedreceive", NULL,		NOSYS_NULL,	0}, /* 183 */
+	{"mq_notify",	NULL,			NOSYS_NULL,	0}, /* 184 */
+	{"mq_getsetattr", NULL,			NOSYS_NULL,	0}, /* 185 */
+	{"msgget",	NULL,			0,		2}, /* 186 */
+	{"msgctl",	NULL,			0,		3}, /* 187 */
+	{"msgrcv",	NULL,			0,		5}, /* 188 */
+	{"msgsnd",	NULL,			0,		4}, /* 189 */
+	{"semget",	NULL,			0,		3}, /* 190 */
+	{"semctl",	NULL,			0,		4}, /* 191 */
+	{"semtimedop",	NULL,			0,		4}, /* 192 */
+	{"semop",	NULL,			0,		3}, /* 193 */
+	{"shmget",	NULL,			0,		3}, /* 194 */
+	{"shmctl",	NULL,			0,		3}, /* 195 */
+	{"shmat",	NULL,			0,		4}, /* 196 */
+	{"shmdt",	NULL,			0,		1}, /* 197 */
+	{"socket",	lx_socket,		0,		3}, /* 198 */
+	{"socketpair",	lx_socketpair,		0,		4}, /* 199 */
+	{"bind",	lx_bind,		0,		3}, /* 200 */
+	{"listen",	lx_listen,		0,		2}, /* 201 */
+	{"accept",	lx_accept,		0,		3}, /* 202 */
+	{"connect",	lx_connect,		0,		3}, /* 203 */
+	{"getsockname",	lx_getsockname,		0,		3}, /* 204 */
+	{"getpeername",	lx_getpeername,		0,		3}, /* 205 */
+	{"sendto",	lx_sendto,		0,		6}, /* 206 */
+	{"recvfrom",	lx_recvfrom,		0,		6}, /* 207 */
+	{"setsockopt",	lx_setsockopt,		0,		5}, /* 208 */
+	{"getsockopt",	lx_getsockopt,		0,		5}, /* 209 */
+	{"shutdown",	lx_shutdown,		0,		2}, /* 210 */
+	{"sendmsg",	lx_sendmsg,		0,		3}, /* 211 */
+	{"recvmsg",	lx_recvmsg,		0,		3}, /* 212 */
+	{"readahead",	NULL,			NOSYS_NO_EQUIV,	0}, /* 213 */
+	{"brk",		lx_brk,			0,		1}, /* 214 */
+	{"munmap",	lx_munmap,		0,		2}, /* 215 */
+	{"mremap",	lx_mremap,		0,		5}, /* 216 */
+	{"add_key",	NULL,			NOSYS_NULL,	0}, /* 217 */
+	{"request_key",	NULL,			NOSYS_NULL,	0}, /* 218 */
+	{"keyctl",	NULL,			NOSYS_NULL,	0}, /* 219 */
+	{"clone",	NULL,			0,		5}, /* 220 */
+	{"execve",	NULL,			0,		3}, /* 221 */
+	{"mmap",	lx_mmap,		0,		6}, /* 222 */
+	{"fadvise64",	lx_fadvise64,		0,		4}, /* 223 */
+	{"swapon",	lx_swapon,		0,		2}, /* 224 */
+	{"swapoff",	lx_swapoff,		0,		1}, /* 225 */
+	{"mprotect",	lx_mprotect,		0,		3}, /* 226 */
+	{"msync",	lx_msync,		0,		3}, /* 227 */
+	{"mlock",	lx_mlock,		0,		2}, /* 228 */
+	{"munlock",	lx_munlock,		0,		2}, /* 229 */
+	{"mlockall",	lx_mlockall,		0,		1}, /* 230 */
+	{"munlockall",	lx_munlockall,		0,		0}, /* 231 */
+	{"mincore",	lx_mincore,		0,		3}, /* 232 */
+	{"madvise",	lx_madvise,		0,		3}, /* 233 */
+	{"remap_file_pages", NULL,		NOSYS_NO_EQUIV,	0}, /* 234 */
+	{"mbind",	NULL,			NOSYS_NULL,	0}, /* 235 */
+	{"get_mempolicy", NULL,			NOSYS_NULL,	0}, /* 236 */
+	{"set_mempolicy", NULL,			NOSYS_NULL,	0}, /* 237 */
+	{"migrate_pages", NULL,			NOSYS_NULL,	0}, /* 238 */
+	{"move_pages",	NULL,			NOSYS_NULL,	0}, /* 239 */
+	{"rt_tgsigqueueinfo", NULL,		0,		4}, /* 240 */
+	{"perf_event_open", NULL,		NOSYS_NULL,	0}, /* 241 */
+	{"accept4",	lx_accept4,		0,		4}, /* 242 */
+	{"recvmmsg",	lx_recvmmsg,		0,		5}, /* 243 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 244 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 245 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 246 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 247 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 248 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 249 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 250 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 251 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 252 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 253 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 254 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 255 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 256 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 257 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 258 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 259 */
+	{"wait4",	lx_wait4,		0,		4}, /* 260 */
+	{"prlimit64",	lx_prlimit64,		0,		4}, /* 261 */
+	{"fanotify_init", NULL,			NOSYS_NULL,	0}, /* 262 */
+	{"fanotify_mark", NULL,			NOSYS_NULL,	0}, /* 263 */
+	{"name_to_handle_at", NULL,		NOSYS_NULL,	0}, /* 264 */
+	{"open_by_handle_at", NULL,		NOSYS_NULL,	0}, /* 265 */
+	{"clock_adjtime", NULL,			NOSYS_NULL,	0}, /* 266 */
+	{"syncfs",	lx_syncfs,		0,		1}, /* 267 */
+	{"setns",	NULL,			NOSYS_NULL,	0}, /* 268 */
+	{"sendmmsg",	lx_sendmmsg,		0,		4}, /* 269 */
+	{"process_vm_readv", NULL,		NOSYS_NULL,	0}, /* 270 */
+	{"process_vm_writev", NULL,		NOSYS_NULL,	0}, /* 271 */
+	{"kcmp",	NULL,			NOSYS_NULL,	0}, /* 272 */
+	{"finit_module", NULL,			NOSYS_NULL,	0}, /* 273 */
+	{"sched_setattr", lx_sched_setattr,	0,		3}, /* 274 */
+	{"sched_getattr", lx_sched_getattr,	0,		4}, /* 275 */
+	{"renameat2",	NULL,			NOSYS_NULL,	0}, /* 276 */
+	{"seccomp",	NULL,			NOSYS_NULL,	0}, /* 277 */
+	{"getrandom",	lx_getrandom,		0,		3}, /* 278 */
+	{"memfd_create", NULL,			NOSYS_NULL,	0}, /* 279 */
+	{"bpf",		NULL,			NOSYS_NULL,	0}, /* 280 */
+	{"execveat",	NULL,			NOSYS_NULL,	0}, /* 281 */
+	{"userfaultfd",	NULL,			NOSYS_NULL,	0}, /* 282 */
+	{"membarrier",	NULL,			NOSYS_NULL,	0}, /* 283 */
+	{"mlock2",	NULL,			NOSYS_NULL,	0}, /* 284 */
+	{"copy_file_range", NULL,		NOSYS_NULL,	0}, /* 285 */
+	{"preadv2",	NULL,			NOSYS_NULL,	0}, /* 286 */
+	{"pwritev2",	NULL,			NOSYS_NULL,	0}, /* 287 */
+	{"pkey_mprotect", NULL,			NOSYS_NULL,	0}, /* 288 */
+	{"pkey_alloc",	NULL,			NOSYS_NULL,	0}, /* 289 */
+	{"pkey_free",	NULL,			NOSYS_NULL,	0}, /* 290 */
+	{"statx",	NULL,			NOSYS_NULL,	0}, /* 291 */
+	{"io_pgetevents", NULL,			NOSYS_NULL,	0}, /* 292 */
+	{"rseq",	NULL,			NOSYS_NULL,	0}, /* 293 */
+	{"kexec_file_load", NULL,		NOSYS_NULL,	0}, /* 294 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 295 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 296 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 297 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 298 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 299 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 300 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 301 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 302 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 303 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 304 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 305 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 306 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 307 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 308 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 309 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 310 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 311 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 312 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 313 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 314 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 315 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 316 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 317 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 318 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 319 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 320 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 321 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 322 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 323 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 324 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 325 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 326 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 327 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 328 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 329 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 330 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 331 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 332 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 333 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 334 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 335 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 336 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 337 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 338 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 339 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 340 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 341 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 342 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 343 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 344 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 345 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 346 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 347 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 348 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 349 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 350 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 351 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 352 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 353 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 354 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 355 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 356 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 357 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 358 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 359 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 360 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 361 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 362 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 363 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 364 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 365 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 366 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 367 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 368 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 369 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 370 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 371 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 372 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 373 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 374 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 375 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 376 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 377 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 378 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 379 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 380 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 381 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 382 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 383 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 384 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 385 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 386 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 387 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 388 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 389 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 390 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 391 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 392 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 393 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 394 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 395 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 396 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 397 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 398 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 399 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 400 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 401 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 402 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 403 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 404 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 405 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 406 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 407 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 408 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 409 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 410 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 411 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 412 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 413 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 414 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 415 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 416 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 417 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 418 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 419 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 420 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 421 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 422 */
+	{"nosys",	NULL,			NOSYS_NONE,	0}, /* 423 */
+	{"pidfd_send_signal", NULL,		NOSYS_NULL,	0}, /* 424 */
+	{"io_uring_setup", NULL,		NOSYS_NULL,	0}, /* 425 */
+	{"io_uring_enter", NULL,		NOSYS_NULL,	0}, /* 426 */
+	{"io_uring_register", NULL,		NOSYS_NULL,	0}, /* 427 */
+	{"open_tree",	NULL,			NOSYS_NULL,	0}, /* 428 */
+	{"move_mount",	NULL,			NOSYS_NULL,	0}, /* 429 */
+	{"fsopen",	NULL,			NOSYS_NULL,	0}, /* 430 */
+	{"fsconfig",	NULL,			NOSYS_NULL,	0}, /* 431 */
+	{"fsmount",	NULL,			NOSYS_NULL,	0}, /* 432 */
+	{"fspick",	NULL,			NOSYS_NULL,	0}, /* 433 */
+	{"pidfd_open",	NULL,			NOSYS_NULL,	0}, /* 434 */
+	{"clone3",	NULL,			NOSYS_NULL,	0}, /* 435 */
+	{"close_range",	NULL,			NOSYS_NULL,	0}, /* 436 */
+	{"openat2",	NULL,			NOSYS_NULL,	0}, /* 437 */
+	{"pidfd_getfd",	NULL,			NOSYS_NULL,	0}, /* 438 */
+	{"faccessat2",	NULL,			NOSYS_NULL,	0}, /* 439 */
+	{"process_madvise", NULL,		NOSYS_NULL,	0}, /* 440 */
+	{"epoll_pwait2", NULL,			NOSYS_NULL,	0}, /* 441 */
+	{"mount_setattr", NULL,			NOSYS_NULL,	0}, /* 442 */
+	{"quotactl_fd",	NULL,			NOSYS_NULL,	0}, /* 443 */
+	{"landlock_create_ruleset", NULL,	NOSYS_NULL,	0}, /* 444 */
+	{"landlock_add_rule", NULL,		NOSYS_NULL,	0}, /* 445 */
+	{"landlock_restrict_self", NULL,	NOSYS_NULL,	0}, /* 446 */
+	{"memfd_secret", NULL,			NOSYS_NULL,	0}, /* 447 */
+	{"process_mrelease", NULL,		NOSYS_NULL,	0}, /* 448 */
+	{"futex_waitv",	NULL,			NOSYS_NULL,	0}, /* 449 */
+	{"set_mempolicy_home_node", NULL,	NOSYS_NULL,	0}, /* 450 */
+	{"cachestat",	NULL,			NOSYS_NULL,	0}, /* 451 */
+	{"fchmodat2",	NULL,			NOSYS_NULL,	0}, /* 452 */
+	{"map_shadow_stack", NULL,		NOSYS_NULL,	0}, /* 453 */
+	{"futex_wake",	NULL,			NOSYS_NULL,	0}, /* 454 */
+	{"futex_wait",	NULL,			NOSYS_NULL,	0}, /* 455 */
+	{"futex_requeue", NULL,			NOSYS_NULL,	0}, /* 456 */
+	{"statmount",	NULL,			NOSYS_NULL,	0}, /* 457 */
+	{"listmount",	NULL,			NOSYS_NULL,	0}, /* 458 */
+	{"lsm_get_self_attr", NULL,		NOSYS_NULL,	0}, /* 459 */
+	{"lsm_set_self_attr", NULL,		NOSYS_NULL,	0}, /* 460 */
+	{"lsm_list_modules", NULL,		NOSYS_NULL,	0}, /* 461 */
+	{"mseal",	NULL,			NOSYS_NULL,	0}, /* 462 */
+	{"setxattrat",	NULL,			NOSYS_NULL,	0}, /* 463 */
+	{"getxattrat",	NULL,			NOSYS_NULL,	0}, /* 464 */
+	{"listxattrat",	NULL,			NOSYS_NULL,	0}, /* 465 */
+	{"removexattrat", NULL,			NOSYS_NULL,	0}, /* 466 */
+	{"open_tree_attr", NULL,		NOSYS_NULL,	0}, /* 467 */
+	{"file_getattr", NULL,			NOSYS_NULL,	0}, /* 468 */
+	{"file_setattr", NULL,			NOSYS_NULL,	0}, /* 469 */
+};
+#elif defined(_LP64)
 /*
  * Linux defines system call numbers for 64-bit x86 in the file:
  *   arch/x86/syscalls/syscall_64.tbl
