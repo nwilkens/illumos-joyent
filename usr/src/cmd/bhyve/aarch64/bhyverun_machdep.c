@@ -31,7 +31,6 @@
  */
 
 #include <sys/param.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 
 #include <assert.h>
@@ -187,15 +186,17 @@ bhyve_start_vcpu(struct vcpu *vcpu, bool bsp __unused, bool suspend)
 }
 
 /*
- * Load the specified boot code at the beginning of high memory.
+ * Load the specified boot code at the beginning of high memory.  It must end
+ * below the device tree, which the bootrom finds at FDT_BASE.
  */
 static void
 load_bootrom(struct vmctx *ctx, const char *path, uint64_t *elrp)
 {
 	struct stat sb;
-	void *data, *gptr;
+	char *gptr;
 	vm_paddr_t loadaddr;
-	off_t size;
+	size_t off, size;
+	ssize_t n;
 	int fd;
 
 	fd = open(path, O_RDONLY);
@@ -203,6 +204,11 @@ load_bootrom(struct vmctx *ctx, const char *path, uint64_t *elrp)
 		err(1, "open(%s)", path);
 	if (fstat(fd, &sb) != 0)
 		err(1, "fstat(%s)", path);
+	if (!S_ISREG(sb.st_mode))
+		errx(1, "%s is not a regular file", path);
+	if (sb.st_size <= 0 || sb.st_size > FDT_BASE)
+		errx(1, "%s is empty or larger than %d KiB", path,
+		    FDT_BASE / 1024);
 
 	size = sb.st_size;
 
@@ -211,14 +217,14 @@ load_bootrom(struct vmctx *ctx, const char *path, uint64_t *elrp)
 	if (gptr == NULL)
 		errx(1, "%s does not fit in guest memory", path);
 
-	data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
-	if (data == MAP_FAILED)
-		err(1, "mmap(%s)", path);
+	for (off = 0; off < size; off += n) {
+		n = read(fd, gptr + off, size - off);
+		if (n < 0)
+			err(1, "read(%s)", path);
+		if (n == 0)
+			errx(1, "%s: unexpected end of file", path);
+	}
 	(void)close(fd);
-	memcpy(gptr, data, size);
-
-	if (munmap(data, size) != 0)
-		err(1, "munmap(%s)", path);
 
 	*elrp = loadaddr;
 }
