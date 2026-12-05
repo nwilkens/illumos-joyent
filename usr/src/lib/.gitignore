@@ -43,6 +43,7 @@ smbsrv/libmlsvc/aarch64/*.c
 
 brand/bhyve/zone/bhhwcompat
 brand/bhyve/zone/boot
+brand/lx/lx_brand/aarch64/lx_provider_impl.h
 brand/lx/lx_brand/amd64/lx_provider_impl.h
 brand/lx/lx_brand/i386/lx_provider_impl.h
 brand/lx/lx_init/lxinit
