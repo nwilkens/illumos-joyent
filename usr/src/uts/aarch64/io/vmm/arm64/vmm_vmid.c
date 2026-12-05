@@ -34,6 +34,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/cpuid.h>
 #include <sys/atomic.h>
 #include <sys/bitmap.h>
 #include <sys/cpuvar.h>
@@ -104,7 +105,7 @@ vmid_flush_all(void)
 {
 	dsb(ish);
 	tlbi_alle1is();
-	dsb(ish);
+	tlbi_sync_ish();
 	isb();
 }
 

@@ -34,6 +34,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/cpuid.h>
 #include <sys/param.h>
 #include <sys/sysmacros.h>
 #include <sys/stddef.h>
@@ -406,7 +407,7 @@ vmm_hyp_run(hypctx_t *hc, uint64_t vttbr, bool flush)
 	isb();
 	if (flush) {
 		tlbi_vmalls12e1is();
-		dsb(ish);
+		tlbi_sync_ish();
 		isb();
 		hc->hc_tlbi_ipa = 0;
 	} else if (hc->hc_tlbi_ipa != 0) {
