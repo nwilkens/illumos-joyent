@@ -2190,7 +2190,11 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 	struct user	*up = PTOU(ttoproc(curthread));
 	lx_elf_data_t	edp;
 	char		*lib_path = LX_LIB_PATH;
+#if defined(__aarch64__)
+	boolean_t	execstk = B_FALSE;
+#else
 	boolean_t	execstk = B_TRUE;
+#endif
 	unsigned int	personality;
 
 	ASSERT(p->p_brand == &lx_brand);
@@ -2256,9 +2260,13 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 		for (uint_t i = nphdrs; i > 0; i--) {
 			switch (phdrp->p_type) {
 			case PT_GNU_STACK:
+#if defined(__aarch64__)
+				execstk = ((phdrp->p_flags & PF_X) != 0);
+#else
 				if ((phdrp->p_flags & PF_X) == 0) {
 					execstk = B_FALSE;
 				}
+#endif
 				break;
 			}
 			/* LINTED: alignment */
@@ -2306,11 +2314,18 @@ lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 	 * Linux defaults to an executable stack unless the aformentioned
 	 * PT_GNU_STACK entry in the elf header dictates otherwise.  Enabling
 	 * the READ_IMPLIES_EXEC personality flag is also implied in this case.
+	 * On arm64 the stack is executable only when PT_GNU_STACK asks for it,
+	 * and exec always clears READ_IMPLIES_EXEC.
 	 */
+#if defined(__aarch64__)
+	personality &= ~LX_PER_READ_IMPLIES_EXEC;
+#endif
 	if (execstk) {
 		args->stk_prot |= PROT_EXEC;
 		args->stk_prot_override = B_TRUE;
+#if !defined(__aarch64__)
 		personality |= LX_PER_READ_IMPLIES_EXEC;
+#endif
 	}
 
 	/*
