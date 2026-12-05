@@ -19,6 +19,7 @@
  */
 
 #include <errno.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,7 @@
 #include <vmmapi.h>
 
 #include "in_guest.h"
+#include "payload_vectors.h"
 
 static struct vmctx *test_vmctx;
 static const char *test_name;
@@ -198,6 +200,121 @@ test_run_vcpu(struct vcpu *vcpu, struct vm_entry *ventry,
 	if (vexit->exitcode == VM_EXITCODE_BOGUS)
 		return (VEK_REENTR);
 	return (VEK_UNHANDLED);
+}
+
+/*
+ * Run until the guest executes an HVC that exits to userspace, and return its
+ * immediate.  Any other exit fails the test.
+ */
+uint16_t
+test_run_to_hvc(struct vcpu *vcpu, struct vm_entry *ventry,
+    struct vm_exit *vexit)
+{
+	while (test_run_vcpu(vcpu, ventry, vexit) == VEK_REENTR)
+		;
+	if (vexit->exitcode != VM_EXITCODE_HVC)
+		test_fail_vmexit(vexit);
+	return ((uint16_t)(vexit->u.hyp.esr & 0xffff));
+}
+
+/*
+ * Check an exception reported by the payload_vectors.h handler against what
+ * the architecture requires for it.
+ */
+void
+test_check_exception(struct vcpu *vcpu, const struct vm_exit *vexit,
+    uint16_t imm, const exc_expect_t *ee)
+{
+	const uint64_t ccase = test_get_reg(vcpu, VM_REG_GUEST_X18);
+	const uint64_t insn = test_get_reg(vcpu, VM_REG_GUEST_X19);
+	const uint64_t esr = test_get_reg(vcpu, VM_REG_GUEST_X20);
+	const uint64_t elr = test_get_reg(vcpu, VM_REG_GUEST_X21);
+	const uint64_t spsr = test_get_reg(vcpu, VM_REG_GUEST_X22);
+	const uint64_t far = test_get_reg(vcpu, VM_REG_GUEST_X23);
+	const uint64_t vbar = test_get_reg(vcpu, VM_REG_GUEST_VBAR_EL1);
+	const uint64_t pstate = test_get_reg(vcpu, VM_REG_GUEST_PSTATE);
+	uint64_t voff, mode;
+
+	(void) printf("case %u %s: vec %u esr %lx elr %lx spsr %lx far %lx\n",
+	    ee->ee_case, ee->ee_name, imm, esr, elr, spsr, far);
+
+	switch (ee->ee_vec) {
+	case VEC_HVC_CUR_SP0:
+		voff = VEC_OFF_CUR_SP0;
+		mode = 0x4;
+		break;
+	case VEC_HVC_CUR_SPX:
+		voff = VEC_OFF_CUR_SPX;
+		mode = 0x5;
+		break;
+	default:
+		voff = VEC_OFF_LOWER;
+		mode = 0x0;
+		break;
+	}
+
+	if (ccase != ee->ee_case)
+		test_fail_msg("exception in case %lu, expected %u\n", ccase,
+		    ee->ee_case);
+	if (imm != ee->ee_vec)
+		test_fail_msg("taken to vector %u, expected %u\n", imm,
+		    ee->ee_vec);
+	if (vexit->pc != vbar + voff + VEC_HVC_OFF)
+		test_fail_msg("handler pc %lx, vbar %lx\n", vexit->pc, vbar);
+	if ((pstate & 0x3cf) != 0x3c5)
+		test_fail_msg("handler pstate %lx\n", pstate);
+	if (((esr >> 26) & 0x3f) != ee->ee_ec)
+		test_fail_msg("ESR_EL1.EC %lx, expected %x\n",
+		    (esr >> 26) & 0x3f, ee->ee_ec);
+	if ((esr & (1UL << 25)) == 0)
+		test_fail_msg("ESR_EL1.IL clear\n");
+	if ((esr & ee->ee_iss_mask) != ee->ee_iss)
+		test_fail_msg("ESR_EL1.ISS %lx, expected %x under %x\n",
+		    esr & 0x1ffffff, ee->ee_iss, ee->ee_iss_mask);
+	if (elr != insn + ee->ee_elr_off)
+		test_fail_msg("ELR_EL1 %lx, expected %lx\n", elr,
+		    insn + ee->ee_elr_off);
+	if ((spsr & 0xf) != mode)
+		test_fail_msg("SPSR_EL1.M %lx, expected %lx\n", spsr & 0xf,
+		    mode);
+	if (ee->ee_far && far != ee->ee_farval)
+		test_fail_msg("FAR_EL1 %lx, expected %lx\n", far,
+		    ee->ee_farval);
+}
+
+/* Read the vCPU statistic with the given description. */
+uint64_t
+test_get_stat(struct vcpu *vcpu, const char *desc)
+{
+	uint64_t *stats;
+	int n;
+
+	if ((stats = vm_get_stats(vcpu, NULL, &n)) == NULL)
+		test_fail_errno(errno, "Could not read statistics");
+	for (int i = 0; i < n; i++) {
+		const char *d = vm_get_stat_desc(vcpu_ctx(vcpu), i);
+
+		if (d != NULL && strcmp(d, desc) == 0)
+			return (stats[i]);
+	}
+	test_fail_msg("no statistic \"%s\"\n", desc);
+}
+
+static void
+timeout_handler(int sig __unused)
+{
+	static const char msg[] = "test timed out\n";
+
+	(void) write(STDERR_FILENO, msg, sizeof (msg) - 1);
+	fail_finish();
+}
+
+/* Fail the test if it has not finished in `secs` seconds. */
+void
+test_timeout(uint_t secs)
+{
+	(void) signal(SIGALRM, timeout_handler);
+	(void) alarm(secs);
 }
 
 void

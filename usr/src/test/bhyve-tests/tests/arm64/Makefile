@@ -21,11 +21,19 @@ PROG =	mmio_hvc \
 	suspend_spin \
 	vmid_rollover \
 	smc_exit \
-	tpidr_isolation
+	tpidr_isolation \
+	sysreg_id \
+	sysreg_undef \
+	inject_abort \
+	icache_resync \
+	smccc \
+	vtimer_poll \
+	ptimer_poll \
+	vtimer_wfi
 
 PAYLOADS = $(PROG)
 
-COMMON_OBJS =	in_guest.o
+COMMON_OBJS =	in_guest.o timer_common.o
 
 CLEANFILES =	$(COMMON_OBJS) payload_start.o \
 		$(PAYLOADS:%=payload_%) \

@@ -50,6 +50,25 @@ enum vm_exit_kind {
 enum vm_exit_kind test_run_vcpu(struct vcpu *, struct vm_entry *,
     struct vm_exit *);
 
+/* An exception the guest takes, as payload_vectors.h reports it */
+typedef struct exc_expect {
+	uint_t		ee_case;
+	const char	*ee_name;
+	uint16_t	ee_vec;		/* VEC_HVC_ value */
+	uint32_t	ee_ec;
+	uint32_t	ee_iss_mask;
+	uint32_t	ee_iss;		/* ISS bits under ee_iss_mask */
+	bool		ee_far;		/* FAR_EL1 must be ee_farval */
+	uint64_t	ee_farval;
+	uint_t		ee_elr_off;	/* ELR_EL1 minus the case's x19 */
+} exc_expect_t;
+
+void test_check_exception(struct vcpu *, const struct vm_exit *, uint16_t,
+    const exc_expect_t *);
+uint16_t test_run_to_hvc(struct vcpu *, struct vm_entry *, struct vm_exit *);
+uint64_t test_get_stat(struct vcpu *, const char *);
+void test_timeout(uint_t);
+
 void ventry_fulfill_mmio(const struct vm_exit *, struct vm_entry *, uint64_t);
 bool vexit_match_mmio(const struct vm_exit *, bool, uint64_t, uint_t,
     uint64_t *);
