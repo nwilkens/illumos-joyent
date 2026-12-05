@@ -22,7 +22,7 @@
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2019 Joyent, Inc.
- * Copyright 2025 Edgecast Cloud LLC.
+ * Copyright 2026 Edgecast Cloud LLC.
  * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
@@ -45,7 +45,9 @@
 #include <sys/cmn_err.h>
 #include <sys/lx_brand.h>
 #include <lx_auxv.h>
+#if defined(__x86)
 #include <sys/x86_archext.h>
+#endif
 #include <sys/archsystm.h>
 #include <sys/fp.h>
 #include <sys/pool_pset.h>
@@ -5995,7 +5997,7 @@ lxpr_read_cmdline(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
 	lxpr_uiobuf_printf(uiobuf, "%s\n", zone->zone_bootargs);
 }
 
-
+#if defined(__x86)
 typedef enum {
 	LXCS_ALWAYS = 0,
 	LXCS_CPUID1_ECX,
@@ -6416,6 +6418,36 @@ lxpr_read_cpuinfo(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
 
 	mutex_exit(&cpu_lock);
 }
+#elif defined(__aarch64__)
+/*
+ * Only the processor number is listed.  The "Features" names must match the
+ * AT_HWCAP bits, which lx does not yet build for arm64, and the MIDR fields
+ * are in the platform's struct machcpu, which this module cannot see.
+ */
+static void
+lxpr_read_cpuinfo(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
+{
+	cpu_t *cp, *cpstart;
+	int pools_enabled;
+
+	ASSERT(lxpnp->lxpr_type == LXPR_CPUINFO);
+
+	mutex_enter(&cpu_lock);
+	pools_enabled = pool_pset_enabled();
+
+	cp = cpstart = CPU->cpu_part->cp_cpulist;
+	do {
+		lxpr_uiobuf_printf(uiobuf, "processor\t: %d\n\n", cp->cpu_id);
+
+		if (pools_enabled)
+			cp = cp->cpu_next_part;
+		else
+			cp = cp->cpu_next;
+	} while (cp != cpstart);
+
+	mutex_exit(&cpu_lock);
+}
+#endif
 
 static void
 lxpr_read_fd(lxpr_node_t *lxpnp, lxpr_uiobuf_t *uiobuf)
