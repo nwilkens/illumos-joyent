@@ -586,8 +586,11 @@ vmm_arm64_sync(vmm_arm64_vcpu_t *ac, struct vm_exit *vme)
 			hc->hc_pc += 4;
 			return (false);
 		default:
-			/* WFIT and WFET: FEAT_WFxT is hidden from the guest. */
-			vmm_arm64_inject_undef(ac);
+			/*
+			 * WFIT and WFET trap only when the CPU would sleep, and
+			 * may complete at any time, so a trapped one completes.
+			 */
+			hc->hc_pc += 4;
 			return (false);
 		}
 	case T_SYSTEM_REGISTER:

@@ -46,7 +46,7 @@ static const exc_expect_t cases[] = {
 	{ 8, "PMCCNTR_EL0 read", VEC_HVC_CUR_SPX, 0 },
 	{ 9, "DBGBVR2_EL1 read", VEC_HVC_CUR_SPX, 0 },
 	{ 10, "CNTPCTSS_EL0 read", VEC_HVC_CUR_SPX, 0 },
-	{ 11, "WFIT", VEC_HVC_CUR_SPX, 0 },
+	{ 11, "WFIT", VEC_HVC_CUR_SPX, 0, .ee_optional = true },
 	{ 12, "SVE at EL1", VEC_HVC_CUR_SPX, 0 },
 	{ 13, "PACIA", VEC_HVC_CUR_SPX, 0 },
 	{ 14, "SVE at EL0", VEC_HVC_LOWER, 0 },
@@ -75,9 +75,21 @@ main(int argc, char *argv[])
 
 	undef0 = test_get_stat(vcpu,
 	    "undefined instruction exceptions injected");
+	/*
+	 * WFIT is UNDEFINED without FEAT_WFxT; with it, the instruction
+	 * completes even though the guest's ID registers hide the feature.
+	 */
+	imm = test_run_to_hvc(vcpu, &ventry, &vexit);
 	for (uint_t i = 0; i < ARRAY_SIZE(cases); i++) {
-		imm = test_run_to_hvc(vcpu, &ventry, &vexit);
+		if (cases[i].ee_optional &&
+		    test_get_reg(vcpu, VM_REG_GUEST_X18) != cases[i].ee_case) {
+			(void) printf("case %u %s: completed\n",
+			    cases[i].ee_case, cases[i].ee_name);
+			continue;
+		}
 		test_check_exception(vcpu, &vexit, imm, &cases[i]);
+		if (i + 1 < ARRAY_SIZE(cases))
+			imm = test_run_to_hvc(vcpu, &ventry, &vexit);
 	}
 	if ((imm = test_run_to_hvc(vcpu, &ventry, &vexit)) != 1)
 		test_fail_msg("hvc #%u, expected the final hvc #1\n", imm);

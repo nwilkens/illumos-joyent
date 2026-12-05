@@ -61,6 +61,7 @@ typedef struct exc_expect {
 	bool		ee_far;		/* FAR_EL1 must be ee_farval */
 	uint64_t	ee_farval;
 	uint_t		ee_elr_off;	/* ELR_EL1 minus the case's x19 */
+	bool		ee_optional;	/* the case may complete instead */
 } exc_expect_t;
 
 void test_check_exception(struct vcpu *, const struct vm_exit *, uint16_t,
