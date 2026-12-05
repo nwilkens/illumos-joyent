@@ -22,16 +22,17 @@
 #
 # Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 default: all
 
 include $(SRC)/lib/Makefile.lib
 
-SUBDIRS = $(MACH)
+$(BUILD32)SUBDIRS = $(MACH)
 $(BUILD64)SUBDIRS += $(MACH64)
 
-LINT_SUBDIRS=	$(MACH)
+$(BUILD32)LINT_SUBDIRS=	$(MACH)
 $(BUILD64)LINT_SUBDIRS += $(MACH64)
 
 all :=          TARGET= all
