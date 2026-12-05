@@ -41,8 +41,9 @@ typedef struct lx_hwcap_map {
  * the features the native kernel reports.  SVE, SME and the matrix
  * extensions are left out until the lx signal frame carries their state.
  * BTI and MTE are left out because lx does not enforce PROT_BTI and refuses
- * PROT_MTE.  HWCAP_CPUID is never set: it would require emulating EL0 reads
- * of the ID registers.
+ * PROT_MTE.  DIT, SSBS and AFP are left out because signal delivery does not
+ * save and restore PSTATE.DIT, PSTATE.SSBS or FPCR.AH.  HWCAP_CPUID is never
+ * set: it would require emulating EL0 reads of the ID registers.
  */
 static const lx_hwcap_map_t lx_hwcap_map[] = {
 	{ 0, 0, AV_AARCH64_FP,		1UL << 0 },	/* FP */
@@ -65,11 +66,9 @@ static const lx_hwcap_map_t lx_hwcap_map[] = {
 	{ 0, 0, AV_AARCH64_DOTPROD,	1UL << 20 },	/* ASIMDDP */
 	{ 0, 0, AV_AARCH64_SHA512,	1UL << 21 },	/* SHA512 */
 	{ 0, 0, AV_AARCH64_FHM,		1UL << 23 },	/* ASIMDFHM */
-	{ 0, 0, AV_AARCH64_DIT,		1UL << 24 },	/* DIT */
 	{ 1, 0, AV_AARCH64_2_LSE2,	1UL << 25 },	/* USCAT */
 	{ 1, 0, AV_AARCH64_2_ILRCPC,	1UL << 26 },	/* ILRCPC */
 	{ 1, 0, AV_AARCH64_2_FLAGM,	1UL << 27 },	/* FLAGM */
-	{ 0, 0, AV_AARCH64_SSBS,	1UL << 28 },	/* SSBS */
 	{ 0, 0, AV_AARCH64_SB,		1UL << 29 },	/* SB */
 	{ 0, 0, AV_AARCH64_PACA,	1UL << 30 },	/* PACA */
 	{ 0, 0, AV_AARCH64_PACG,	1UL << 31 },	/* PACG */
@@ -81,7 +80,6 @@ static const lx_hwcap_map_t lx_hwcap_map[] = {
 	{ 0, 1, AV_AARCH64_DGH,		1UL << 15 },	/* DGH */
 	{ 1, 1, AV_AARCH64_2_RNG,	1UL << 16 },	/* RNG */
 	{ 1, 1, AV_AARCH64_2_ECV,	1UL << 19 },	/* ECV */
-	{ 1, 1, AV_AARCH64_2_AFP,	1UL << 20 },	/* AFP */
 	{ 1, 1, AV_AARCH64_2_RPRES,	1UL << 21 },	/* RPRES */
 	{ 1, 1, AV_AARCH64_2_WFXT,	1UL << 31 },	/* WFXT */
 	{ 1, 1, AV_AARCH64_2_EBF16,	1UL << 32 },	/* EBF16 */
