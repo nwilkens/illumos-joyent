@@ -326,6 +326,8 @@ extern long lx_writev();
 #define	LX_SYS_mount		40
 #define	LX_SYS_close		57
 #define	LX_SYS_clock_gettime	113
+#define	LX_SYS_clock_getres	114
+#define	LX_SYS_rt_sigreturn	139
 #define	LX_SYS_getcpu		168
 #define	LX_SYS_gettimeofday	169
 #else

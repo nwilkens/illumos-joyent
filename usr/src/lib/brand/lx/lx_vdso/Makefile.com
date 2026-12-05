@@ -11,6 +11,7 @@
 
 #
 # Copyright (c) 2019, Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 LIBRARY	=	lx_vdso.a
@@ -35,6 +36,10 @@ MAPOPTS =	$(MAPFILES:%=-Wl,-M%)
 
 ASOBJS  =	vdso_subr.o
 COBJS  =	vdso_main.o
+
+# The arm64 vDSO makes system calls and does not use the comm page.
+$(AARCH64_BLD)COBJS =
+$(AARCH64_BLD)COMMPAGE_OBJS =
 OBJECTS =	$(ASOBJS) $(COBJS) $(COMMPAGE_OBJS)
 
 SRCDIR =	../common
@@ -78,7 +83,7 @@ all: $(LIBS)
 lint: $(LINTLIB) lintcheck
 
 include ../../../../Makefile.targ
-include $(SRC)/lib/commpage/Makefile.shared.targ
+$(INTEL_BLD)include $(SRC)/lib/commpage/Makefile.shared.targ
 
 pics/%.o: $(ISASRCDIR)/%.S
 	$(COMPILE.s) -o $@ $<

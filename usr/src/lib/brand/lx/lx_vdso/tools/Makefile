@@ -11,6 +11,7 @@
 
 #
 # Copyright 2015 Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 PROG =			vdso_tool
@@ -24,7 +25,7 @@ STACKPROTECT = none
 
 CLOBBERFILES +=		$(PROG)
 
-NATIVECC_CFLAGS +=	$(CFLAGS) $(CCVERBOSE)
+NATIVECC_CFLAGS +=	$(NATIVE_CFLAGS) $(CCVERBOSE)
 NATIVECC_LDLIBS +=	-lelf
 
 .KEEP_STATE:
@@ -40,6 +41,8 @@ clean:
 
 $(PROG): $(OBJS)
 	$(NATIVECC) $(NATIVECC_CFLAGS) $(NATIVECC_LDLIBS) $(OBJS) -o $@
-	$(POST_PROCESS)
+
+%.o: %.c
+	$(NATIVECC) $(NATIVECC_CFLAGS) -c $<
 
 include ../../../../../cmd/Makefile.targ

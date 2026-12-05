@@ -11,11 +11,13 @@
 
 #
 # Copyright 2016 Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include ../../../Makefile.lib
 
-SUBDIRS = tools $(MACH)
+SUBDIRS = tools
+$(BUILD32)SUBDIRS += $(MACH)
 $(BUILD64)SUBDIRS += $(MACH64)
 
 all :=          TARGET= all
