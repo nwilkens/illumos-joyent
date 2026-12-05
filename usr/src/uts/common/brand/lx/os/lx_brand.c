@@ -177,6 +177,7 @@
 #include <sys/core.h>
 #include <sys/stack.h>
 #include <sys/stat.h>
+#include <sys/vmsystm.h>
 #include <sys/socket.h>
 #include <lx_signum.h>
 #include <util/sscanf.h>
@@ -2096,12 +2097,14 @@ lx_map_vdso(struct uarg *args, struct cred *cred, uintptr_t *sysinfo)
 	}
 #endif
 
+#if !defined(__aarch64__)
 	/*
 	 * The comm page should have been mapped in already.
 	 */
 	if (args->commpage == (uintptr_t)NULL) {
 		return ((uintptr_t)NULL);
 	}
+#endif
 
 	/*
 	 * Ensure the VDSO library is present and appropriately sized.
@@ -2121,13 +2124,28 @@ lx_map_vdso(struct uarg *args, struct cred *cred, uintptr_t *sysinfo)
 	 * function properly.  The VDSO is always mapped in at a fixed known
 	 * offset from the comm page, providing an easy means to locate it.
 	 */
+#if !defined(__aarch64__)
 	addr = (caddr_t)(args->commpage - LX_VDSO_SIZE);
+#endif
 	attr.va_mask = AT_SIZE;
 	if (VOP_GETATTR(vp, &attr, 0, cred, NULL) != 0 ||
 	    attr.va_size > LX_VDSO_SIZE) {
 		VN_RELE(vp);
 		return ((uintptr_t)NULL);
 	}
+
+#if defined(__aarch64__)
+	/*
+	 * arm64 has no comm page; the vDSO makes system calls and can live
+	 * anywhere, as it does on Linux.
+	 */
+	map_addr(&addr, LX_VDSO_SIZE, (offset_t)0, 1,
+	    secflag_enabled(curproc, PROC_SEC_ASLR) ? _MAP_RANDOMIZE : 0);
+	if (addr == NULL) {
+		VN_RELE(vp);
+		return ((uintptr_t)NULL);
+	}
+#endif
 
 #if defined(_SYSCALL32_IMPL)
 	if (args->to_model != DATAMODEL_NATIVE) {
