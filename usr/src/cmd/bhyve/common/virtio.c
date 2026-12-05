@@ -44,6 +44,7 @@
 
 /*
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/stdbool.h>
@@ -825,6 +826,8 @@ vq_getchain(struct vqueue_info *vq, struct iovec *iov, int niov,
 	ndesc = (uint16_t)((u_int)vq->vq_avail->idx - idx);
 	if (ndesc == 0)
 		return (0);
+	/* Pairs with the guest's write barrier before it updates idx. */
+	atomic_thread_fence_acq();
 	if (ndesc > vq->vq_qsize) {
 		vi_error(vs,
 		    "%s: ndesc (%u) out of range, driver confused?",

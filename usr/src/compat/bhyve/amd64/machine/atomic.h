@@ -12,6 +12,7 @@
 /*
  * Copyright 2014 Pluribus Networks Inc.
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _COMPAT_FREEBSD_AMD64_MACHINE_ATOMIC_H_
@@ -242,6 +243,12 @@ atomic_swap_long(volatile u_long *p, u_long v)
 
 /* Needed for the membar functions */
 #include_next <sys/atomic.h>
+
+static __inline void
+atomic_thread_fence_acq(void)
+{
+	__asm __volatile(" " : : : "memory");
+}
 
 static __inline void
 atomic_thread_fence_rel(void)
