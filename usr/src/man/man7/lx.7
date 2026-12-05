@@ -11,7 +11,7 @@
 .\"
 .\" Copyright 2016, Joyent, Inc.
 .\"
-.Dd February 5, 2106
+.Dd December 5, 2026
 .Dt LX 7
 .Os
 .Sh NAME
@@ -27,7 +27,8 @@ framework to provide an environment for running binary applications built
 for GNU/Linux.
 User-level code, including an entire Linux distribution, can run inside the
 zone.
-Both 32-bit and 64-bit applications are supported.
+On x86, both 32-bit and 64-bit applications are supported.
+On aarch64, only 64-bit applications are supported.
 The majority of Linux system calls are provided, along with emulation for a
 variety of Linux file systems, such as
 .Em proc ,
