@@ -14,8 +14,8 @@
  */
 
 /*
- * VM exit handling for arm64 guests: MMIO emulation, the PSCI calls that the
- * kernel passes up, and VM suspension.
+ * VM exit handling for arm64 guests: MMIO emulation, unimplemented HVC and SMC
+ * calls, and VM suspension.
  */
 
 #include <sys/types.h>
@@ -37,30 +37,8 @@
 #include "mem.h"
 #include "vmexit.h"
 
-#define	PSCI_FN_VERSION			0x84000000U
-#define	PSCI_FN_CPU_SUSPEND		0x84000001U
-#define	PSCI_FN_CPU_OFF			0x84000002U
-#define	PSCI_FN_CPU_ON			0x84000003U
-#define	PSCI_FN_AFFINITY_INFO		0x84000004U
-#define	PSCI_FN_MIGRATE_INFO_TYPE	0x84000006U
-#define	PSCI_FN_SYSTEM_OFF		0x84000008U
-#define	PSCI_FN_SYSTEM_RESET		0x84000009U
-#define	PSCI_FN_FEATURES		0x8400000AU
-#define	SMCCC_FN_VERSION		0x80000000U
-
-/* Function IDs with this bit set use the SMC64/HVC64 calling convention. */
-#define	SMCCC_FN_64			0x40000000U
-
-#define	PSCI_VERSION_1_0		0x00010000
-#define	PSCI_RET_SUCCESS		0
-#define	PSCI_RET_NOT_SUPPORTED		(-1)
-#define	PSCI_RET_INVALID_PARAMS		(-2)
-#define	PSCI_RET_DENIED			(-3)
-#define	PSCI_RET_ALREADY_ON		(-4)
-#define	PSCI_AFFINITY_ON		0
-#define	PSCI_TOS_NOT_PRESENT		2
-
-#define	MPIDR_AFF_MASK			0xff00ffffffULL
+/* SMCCC_RET_NOT_SUPPORTED */
+#define	SMCCC_NOT_SUPPORTED	(-1L)
 
 static struct vm_entry *vmentry;
 
@@ -145,111 +123,16 @@ vmexit_mmio(struct vmctx *ctx __unused, struct vcpu *vcpu, struct vm_exit *vme)
 	return (VMEXIT_CONTINUE);
 }
 
-static bool
-psci_is_vcpu0(struct vcpu *vcpu, uint64_t target)
-{
-	uint64_t mpidr;
-
-	if (vm_get_register(fbsdrun_vcpu(0), VM_REG_GUEST_MPIDR_EL1,
-	    &mpidr) != 0) {
-		EPRINTLN("vcpu %d: cannot read MPIDR_EL1", vcpu_id(vcpu));
-		return (false);
-	}
-	return ((mpidr & MPIDR_AFF_MASK) == (target & MPIDR_AFF_MASK));
-}
-
-static int64_t
-psci_features(uint32_t fn)
-{
-	switch (fn & ~SMCCC_FN_64) {
-	case PSCI_FN_VERSION:
-	case PSCI_FN_CPU_SUSPEND:
-	case PSCI_FN_CPU_OFF:
-	case PSCI_FN_CPU_ON:
-	case PSCI_FN_AFFINITY_INFO:
-	case PSCI_FN_MIGRATE_INFO_TYPE:
-	case PSCI_FN_SYSTEM_OFF:
-	case PSCI_FN_SYSTEM_RESET:
-	case PSCI_FN_FEATURES:
-	case SMCCC_FN_VERSION:
-		return (PSCI_RET_SUCCESS);
-	default:
-		return (PSCI_RET_NOT_SUPPORTED);
-	}
-}
-
 /*
- * The kernel answers the SMCCC discovery calls itself and leaves PSCI to
- * userspace.  The guest has a single vCPU, so CPU_ON can only name a CPU
- * that is already running.
+ * The kernel answers the SMCCC architecture calls and PSCI through HVC #0,
+ * which is the conduit the device tree names.  Nothing else is implemented.
  */
 static int
-vmexit_psci(struct vmctx *ctx, struct vcpu *vcpu, struct vm_exit *vme)
+vmexit_hvc_smc(struct vmctx *ctx __unused, struct vcpu *vcpu,
+    struct vm_exit *vme __unused)
 {
-	uint64_t x[4];
-	uint32_t fn;
-	int64_t rv;
-	uint_t i;
-
-	for (i = 0; i < 4; i++) {
-		if (vm_get_register(vcpu, VM_REG_GUEST_X0 + i, &x[i]) != 0) {
-			EPRINTLN("vcpu %d: cannot read X%u", vcpu_id(vcpu), i);
-			return (VMEXIT_ABORT);
-		}
-	}
-
-	fn = (uint32_t)x[0];
-	if ((fn & SMCCC_FN_64) == 0) {
-		for (i = 1; i < 4; i++)
-			x[i] &= UINT32_MAX;
-	}
-
-	rv = PSCI_RET_NOT_SUPPORTED;
-	switch (fn) {
-	case PSCI_FN_VERSION:
-		rv = PSCI_VERSION_1_0;
-		break;
-	case PSCI_FN_CPU_SUSPEND:
-	case PSCI_FN_CPU_SUSPEND | SMCCC_FN_64:
-		rv = PSCI_RET_SUCCESS;
-		break;
-	case PSCI_FN_CPU_OFF:
-		rv = PSCI_RET_DENIED;
-		break;
-	case PSCI_FN_CPU_ON:
-	case PSCI_FN_CPU_ON | SMCCC_FN_64:
-		rv = psci_is_vcpu0(vcpu, x[1]) ? PSCI_RET_ALREADY_ON :
-		    PSCI_RET_INVALID_PARAMS;
-		break;
-	case PSCI_FN_AFFINITY_INFO:
-	case PSCI_FN_AFFINITY_INFO | SMCCC_FN_64:
-		if (x[2] != 0)
-			rv = PSCI_RET_INVALID_PARAMS;
-		else if (psci_is_vcpu0(vcpu, x[1]))
-			rv = PSCI_AFFINITY_ON;
-		else
-			rv = PSCI_RET_INVALID_PARAMS;
-		break;
-	case PSCI_FN_MIGRATE_INFO_TYPE:
-		rv = PSCI_TOS_NOT_PRESENT;
-		break;
-	case PSCI_FN_SYSTEM_OFF:
-	case PSCI_FN_SYSTEM_RESET:
-		if (vm_suspend(ctx, fn == PSCI_FN_SYSTEM_OFF ?
-		    VM_SUSPEND_POWEROFF : VM_SUSPEND_RESET) != 0 &&
-		    errno != EALREADY) {
-			EPRINTLN("vm_suspend: %s", strerror(errno));
-			return (VMEXIT_ABORT);
-		}
-		return (VMEXIT_CONTINUE);
-	case PSCI_FN_FEATURES:
-		rv = psci_features((uint32_t)x[1]);
-		break;
-	default:
-		break;
-	}
-
-	if (vm_set_register(vcpu, VM_REG_GUEST_X0, (uint64_t)rv) != 0) {
+	if (vm_set_register(vcpu, VM_REG_GUEST_X0,
+	    (uint64_t)SMCCC_NOT_SUPPORTED) != 0) {
 		EPRINTLN("vcpu %d: cannot set X0", vcpu_id(vcpu));
 		return (VMEXIT_ABORT);
 	}
@@ -325,8 +208,8 @@ vmexit_bogus(struct vmctx *ctx __unused, struct vcpu *vcpu __unused,
 const vmexit_handler_t vmexit_handlers[VM_EXITCODE_MAX] = {
 	[VM_EXITCODE_BOGUS] = vmexit_bogus,
 	[VM_EXITCODE_MMIO] = vmexit_mmio,
-	[VM_EXITCODE_HVC] = vmexit_psci,
-	[VM_EXITCODE_SMC] = vmexit_psci,
+	[VM_EXITCODE_HVC] = vmexit_hvc_smc,
+	[VM_EXITCODE_SMC] = vmexit_hvc_smc,
 	[VM_EXITCODE_WFI] = vmexit_wfi,
 	[VM_EXITCODE_SUSPENDED] = vmexit_suspend,
 	[VM_EXITCODE_UNHANDLED] = vmexit_unhandled,

@@ -85,6 +85,10 @@ size_t	vm_get_highmem_size(struct vmctx *ctx);
 int	vm_set_register(struct vcpu *vcpu, int reg, uint64_t val);
 int	vm_get_register(struct vcpu *vcpu, int reg, uint64_t *retval);
 int	vm_activate_cpu(struct vcpu *vcpu);
+int	vm_get_run_state(struct vcpu *vcpu, enum vcpu_run_state *state);
+int	vm_set_run_state(struct vcpu *vcpu, enum vcpu_run_state state);
+int	vm_get_topology(struct vmctx *ctx, uint16_t *sockets, uint16_t *cores,
+    uint16_t *threads, uint16_t *maxcpus);
 uint64_t *vm_get_stats(struct vcpu *vcpu, struct timeval *ret_tv,
 	    int *ret_entries);
 const char *vm_get_stat_desc(struct vmctx *ctx, int index);

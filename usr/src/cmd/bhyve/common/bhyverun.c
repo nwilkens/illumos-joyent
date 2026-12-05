@@ -559,8 +559,11 @@ num_vcpus_allowed(struct vmctx *ctx, struct vcpu *vcpu)
 	else
 		return (1);
 #else
-	/* arm64 guests have one vCPU until PSCI CPU_ON is supported. */
-	return (1);
+	uint16_t sockets, cores, threads, maxcpus;
+
+	if (vm_get_topology(ctx, &sockets, &cores, &threads, &maxcpus) != 0)
+		return (1);
+	return (maxcpus);
 #endif
 }
 

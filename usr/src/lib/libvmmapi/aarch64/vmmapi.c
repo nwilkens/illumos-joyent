@@ -380,6 +380,49 @@ vm_activate_cpu(struct vcpu *vcpu)
 	return (ioctl(vcpu->ctx->fd, VM_ACTIVATE_CPU, &ac));
 }
 
+int
+vm_get_run_state(struct vcpu *vcpu, enum vcpu_run_state *state)
+{
+	struct vm_run_state rs;
+	int error;
+
+	bzero(&rs, sizeof (rs));
+	rs.vcpuid = vcpu->vcpuid;
+	error = ioctl(vcpu->ctx->fd, VM_GET_RUN_STATE, &rs);
+	if (error == 0)
+		*state = rs.state;
+	return (error);
+}
+
+int
+vm_set_run_state(struct vcpu *vcpu, enum vcpu_run_state state)
+{
+	struct vm_run_state rs;
+
+	bzero(&rs, sizeof (rs));
+	rs.vcpuid = vcpu->vcpuid;
+	rs.state = state;
+	return (ioctl(vcpu->ctx->fd, VM_SET_RUN_STATE, &rs));
+}
+
+int
+vm_get_topology(struct vmctx *ctx, uint16_t *sockets, uint16_t *cores,
+    uint16_t *threads, uint16_t *maxcpus)
+{
+	struct vm_cpu_topology topo;
+	int error;
+
+	bzero(&topo, sizeof (topo));
+	error = ioctl(ctx->fd, VM_GET_TOPOLOGY, &topo);
+	if (error == 0) {
+		*sockets = topo.sockets;
+		*cores = topo.cores;
+		*threads = topo.threads;
+		*maxcpus = topo.maxcpus;
+	}
+	return (error);
+}
+
 /*
  * The vCPU's exit statistics, in a buffer that stays valid until the calling
  * thread's next call.

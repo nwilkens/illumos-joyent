@@ -92,17 +92,26 @@ set_single_reg(void *fdt, uint64_t start, uint64_t len)
 	SET_PROP_U64(reg, 1, len);
 }
 
+#define	MPIDR_AFF_MASK	0xff00ffffffUL
+
 static void
 add_cpu(void *fdt, int cpuid)
 {
-	char node_name[16];
+	char node_name[32];
+	uint64_t mpidr;
 
-	snprintf(node_name, sizeof(node_name), "cpu@%d", cpuid);
+	/* PSCI and the GIC name a CPU by the affinity fields of its MPIDR. */
+	if (vm_get_register(fbsdrun_vcpu(cpuid), VM_REG_GUEST_MPIDR_EL1,
+	    &mpidr) != 0)
+		err(4, "cannot read MPIDR_EL1 of vcpu %d", cpuid);
+	mpidr &= MPIDR_AFF_MASK;
+
+	snprintf(node_name, sizeof(node_name), "cpu@%lx", mpidr);
 
 	fdt_begin_node(fdt, node_name);
 	fdt_property_string(fdt, "device_type", "cpu");
 	fdt_property_string(fdt, "compatible", "arm,armv8");
-	fdt_property_u64(fdt, "reg", cpuid);
+	fdt_property_u64(fdt, "reg", mpidr);
 	fdt_property_string(fdt, "enable-method", "psci");
 	fdt_end_node(fdt);
 }
