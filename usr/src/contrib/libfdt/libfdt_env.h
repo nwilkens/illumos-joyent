@@ -23,6 +23,7 @@
 #include <sys/ddi.h>
 #include <sys/sunddi.h>
 #elif (!defined(_STANDALONE) && !defined(_BOOT))
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #elif defined(_BOOT)
