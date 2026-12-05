@@ -1044,7 +1044,11 @@ stol_ksiginfo_copyout(k_siginfo_t *sip, void *ulxsip)
 
 	default:
 		lsi.lsi_pid = sip->si_pid;
+#if defined(__aarch64__)
+		lsi.lsi_uid = sip->si_uid;
+#else
 		lsi.lsi_uid = LX_UID32_TO_UID16(sip->si_uid);
+#endif
 	}
 
 	if (copyout(&lsi, ulxsip, sizeof (lsi)) != 0) {

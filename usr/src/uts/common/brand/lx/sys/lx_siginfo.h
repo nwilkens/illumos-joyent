@@ -22,6 +22,7 @@
  * Copyright 2007 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2015 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _LX_SIGINFO_H
@@ -89,7 +90,11 @@ typedef struct lx_siginfo {
 
 		struct {
 			pid_t _pid;
+#if defined(__aarch64__)
+			lx_uid_t _uid;
+#else
 			lx_uid16_t _uid;
+#endif
 		} _kill;
 
 		struct {
@@ -99,13 +104,21 @@ typedef struct lx_siginfo {
 
 		struct {
 			pid_t _pid;
+#if defined(__aarch64__)
+			lx_uid_t _uid;
+#else
 			lx_uid16_t _uid;
+#endif
 			union sigval _sigval;
 		} _rt;
 
 		struct {
 			pid_t _pid;
+#if defined(__aarch64__)
+			lx_uid_t _uid;
+#else
 			lx_uid16_t _uid;
+#endif
 			int _status;
 			clock_t _utime;
 			clock_t _stime;
