@@ -53,6 +53,7 @@ struct mevent *mevent_add_disabled(int fd, enum ev_type type,
 			  void *param);
 int	mevent_enable(struct mevent *evp);
 int	mevent_disable(struct mevent *evp);
+int	mevent_timer_update(struct mevent *evp, int msecs);
 int	mevent_delete(struct mevent *evp);
 int	mevent_delete_close(struct mevent *evp);
 

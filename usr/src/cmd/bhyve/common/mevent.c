@@ -29,6 +29,7 @@
 /*
  * Copyright 2018 Joyent, Inc.
  * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -771,6 +772,33 @@ mevent_disable(struct mevent *evp)
 {
 
 	return (mevent_update(evp, false));
+}
+
+/*
+ * Change the period of a timer event.  An armed timer is re-armed from now;
+ * a disabled one takes the new period when it is next enabled.
+ */
+int
+mevent_timer_update(struct mevent *evp, int msecs)
+{
+	struct itimerspec it = { 0 };
+	int error = 0;
+
+	if (evp->me_type != EVF_TIMER || msecs <= 0)
+		return (EINVAL);
+
+	mevent_qlock();
+	evp->me_msecs = msecs;
+	if (evp->me_timid != -1) {
+		it.it_value.tv_sec = msecs / MILLISEC;
+		it.it_value.tv_nsec = MSEC2NSEC(msecs % MILLISEC);
+		it.it_interval = it.it_value;
+		if (timer_settime(evp->me_timid, 0, &it, NULL) != 0)
+			error = errno;
+	}
+	mevent_qunlock();
+
+	return (error);
 }
 
 static int
