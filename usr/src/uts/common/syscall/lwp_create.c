@@ -22,6 +22,7 @@
 /*
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
@@ -44,6 +45,9 @@
 #include <sys/debug.h>
 #include <sys/klwp.h>
 #include <sys/pool.h>
+#if defined(__aarch64__)
+#include <sys/brand.h>
+#endif
 
 /*
  * System call to create an lwp.
@@ -87,8 +91,14 @@ syslwp_create(ucontext_t *ucp, int flags, id_t *new_lwp)
 		return (set_errno(ENOTSUP));
 
 	if (model == DATAMODEL_NATIVE) {
+#if defined(__aarch64__)
+		bzero(&uc, sizeof (uc));
+		if (copyin(ucp, &uc, UCONTEXT_USER_SIZE(p)))
+			return (set_errno(EFAULT));
+#else
 		if (copyin(ucp, &uc, sizeof (ucontext_t)))
 			return (set_errno(EFAULT));
+#endif
 		sigutok(&uc.uc_sigmask, &sigmask);
 	}
 #ifdef _SYSCALL32_IMPL

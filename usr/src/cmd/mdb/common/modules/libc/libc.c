@@ -26,6 +26,7 @@
  * Copyright 2019 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2019 Joyent, Inc.
  * Copyright 2024 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/mdb_modapi.h>
@@ -40,6 +41,9 @@
 #include <thr_uberdata.h>
 #include "findstack.h"
 #include <libproc.h>
+#if defined(__aarch64__)
+#include <sys/auxv.h>
+#endif
 
 static const char *
 stack_flags(const stack_t *sp)
@@ -162,19 +166,63 @@ const mdb_bitmask_t uc_flags_bits[] = {
 	{ NULL, 0, 0 }
 };
 
+#if defined(__aarch64__)
+/*
+ * The kernel copies uc_brand_data only for branded processes, which have
+ * AT_SUN_BRANDNAME in their aux vector.
+ */
+static boolean_t
+target_is_branded(void)
+{
+	ssize_t nbytes = mdb_get_xdata("auxv", NULL, 0);
+	boolean_t branded = B_FALSE;
+	auxv_t *auxv;
+	size_t i;
+
+	if (nbytes <= 0)
+		return (B_FALSE);
+
+	auxv = mdb_alloc(nbytes, UM_SLEEP);
+	if (mdb_get_xdata("auxv", auxv, nbytes) == nbytes) {
+		for (i = 0; i < nbytes / sizeof (auxv_t); i++) {
+			if (auxv[i].a_type == AT_SUN_BRANDNAME) {
+				branded = B_TRUE;
+				break;
+			}
+		}
+	}
+	mdb_free(auxv, nbytes);
+
+	return (branded);
+}
+#endif
+
 /*ARGSUSED*/
 static int
 d_ucontext(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 {
 	ucontext_t uc;
+#if defined(__aarch64__)
+	boolean_t branded = target_is_branded();
+	ssize_t ucsz = branded ? sizeof (uc) :
+	    offsetof(ucontext_t, uc_brand_data);
+#endif
 
 	if (argc != 0)
 		return (DCMD_USAGE);
 
+#if defined(__aarch64__)
+	bzero(&uc, sizeof (uc));
+	if (mdb_vread(&uc, ucsz, addr) != ucsz) {
+		mdb_warn("failed to read ucontext at %p", addr);
+		return (DCMD_ERR);
+	}
+#else
 	if (mdb_vread(&uc, sizeof (uc), addr) != sizeof (uc)) {
 		mdb_warn("failed to read ucontext at %p", addr);
 		return (DCMD_ERR);
 	}
+#endif
 
 	mdb_printf("  flags    = 0x%lx <%b>\n", uc.uc_flags,
 	    (uint_t)uc.uc_flags, uc_flags_bits);
@@ -186,9 +234,15 @@ d_ucontext(uintptr_t addr, uint_t flags, int argc, const mdb_arg_t *argv)
 	    uc.uc_stack.ss_sp, uc.uc_stack.ss_size, stack_flags(&uc.uc_stack));
 	mdb_printf("  mcontext = 0x%p\n",
 	    addr + OFFSETOF(ucontext_t, uc_mcontext));
-#if defined(__x86) || defined(__aarch64__)
+#if defined(__x86)
 	mdb_printf("  brand    = 0x%p 0x%p 0x%p\n",
 	    uc.uc_brand_data[0], uc.uc_brand_data[1], uc.uc_brand_data[2]);
+#elif defined(__aarch64__)
+	if (branded) {
+		mdb_printf("  brand    = 0x%p 0x%p 0x%p\n",
+		    uc.uc_brand_data[0], uc.uc_brand_data[1],
+		    uc.uc_brand_data[2]);
+	}
 #endif
 
 	return (DCMD_OK);

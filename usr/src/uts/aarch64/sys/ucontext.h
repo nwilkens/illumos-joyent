@@ -123,6 +123,13 @@ struct	__ucontext {
 #endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
 
 #ifdef _KERNEL
+/*
+ * The size of a ucontext_t in user memory for process p.  Programs built
+ * before uc_brand_data was added have no room for it.
+ */
+#define	UCONTEXT_USER_SIZE(p)	(PROC_IS_BRANDED(p) ? \
+	sizeof (ucontext_t) : offsetof(ucontext_t, uc_brand_data))
+
 void savecontext(ucontext_t *, const k_sigset_t *);
 void restorecontext(ucontext_t *);
 #endif

@@ -220,7 +220,7 @@ getsetcontext(int flag, void *arg)
 		savecontext(&uc, &curthread->t_hold);
 		if (uc.uc_flags & UC_SIGMASK)
 			SIGSET_NATIVE_TO_BRAND(&uc.uc_sigmask);
-		if (copyout(&uc, arg, sizeof (uc)))
+		if (copyout(&uc, arg, UCONTEXT_USER_SIZE(ttoproc(curthread))))
 			return (set_errno(EFAULT));
 		return (0);
 
