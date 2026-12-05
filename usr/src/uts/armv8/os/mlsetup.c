@@ -25,6 +25,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -71,6 +72,7 @@
 
 #include <sys/controlregs.h>
 #include <sys/arch_timer.h>
+#include <sys/hyp_caps.h>
 
 extern void bsvc_init(struct xboot_info *);
 
@@ -176,11 +178,7 @@ mlsetup(struct regs *rp, struct xboot_info *xbp)
 	CPU->cpu_id = 0;
 	CPU->cpu_m.affinity = read_mpidr() & MPIDR_AFF_MASK;
 	CPU->cpu_dispatch_pri = t0.t_pri;
-	/*
-	 * Save the boot EL. Bits [3:2] hold the value, so we
-	 * shift the bits over to get the integer form.
-	 */
-	CPU->cpu_m.mcpu_boot_el = ((read_CurrentEL() >> 2) & 0x3);
+	hyp_cpu_init(CPU);
 
 	/*
 	 * Select the system timer. Use the phys timer only if EL2.

@@ -22,6 +22,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_CONTROLREGS_H
@@ -167,6 +168,13 @@
 
 #define	INIT_SCTLR_EL1		(SCTLR_EL1_LSMAOE | SCTLR_EL1_nTLSMD | \
 	SCTLR_EL1_EIS | SCTLR_EL1_TSCXT | SCTLR_EL1_EOS)
+
+/*
+ * Current Exception Level
+ */
+#define	CURRENTEL_EL(r)		bitx64(r, 3, 2)
+#define	CURRENTEL_EL1		1
+#define	CURRENTEL_EL2		2
 
 /*
  * Hypervisor Configuration Register

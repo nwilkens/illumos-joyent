@@ -31,6 +31,7 @@
  * Copyright 2013 Nexenta Systems, Inc.  All rights reserved.
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -81,6 +82,7 @@
 #include <sys/arm_features.h>
 #include <sys/cpuinfo.h>
 #include <sys/smbios.h>
+#include <sys/hyp_caps.h>
 
 
 struct cpu	cpus[1];			/* CPU data */
@@ -524,6 +526,8 @@ mp_startup_boot(void)
 	extern void kdi_restore_debugging_state(void);
 	extern void kdi_cpu_init(void);
 
+	hyp_cpu_init(cp);
+
 	/* Let the control CPU continue into tsc_sync_master() */
 	mp_startup_signal(&procset_slave, cp->cpu_id);
 
@@ -963,4 +967,6 @@ start_other_cpus(int flag __unused)
 	mutex_exit(&cpu_lock);
 
 	affinity_clear();
+
+	hyp_caps_init();
 }

@@ -26,6 +26,7 @@
  * Copyright 2011 Joyent, Inc. All rights reserved.
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_MACHCPUVAR_H
@@ -67,6 +68,7 @@ struct	machcpu {
 	uint64_t	mcpu_revidr;
 
 	uint64_t	mcpu_boot_el;
+	boolean_t	mcpu_e2h;
 
 	struct cpuinfo	*mcpu_ci;
 
