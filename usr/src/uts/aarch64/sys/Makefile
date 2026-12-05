@@ -23,6 +23,7 @@
 # Use is subject to license terms.
 #
 # Copyright 2022 Michael van der Westhuizen
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include ../../../Makefile.master
@@ -71,6 +72,8 @@ HDRS	=			\
 	trap.h			\
 	ucontext.h		\
 	utrap.h			\
+	vmm.h			\
+	vmm_dev.h		\
 	vmparam.h
 
 ROOTDIR=	$(ROOT)/usr/include/sys
