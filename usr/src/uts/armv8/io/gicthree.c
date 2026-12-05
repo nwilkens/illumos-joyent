@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -2455,6 +2456,43 @@ static gic_child_ops_t gicthree_child_ops = {
 	.gco_its_ops = &gicthree_its_ops,
 };
 
+/*
+ * acpidev sets the VGIC maintenance INTID property directly. A devicetree
+ * gives the maintenance interrupt as the GIC node's own "interrupts".
+ */
+static void
+gicv3_export_vgic_maint(dev_info_t *dip)
+{
+	int *intr;
+	uint_t nintr;
+	int ncells;
+	int intid;
+
+	if (ddi_prop_exists(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    GIC_PROP_VGIC_MAINT_INTID) != 0) {
+		return;
+	}
+
+	ncells = ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    OBP_INTERRUPT_CELLS, 0);
+	if (ncells < GIC_FDT_INTR_CELLS_MIN)
+		return;
+
+	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    OBP_INTERRUPTS, &intr, &nintr) != DDI_PROP_SUCCESS) {
+		return;
+	}
+
+	if (nintr >= (uint_t)ncells && intr[0] == GIC_FDT_TYPE_PPI) {
+		intid = GIC_FDT_PPI_TO_IRQ(intr[1]);
+		if (GIC_INTID_IS_PPI(intid)) {
+			(void) ddi_prop_update_int(DDI_DEV_T_NONE, dip,
+			    GIC_PROP_VGIC_MAINT_INTID, intid);
+		}
+	}
+	ddi_prop_free(intr);
+}
+
 static int
 gicv3_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 {
@@ -2590,6 +2628,8 @@ gicv3_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 
 	gicthree_child_ops.gco_ctx = (void *)dip;
 	syspic_register_child_ops(&gicthree_child_ops);
+
+	gicv3_export_vgic_maint(dip);
 
 	ddi_report_dev(dip);
 	return (DDI_SUCCESS);

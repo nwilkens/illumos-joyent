@@ -22,6 +22,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_GIC_H
@@ -36,6 +37,11 @@ extern "C" {
 
 #define	GIC_FDT_VEC_TO_IRQ(type, vec) \
 	(((type) == 0) ? GIC_FDT_SPI_TO_IRQ((vec)) : GIC_FDT_PPI_TO_IRQ((vec)))
+
+#define	GIC_FDT_TYPE_PPI	1
+#define	GIC_FDT_INTR_CELLS_MIN	3
+
+#define	GIC_PROP_VGIC_MAINT_INTID	"illumos,vgic-maintenance-intid"
 
 #ifdef __cplusplus
 }

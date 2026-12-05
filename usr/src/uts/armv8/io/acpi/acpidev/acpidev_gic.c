@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -25,6 +26,7 @@
 #include <sys/ddi_impldefs.h>
 #include <sys/stdbool.h>
 #include <sys/obpdefs.h>
+#include <sys/gic.h>
 #include <sys/gic_reg.h>
 #include <sys/acpi/acpi.h>
 #include <sys/acpica.h>
@@ -1071,6 +1073,13 @@ gic_setup_v3_device(dev_info_t *rdip, struct madt_gic *mg, bool has_children)
 
 	if ((rv = ndi_prop_update_int(DDI_DEV_T_NONE, rdip,
 	    "#redistributor-regions", nredist_regions)) != DDI_PROP_SUCCESS) {
+		goto out;
+	}
+
+	if (vgic_maintenance_interrupt != 0 &&
+	    (rv = ndi_prop_update_int(DDI_DEV_T_NONE, rdip,
+	    GIC_PROP_VGIC_MAINT_INTID, (int)vgic_maintenance_interrupt)) !=
+	    DDI_PROP_SUCCESS) {
 		goto out;
 	}
 
