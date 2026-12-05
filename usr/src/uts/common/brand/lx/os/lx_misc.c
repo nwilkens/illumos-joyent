@@ -1002,6 +1002,11 @@ lx_sigfd_translate(k_siginfo_t *infop)
 	}
 }
 
+#if defined(__aarch64__)
+CTASSERT(sizeof (lx_siginfo_t) == 128);
+CTASSERT(offsetof(lx_siginfo_t, lsi_fd) == 24);
+#endif
+
 int
 stol_ksiginfo_copyout(k_siginfo_t *sip, void *ulxsip)
 {

@@ -116,7 +116,11 @@ typedef struct lx_siginfo {
 		} _sigfault;
 
 		struct {
+#if defined(__aarch64__)
+			long _band;
+#else
 			int _band;
+#endif
 			int _fd;
 		} _sigpoll;
 	} _sifields;
