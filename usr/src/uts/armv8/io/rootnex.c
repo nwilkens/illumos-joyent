@@ -3874,6 +3874,9 @@ rootnex_coredma_sync(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle,
 		poff = 0;
 	}
 
+	/* Pages of the window that do not use the copy buffer. */
+	rootnex_codedma_cache_sync(handle, off, len, cache_flags);
+
 	return (DDI_SUCCESS);
 }
 
