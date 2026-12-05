@@ -42,8 +42,9 @@ typedef struct lx_hwcap_map {
  * extensions are left out until the lx signal frame carries their state.
  * BTI and MTE are left out because lx does not enforce PROT_BTI and refuses
  * PROT_MTE.  DIT, SSBS and AFP are left out because signal delivery does not
- * save and restore PSTATE.DIT, PSTATE.SSBS or FPCR.AH.  HWCAP_CPUID is never
- * set: it would require emulating EL0 reads of the ID registers.
+ * save and restore PSTATE.DIT, PSTATE.SSBS or FPCR.AH, and EBF16 because
+ * the native setfpregs() clears FPCR.EBF.  HWCAP_CPUID is never set: it would
+ * require emulating EL0 reads of the ID registers.
  */
 static const lx_hwcap_map_t lx_hwcap_map[] = {
 	{ 0, 0, AV_AARCH64_FP,		1UL << 0 },	/* FP */
@@ -82,7 +83,6 @@ static const lx_hwcap_map_t lx_hwcap_map[] = {
 	{ 1, 1, AV_AARCH64_2_ECV,	1UL << 19 },	/* ECV */
 	{ 1, 1, AV_AARCH64_2_RPRES,	1UL << 21 },	/* RPRES */
 	{ 1, 1, AV_AARCH64_2_WFXT,	1UL << 31 },	/* WFXT */
-	{ 1, 1, AV_AARCH64_2_EBF16,	1UL << 32 },	/* EBF16 */
 	{ 1, 1, AV_AARCH64_2_MOPS,	1UL << 43 },	/* MOPS */
 	{ 1, 1, AV_AARCH64_2_HBC,	1UL << 44 },	/* HBC */
 };
