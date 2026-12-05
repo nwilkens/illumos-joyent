@@ -24,6 +24,7 @@
  *
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/asm_linkage.h>
@@ -59,7 +60,6 @@
 
 	.data
 .unexpected_exception:	.asciz "unexpected exception type, esr=%lx"
-.brand_syscall:	.asciz "lwp_brand_syscall is not implemented on aarch64"
 
 #define UNEXPECTED()				\
 	clrex;					\
@@ -267,13 +267,25 @@ SET_SIZE(from_lower_el_aarch32_error)
 
 	mov	x29, sp
 
+	/*
+	 * x24 holds the LWP's brand system call handler for "svc #0" from a
+	 * branded LWP, and is zero otherwise.  Such a call may come from
+	 * foreign code whose x9 is arbitrary, so neither the system call
+	 * number in x9 nor the fast trap bit is looked at until the handler
+	 * declines the call.
+	 */
 	and	w20, w1, #ESR_ISS_MASK	// w20 <- syscall number
+	mov	x24, xzr
 	cbnz	w20, 1f
+	THREADP(x10)
+	ldr	x10, [x10, #T_LWP]
+	ldr	x24, [x10, #LWP_BRAND_SYSCALL]
+	cbnz	x24, 2f
 	mov	w20, w9
 
 	// XXXARM: #15/0x8000 needs to be symbolic
 1:	tbnz	w20, #15, _fasttrap	// if (w20 & 0x8000) goto _fasttrap
-	CPUP(x0)
+2:	CPUP(x0)
 
 	// cpu_stats.sys.syscall++
 	ldr	x9, [x0, #CPU_STATS_SYS_SYSCALL]
@@ -282,10 +294,6 @@ SET_SIZE(from_lower_el_aarch32_error)
 
 	THREADP(x21)	// x21 <- thread
 	ldr	x1, [x21, #T_LWP]	// x1 <- lwp
-
-	// XXXARM: the brand syscall interposer is not implemented
-	ldr	x9, [x1, #LWP_BRAND_SYSCALL]
-	cbnz	x9, _syscall_brand
 
 	// lwp->lwp_state = LWP_SYS
 	mov	w10, #LWP_SYS
@@ -308,6 +316,7 @@ SET_SIZE(from_lower_el_aarch32_error)
 	cbnz	w9, _syscall_pre
 
 _syscall_invoke:
+	cbnz	x24, _syscall_brand
 	ldr	x1, =sysent
 	cmp	w20, #NSYSCALL
 	b.hs	_syscall_ill
@@ -333,6 +342,7 @@ _syscall_invoke:
 	mov	x22, x0
 	mov	x23, x1
 
+_syscall_after_brand:
 	// syscall_mstate(LMS_SYSTEM, LMS_USER);
 	mov	w0, #LMS_SYSTEM
 	mov	w1, #LMS_USER
@@ -343,11 +353,23 @@ _syscall_invoke:
 	ldr	w9, [x21, #T_POST_SYS_AST]
 	cbnz	w9, _syscall_post
 
-	ldr	x2, [sp, #REGOFF_SPSR]
-	bic	x2, x2, #PSR_C
-	str	x2, [sp, #REGOFF_SPSR]
-
 	ldr	x2, [x21, #T_LWP]	// x2 <- lwp
+	cbz	x24, 3f
+
+	/*
+	 * The brand handler set every register it returns, and its process
+	 * does not expect the condition flags to change.  It may also have
+	 * left lwp_eosys at JUSTRETURN, which post_syscall() would otherwise
+	 * reset.
+	 */
+	mov	w10, #NORMALRETURN
+	strb	w10, [x2, #LWP_EOSYS]
+	b	4f
+3:
+	ldr	x9, [sp, #REGOFF_SPSR]
+	bic	x9, x9, #PSR_C
+	str	x9, [sp, #REGOFF_SPSR]
+4:
 	mov	w10, #LWP_USER
 	strb	w10, [x2, #LWP_STATE]
 	stp	x22, x23, [sp, #REGOFF_X0]
@@ -398,10 +420,28 @@ _syscall_pre:
 	ldrh	w20, [x21, #T_SYSNUM]
 	b	_syscall_invoke
 
+	/*
+	 * Run the LWP's brand system call handler.  T_SYSNUM is zero, so
+	 * pre_syscall() treated this as an indirect system call, and the
+	 * _syscall_pre path comes back here.  If the handler returns zero it
+	 * has handled the call and set the return registers in the frame.
+	 * Otherwise the LWP is running native code: take the number from x9
+	 * as for any "svc #0", run pre_syscall() again for that number if it
+	 * is still needed, and continue as a native system call.  Fast trap
+	 * numbers are above NSYSCALL and end up in _syscall_ill.
+	 */
 _syscall_brand:
-	adrp	x0, .brand_syscall
-	add	x0, x0, :lo12:.brand_syscall
-	bl	panic
+	blr	x24
+	cbnz	w0, 1f
+	ldp	x22, x23, [sp, #REGOFF_X0]
+	b	_syscall_after_brand
+1:
+	mov	x24, xzr
+	ldr	w20, [sp, #REGOFF_X9]
+	strh	w20, [x21, #T_SYSNUM]
+	ldrb	w9, [x21, #T_PRE_SYS]
+	cbnz	w9, _syscall_pre
+	b	_syscall_invoke
 
 _syscall_ill:
 	bl	nosys
