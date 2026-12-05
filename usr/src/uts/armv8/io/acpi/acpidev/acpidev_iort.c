@@ -459,7 +459,7 @@ acpidev_iort_init(void)
 
 				rc = kmem_zalloc(sizeof (*rc), KM_SLEEP);
 				rc->air_segment = UINT32_MAX;
-				rc->air_coherent = B_TRUE;
+				rc->air_coherent = B_FALSE;
 				rc->air_simple = B_TRUE;
 				rc->air_its_trid = sole_trid;
 				rc->air_nmaps = 0;
@@ -478,7 +478,7 @@ acpidev_iort_init(void)
 
 				rc = kmem_zalloc(sizeof (*rc), KM_SLEEP);
 				rc->air_segment = UINT32_MAX;
-				rc->air_coherent = B_TRUE;
+				rc->air_coherent = B_FALSE;
 				rc->air_simple = B_TRUE;
 				rc->air_v2m = B_TRUE;
 				rc->air_its_trid = 0;

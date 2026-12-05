@@ -1232,12 +1232,24 @@ rootnex_intr_ops(dev_info_t *pdip, dev_info_t *rdip, ddi_intr_op_t intr_op,
  * ******************
  */
 
+/*
+ * The nearest node that says decides, as with the dma-coherent and
+ * dma-noncoherent properties of a device tree.  A property lookup can call
+ * into a nexus, so in interrupt context the answer is the safe one.
+ */
 static boolean_t
 rootnex_dma_coherent(dev_info_t *rdip)
 {
 	dev_info_t *d;
 
+	if (servicing_interrupt())
+		return (B_FALSE);
+
 	for (d = rdip; d != NULL; d = ddi_get_parent(d)) {
+		if (ddi_prop_exists(DDI_DEV_T_ANY, d, DDI_PROP_DONTPASS,
+		    "dma-noncoherent") != 0) {
+			return (B_FALSE);
+		}
 		if (ddi_prop_exists(DDI_DEV_T_ANY, d, DDI_PROP_DONTPASS,
 		    "dma-coherent") != 0) {
 			return (B_TRUE);
