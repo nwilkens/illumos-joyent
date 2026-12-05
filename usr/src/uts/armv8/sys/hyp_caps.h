@@ -35,6 +35,13 @@ extern void hyp_cpu_init(struct cpu *);
 extern void hyp_caps_init(void);
 
 extern boolean_t hyp_vhe_all_cpus(void);
+extern uint_t hyp_pa_bits(void);
+extern uint_t hyp_vmid_bits(void);
+extern uint_t hyp_ich_lrs(void);
+extern uint_t hyp_ich_pri_bits(void);
+extern uint_t hyp_ich_pre_bits(void);
+extern uint_t hyp_ich_id_bits(void);
+extern uint32_t hyp_ich_vtr_flags(void);
 
 #endif /* _KERNEL */
 

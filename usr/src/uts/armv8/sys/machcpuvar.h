@@ -44,6 +44,16 @@ extern "C" {
 
 struct cppc_cpu;
 
+typedef struct hyp_caps {
+	uint32_t	hc_pa_bits;
+	uint32_t	hc_vmid_bits;
+	uint32_t	hc_ich_vtr;
+	uint32_t	hc_ich_lrs;
+	uint32_t	hc_ich_pri_bits;
+	uint32_t	hc_ich_pre_bits;
+	uint32_t	hc_ich_id_bits;
+} hyp_caps_t;
+
 struct	machcpu {
 	struct hat	*mcpu_current_hat;
 	int		mcpu_pri;
@@ -69,6 +79,7 @@ struct	machcpu {
 
 	uint64_t	mcpu_boot_el;
 	boolean_t	mcpu_e2h;
+	hyp_caps_t	mcpu_hyp;
 
 	struct cpuinfo	*mcpu_ci;
 
