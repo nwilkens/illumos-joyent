@@ -49,7 +49,13 @@ extern "C" {
 #define	LX_O_APPEND		02000
 #define	LX_O_NONBLOCK		04000
 #define	LX_O_NDELAY		LX_O_NONBLOCK
+#if defined(__aarch64__)
+#define	LX_O_DSYNC		010000
+#define	LX___O_SYNC		04000000
+#define	LX_O_SYNC		(LX___O_SYNC | LX_O_DSYNC)
+#else
 #define	LX_O_SYNC		010000
+#endif
 #define	LX_O_FSYNC		LX_O_SYNC
 #define	LX_O_ASYNC		020000
 #if defined(__aarch64__)

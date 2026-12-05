@@ -13,6 +13,7 @@
  * Copyright 2018 Joyent, Inc.
  * Copyright 2024 MNX Cloud, Inc.
  * Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/systm.h>
@@ -171,6 +172,10 @@ lx_fcntl_getfl(int fd)
 		rc |= LX_O_APPEND;
 	if (retval & O_SYNC)
 		rc |= LX_O_SYNC;
+#if defined(__aarch64__)
+	else if (retval & O_DSYNC)
+		rc |= LX_O_DSYNC;
+#endif
 	if (retval & O_LARGEFILE)
 		rc |= LX_O_LARGEFILE;
 	if (retval & FASYNC)
@@ -179,7 +184,11 @@ lx_fcntl_getfl(int fd)
 	return (rc);
 }
 
+#if defined(__aarch64__)
+#define	LX_SETFL_MASK	(O_NONBLOCK | O_APPEND | O_SYNC | O_DSYNC | FASYNC);
+#else
 #define	LX_SETFL_MASK	(O_NONBLOCK | O_APPEND | O_SYNC |  FASYNC);
+#endif
 
 static int
 lx_fcntl_setfl(int fd, ulong_t arg)
@@ -208,8 +217,15 @@ lx_fcntl_setfl(int fd, ulong_t arg)
 		flags |= O_NONBLOCK;
 	if (arg & LX_O_APPEND)
 		flags |= O_APPEND;
+#if defined(__aarch64__)
+	if (arg & LX___O_SYNC)
+		flags |= O_SYNC;
+	else if (arg & LX_O_DSYNC)
+		flags |= O_DSYNC;
+#else
 	if (arg & LX_O_SYNC)
 		flags |= O_SYNC;
+#endif
 	if (arg & LX_O_ASYNC)
 		flags |= FASYNC;
 

@@ -24,6 +24,7 @@
  * Use is subject to license terms.
  * Copyright 2018 Joyent, Inc.
  * Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/systm.h>
@@ -74,8 +75,16 @@ ltos_open_flags(int input)
 		flags |= O_APPEND;
 	if (input & LX_O_NONBLOCK)
 		flags |= O_NONBLOCK;
+#if defined(__aarch64__)
+	/* As in Linux, __O_SYNC on its own also means O_SYNC. */
+	if (input & LX___O_SYNC)
+		flags |= O_SYNC;
+	else if (input & LX_O_DSYNC)
+		flags |= O_DSYNC;
+#else
 	if (input & LX_O_SYNC)
 		flags |= O_SYNC;
+#endif
 	if (input & LX_O_LARGEFILE)
 		flags |= O_LARGEFILE;
 	if (input & LX_O_NOFOLLOW)

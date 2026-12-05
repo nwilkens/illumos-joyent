@@ -24,6 +24,7 @@
  * Copyright 2019 Joyent, Inc.
  * Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2024 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -926,6 +927,10 @@ lxpr_open_flags_convert(offset_t uf_flag, uint32_t f_flag)
 		flags |= LX_O_APPEND;
 	if (f_flag & FSYNC)
 		flags |= LX_O_SYNC;
+#if defined(__aarch64__)
+	else if (f_flag & FDSYNC)
+		flags |= LX_O_DSYNC;
+#endif
 	if (f_flag & FNONBLOCK)
 		flags |= LX_O_NONBLOCK;
 
