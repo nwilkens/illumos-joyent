@@ -21,6 +21,7 @@
  */
 /*
  * Copyright 2022 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2015 Nexenta Systems, Inc.  All rights reserved.
  *
@@ -88,6 +89,8 @@ struct	__ucontext {
 	sigset_t	uc_sigmask;
 	stack_t		uc_stack;
 	mcontext_t	uc_mcontext;
+	void		*uc_brand_data[3];	/* private to the brand */
+	long		uc_filler[5];
 };
 
 #if !defined(_XPG4_2) || defined(__EXTENSIONS__)

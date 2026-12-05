@@ -22,6 +22,7 @@
 /*
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*	Copyright (c) 1984, 1986, 1987, 1988, 1989 AT&T	*/
@@ -47,6 +48,10 @@
 #include <sys/debug.h>
 #include <sys/sysmacros.h>
 #include <sys/sdt.h>
+
+CTASSERT(sizeof (ucontext_t) == 944);
+CTASSERT(offsetof(ucontext_t, uc_mcontext) == 64);
+CTASSERT(offsetof(ucontext_t, uc_brand_data) == 880);
 
 /*
  * Save user context.
@@ -228,7 +233,8 @@ getsetcontext(int flag, void *arg)
 		 * Don't copyin filler or floating state unless we need it.
 		 * The ucontext_t struct and fields are specified in the ABI.
 		 */
-		if (copyin(ucp, &uc, sizeof (ucontext_t) - sizeof (uc.uc_mcontext.fpregs))) {
+		if (copyin(ucp, &uc,
+		    offsetof(ucontext_t, uc_mcontext.fpregs)) != 0) {
 			return (set_errno(EFAULT));
 		}
 		if (uc.uc_flags & UC_SIGMASK)
@@ -237,6 +243,13 @@ getsetcontext(int flag, void *arg)
 		if ((uc.uc_flags & UC_FPU) &&
 		    copyin(&ucp->uc_mcontext.fpregs, &uc.uc_mcontext.fpregs,
 		    sizeof (uc.uc_mcontext.fpregs))) {
+			return (set_errno(EFAULT));
+		}
+
+		bzero(&uc.uc_brand_data, sizeof (uc.uc_brand_data));
+		if (PROC_IS_BRANDED(ttoproc(curthread)) &&
+		    copyin(&ucp->uc_brand_data, &uc.uc_brand_data,
+		    sizeof (uc.uc_brand_data)) != 0) {
 			return (set_errno(EFAULT));
 		}
 
