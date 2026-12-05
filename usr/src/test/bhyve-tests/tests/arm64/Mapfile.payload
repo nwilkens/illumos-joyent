@@ -1,0 +1,44 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Edgecast Cloud LLC.
+#
+
+$mapfile_version 2
+
+NULL_SEGMENT discard {
+	ASSIGN_SECTION eh_discard {
+		IS_NAME = .eh_frame;
+	};
+};
+
+# Guest RAM starts at 4 GiB (MEM_LOC_PAYLOAD), where the vCPU starts with
+# the MMU off.
+LOAD_SEGMENT payload {
+	FLAGS = READ WRITE EXECUTE;
+	VADDR = 0x100000000;
+	PADDR = 0x100000000;
+	ALIGN = 0x1000;
+
+	# payload_start.o`_start must come first: execution begins there.
+	ASSIGN_SECTION is_start_text {
+		IS_NAME = .text;
+		FILE_BASENAME = payload_start.o;
+	};
+	ASSIGN_SECTION is_text {
+		IS_NAME = .text;
+	};
+	ASSIGN_SECTION is_alloc {
+		FLAGS = ALLOC;
+	};
+	IS_ORDER = is_start_text is_text is_alloc;
+};

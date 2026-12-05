@@ -1,0 +1,98 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Edgecast Cloud LLC.
+#
+
+include $(SRC)/cmd/Makefile.cmd
+include $(SRC)/cmd/Makefile.cmd.64
+include $(SRC)/test/Makefile.com
+
+PROG =	mmio_hvc \
+	suspend_spin \
+	vmid_rollover \
+	smc_exit \
+	tpidr_isolation
+
+PAYLOADS = $(PROG)
+
+COMMON_OBJS =	in_guest.o
+
+CLEANFILES =	$(COMMON_OBJS) payload_start.o \
+		$(PAYLOADS:%=payload_%) \
+		$(PAYLOADS:%=payload_%.o) \
+		$(PAYLOADS:%=pobj_%.o) \
+		$(PAYLOADS:%=pobj_%.s)
+CLOBBERFILES =	$(PROG)
+
+ROOTOPTPKG = $(ROOT)/opt/bhyve-tests
+TESTDIR = $(ROOTOPTPKG)/tests/arm64
+
+CMDS = $(PROG:%=$(TESTDIR)/%)
+$(CMDS) := FILEMODE = 0555
+
+CSTD =		$(CSTD_GNU99)
+CPPFLAGS =	$(CPPFLAGS.master) -I$(SRC)/uts/aarch64 \
+		-I$(SRC)/lib/libvmmapi/aarch64
+ASFLAGS +=	-D_ASM
+ASFLAGS64 +=	-D_ASM
+
+$(PROG) :=	LDLIBS += -lvmmapi
+suspend_spin :=	LDLIBS += -lpthread
+
+all: $(PROG)
+
+install: all $(CMDS)
+
+clean:
+	-$(RM) $(CLEANFILES)
+
+clobber: clean
+	-$(RM) $(CLOBBERFILES)
+
+$(CMDS): $(TESTDIR) $(PROG)
+
+$(TESTDIR):
+	$(INS.dir)
+
+$(TESTDIR)/%: %
+	$(INS.file)
+
+payload_%.o: payload_%.S
+	$(COMPILE.s) -o $@ $<
+
+payload_start.o: payload_start.S
+	$(COMPILE.s) -o $@ $<
+
+payload_%: payload_start.o payload_%.o
+	$(LD) -dn -e _start -M Mapfile.payload -o $@ $^
+
+pobj_%.s: payload_%
+	@echo " .data"                                  > $@
+	@echo " .globl payload_data"                    >> $@
+	@echo "payload_data:"                           >> $@
+	$(ELFEXTRACT) $^                                >> $@
+	@echo " .size  payload_data, [.-payload_data]"  >> $@
+	@echo " .align 4"                               >> $@
+	@echo " .globl payload_size"                    >> $@
+	@echo " .size payload_size, 4"                  >> $@
+	@echo "payload_size:"                           >> $@
+	@echo " .data"                                  >> $@
+	@echo " .long  [.-payload_data]"                >> $@
+
+pobj_%.o: pobj_%.s
+	$(COMPILE.s) -o $@ $^
+	$(POST_PROCESS)
+
+%: %.c pobj_%.o $(COMMON_OBJS)
+	$(LINK.c) -o $@ $^ $(LDLIBS)
+	$(POST_PROCESS)

@@ -1,0 +1,227 @@
+/*
+ * This file and its contents are supplied under the terms of the
+ * Common Development and Distribution License ("CDDL"), version 1.0.
+ * You may only use this file in accordance with the terms of version
+ * 1.0 of the CDDL.
+ *
+ * A full copy of the text of the CDDL should have accompanied this
+ * source.  A copy of the CDDL is also available via the Internet at
+ * http://www.illumos.org/license/CDDL.
+ */
+
+/*
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
+
+/*
+ * Harness for arm64 in-guest tests: one vCPU entered at EL1h with the MMU
+ * off, running a payload loaded at MEM_LOC_PAYLOAD.
+ */
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+
+#include <sys/types.h>
+#include <sys/debug.h>
+#include <sys/vmm.h>
+#include <sys/vmm_dev.h>
+#include <vmmapi.h>
+
+#include "in_guest.h"
+
+static struct vmctx *test_vmctx;
+static const char *test_name;
+
+void
+test_cleanup(bool is_failure)
+{
+	const char *keep;
+	bool keep_on_fail;
+
+	if (test_vmctx == NULL)
+		return;
+
+	keep = getenv("KEEP_ON_FAIL");
+	keep_on_fail = keep != NULL && *keep != '\0' && strcmp(keep, "0") != 0;
+	if (!is_failure || !keep_on_fail)
+		vm_destroy(test_vmctx);
+	else
+		vm_close(test_vmctx);
+	test_vmctx = NULL;
+}
+
+static void __NORETURN
+fail_finish(void)
+{
+	(void) printf("FAIL %s\n", test_name != NULL ? test_name : "?");
+	test_cleanup(true);
+	exit(EXIT_FAILURE);
+}
+
+void
+test_fail(void)
+{
+	fail_finish();
+}
+
+void
+test_fail_errno(int err, const char *msg)
+{
+	(void) fprintf(stderr, "%s: %s\n", msg, strerror(err));
+	fail_finish();
+}
+
+void
+test_fail_msg(const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	(void) vfprintf(stderr, fmt, ap);
+	va_end(ap);
+	fail_finish();
+}
+
+void
+test_fail_vmexit(const struct vm_exit *vexit)
+{
+	const char *hdr = "Unexpected %s exit at pc %lx\n";
+
+	switch (vexit->exitcode) {
+	case VM_EXITCODE_MMIO:
+		(void) fprintf(stderr, hdr, "MMIO", vexit->pc);
+		(void) fprintf(stderr, "\t%s %u bytes at %lx, data %lx\n",
+		    vexit->u.mmio.read != 0 ? "read" : "write",
+		    vexit->u.mmio.bytes, vexit->u.mmio.gpa,
+		    vexit->u.mmio.data);
+		break;
+	case VM_EXITCODE_HVC:
+	case VM_EXITCODE_SMC:
+	case VM_EXITCODE_WFI:
+	case VM_EXITCODE_UNHANDLED:
+		(void) fprintf(stderr, hdr,
+		    vexit->exitcode == VM_EXITCODE_HVC ? "HVC" :
+		    vexit->exitcode == VM_EXITCODE_SMC ? "SMC" :
+		    vexit->exitcode == VM_EXITCODE_WFI ? "WFI" : "unhandled",
+		    vexit->pc);
+		(void) fprintf(stderr, "\tesr %lx far %lx hpfar %lx\n",
+		    vexit->u.hyp.esr, vexit->u.hyp.far, vexit->u.hyp.hpfar);
+		break;
+	case VM_EXITCODE_SUSPENDED:
+		(void) fprintf(stderr, hdr, "suspend", vexit->pc);
+		(void) fprintf(stderr, "\thow %d source %d\n",
+		    vexit->u.suspended.how, vexit->u.suspended.source);
+		break;
+	default:
+		(void) fprintf(stderr, "Unexpected exit %d at pc %lx\n",
+		    vexit->exitcode, vexit->pc);
+		break;
+	}
+	fail_finish();
+}
+
+void
+test_pass(void)
+{
+	(void) printf("PASS %s\n", test_name);
+	test_cleanup(false);
+	exit(EXIT_SUCCESS);
+}
+
+static void
+load_payload(struct vmctx *ctx)
+{
+	void *dst = vm_map_gpa(ctx, MEM_LOC_PAYLOAD, payload_size);
+
+	if (dst == NULL)
+		test_fail_msg("payload of %u bytes does not fit\n",
+		    payload_size);
+	bcopy(payload_data, dst, payload_size);
+}
+
+struct vmctx *
+test_initialize(const char *tname)
+{
+	char name[VM_MAX_NAMELEN];
+	struct vmctx *ctx;
+
+	test_name = tname;
+	(void) snprintf(name, sizeof (name), "bhyve-test-%s-%d", tname,
+	    getpid());
+
+	if (vm_create(name, 0) != 0)
+		test_fail_errno(errno, "Could not create VM");
+	if ((ctx = vm_open(name)) == NULL)
+		test_fail_errno(errno, "Could not open VM");
+	test_vmctx = ctx;
+
+	if (vm_setup_memory(ctx, MEM_LOC_RAM, MEM_SIZE_RAM) != 0)
+		test_fail_errno(errno, "Could not set up memory");
+	load_payload(ctx);
+	return (ctx);
+}
+
+int
+test_setup_vcpu(struct vcpu *vcpu, uint64_t pc)
+{
+	if (vm_activate_cpu(vcpu) != 0 && errno != EBUSY)
+		return (errno);
+	if (vm_set_register(vcpu, VM_REG_GUEST_PC, pc) != 0)
+		return (errno);
+	return (0);
+}
+
+uint64_t
+test_get_reg(struct vcpu *vcpu, int reg)
+{
+	uint64_t val;
+
+	if (vm_get_register(vcpu, reg, &val) != 0)
+		test_fail_errno(errno, "Could not read register");
+	return (val);
+}
+
+enum vm_exit_kind
+test_run_vcpu(struct vcpu *vcpu, struct vm_entry *ventry,
+    struct vm_exit *vexit)
+{
+	if (vm_run(vcpu, ventry, vexit) != 0)
+		test_fail_errno(errno, "Failure during vcpu entry");
+
+	/* Any pending entry action was consumed by this run. */
+	ventry->cmd = VEC_DEFAULT;
+	if (vexit->exitcode == VM_EXITCODE_BOGUS)
+		return (VEK_REENTR);
+	return (VEK_UNHANDLED);
+}
+
+void
+ventry_fulfill_mmio(const struct vm_exit *vexit, struct vm_entry *ventry,
+    uint64_t data)
+{
+	VERIFY3U(vexit->exitcode, ==, VM_EXITCODE_MMIO);
+
+	ventry->cmd = VEC_FULFILL_MMIO;
+	bcopy(&vexit->u.mmio, &ventry->u.mmio, sizeof (struct vm_mmio));
+	if (vexit->u.mmio.read != 0)
+		ventry->u.mmio.data = data;
+}
+
+bool
+vexit_match_mmio(const struct vm_exit *vexit, bool is_read, uint64_t addr,
+    uint_t len, uint64_t *valp)
+{
+	if (vexit->exitcode != VM_EXITCODE_MMIO)
+		return (false);
+	if ((vexit->u.mmio.read != 0) != is_read ||
+	    vexit->u.mmio.gpa != addr || vexit->u.mmio.bytes != len)
+		return (false);
+	if (valp != NULL)
+		*valp = vexit->u.mmio.data;
+	return (true);
+}
