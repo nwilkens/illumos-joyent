@@ -22,8 +22,8 @@
 # uts/aarch64/lx_ptm/Makefile
 #
 # Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
-# Copyright 2026 Edgecast Cloud LLC.
 # Use is subject to license terms.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 #	This makefile drives the production of the lx_ptm driver
 #

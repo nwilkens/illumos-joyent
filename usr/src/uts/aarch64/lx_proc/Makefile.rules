@@ -20,10 +20,9 @@
 #
 #
 # Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
-# Copyright 2026 Edgecast Cloud LLC.
 # Use is subject to license terms.
+# Copyright 2026 Edgecast Cloud LLC.
 #
-#ident	"%Z%%M%	%I%	%E% SMI"
 
 #
 #	Section 1a: C object build rules

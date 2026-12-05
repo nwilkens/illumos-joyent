@@ -20,6 +20,7 @@
 #
 #
 # Copyright (c) 1998, 2010, Oracle and/or its affiliates. All rights reserved.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 LINK_OBJS_aarch64 = \
