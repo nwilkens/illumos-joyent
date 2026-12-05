@@ -31,6 +31,7 @@
 # Copyright 2025 MNX Cloud, Inc.
 # Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2022 Garrett D'Amore <garrett@damore.org>
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 #
@@ -487,6 +488,8 @@ amd64_DIRS64=			\
 	$(LEGACY_DIRS64)
 
 aarch64_DIRS64= \
+	/usr/lib/brand/lx \
+	/usr/lib/brand/lx/distros \
 	/usr/platform/armv8 \
 	/usr/platform/armv8/lib \
 	/usr/platform/armv8/lib/fm \
@@ -582,7 +585,8 @@ i386_SYM.DIRS64= \
 
 amd64_SYM.DIRS64=	/usr/platform/i86pc/lib/fm/topo/plugins/64 \
 	$(LEGACY_SYM.DIRS64)
-aarch64_SYM.DIRS64=	/usr/platform/armv8/lib/fm/topo/plugins/64
+aarch64_SYM.DIRS64=	/usr/platform/armv8/lib/fm/topo/plugins/64 \
+	/usr/lib/brand/lx/64
 
 SYM.DIRS64= \
 	$($(MACH64)_SYM.DIRS64)		\
@@ -723,6 +727,7 @@ $(AARCH64_BLD) $(ROOT)/usr/lib/scsi/64:=	LINKDEST=.
 $(AARCH64_BLD) $(ROOT)/usr/lib/64:=		LINKDEST=.
 $(AARCH64_BLD) $(ROOT)/usr/lib/dtrace/64:=	LINKDEST=.
 $(AARCH64_BLD) $(ROOT)/usr/lib/elfedit/64:=	LINKDEST=.
+$(AARCH64_BLD) $(ROOT)/usr/lib/brand/lx/64:=	LINKDEST=.
 $(AARCH64_BLD) $(ROOT)/usr/lib/brand/sn1/64:=	LINKDEST=.
 $(AARCH64_BLD) $(ROOT)/usr/lib/brand/solaris10/64:=	LINKDEST=.
 $(AARCH64_BLD) $(ROOT)/usr/lib/fm/64 :=	LINKDEST=.

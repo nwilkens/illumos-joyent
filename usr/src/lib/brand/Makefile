@@ -22,6 +22,7 @@
 # Copyright (c) 2006, 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2019 Joyent, Inc.
 # Copyright 2025 MNX Cloud, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include $(SRC)/Makefile.master
@@ -29,9 +30,9 @@ include $(SRC)/Makefile.master
 .PARALLEL:
 
 
-# XXXARM: Actual brand support not yet ported (and only sn1 practical)
 i386_SUBDIRS = bhyve kvm lx solaris10 labeled sn1
 sparc_SUBDIRS = solaris10 labeled sn1
+aarch64_SUBDIRS = lx
 
 SUBDIRS =	\
 	shared	\
@@ -45,6 +46,7 @@ SUBDIRS =	\
 
 i386_MSGSUBDIRS = lx solaris10
 sparc_MSGSUBDIRS = solaris10
+aarch64_MSGSUBDIRS = lx
 
 MSGSUBDIRS =	\
 	shared	\
