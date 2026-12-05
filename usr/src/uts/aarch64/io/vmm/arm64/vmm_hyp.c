@@ -71,6 +71,7 @@ static bool hyp_has_hcx;
 static bool hyp_has_fgt;
 static bool hyp_has_ecv;
 static uint_t hyp_ich_naprs;
+static uint_t hyp_ich_nlrs;
 
 #define	MPAM2_TRAPMPAM1EL1	(1UL << 48)
 #define	MPAM2_TRAPMPAM0EL1	(1UL << 49)
@@ -107,9 +108,12 @@ vmm_hyp_init(void)
 	hyp_has_ecv = has_arm_feature(arm_features, ARM_FEAT_ECV);
 
 	hyp_ich_naprs = 0;
+	hyp_ich_nlrs = 0;
 	pre = hyp_ich_pre_bits();
-	if (hyp_ich_lrs() != 0 && pre >= 5 && pre <= 7)
+	if (hyp_ich_lrs() != 0 && pre >= 5 && pre <= 7) {
 		hyp_ich_naprs = 1U << (pre - 5);
+		hyp_ich_nlrs = MIN(hyp_ich_lrs(), ICH_LR_MAX);
+	}
 
 	/* 39-bit IPA, level 1 start, 4K granule, inner shareable WBWA walks */
 	hyp_vtcr = VTCR_EL2_RES1 | VTCR_EL2_PS(hyp_parange(hyp_pa_bits())) |
@@ -238,6 +242,33 @@ hyp_load_guest_mpam(const hyp_host_t *hh)
 	write_mpam2_el2(mpam2);
 }
 
+/*
+ * While the guest runs, the EL1 physical timer, which the guest cannot reach,
+ * fires when the guest's emulated physical timer would, so the exit lets the
+ * vGIC raise PPI 30.
+ */
+static void
+hyp_arm_ptimer(hypctx_t *hc)
+{
+	const uint64_t ctl = hc->hc_cntp_ctl_el0;
+	const uint64_t cval = hc->hc_cntp_cval_el0;
+	uint64_t now, gnow, cv;
+
+	hc->hc_cntp_armed = (ctl & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) ==
+	    CNT_CTL_ENABLE && (hc->hc_vt_lines & VT_LINE_PTIMER) == 0;
+	if (!hc->hc_cntp_armed)
+		return;
+
+	now = read_cntpct();
+	gnow = now - hc->hc_cntvoff;
+	if (cval <= gnow)
+		cv = now;
+	else
+		cv = now + MIN(cval - gnow, UINT64_MAX - now);
+	write_cntp_cval_el02(cv);
+	write_cntp_ctl_el02(CNT_CTL_ENABLE);
+}
+
 static void
 hyp_load_guest(hypctx_t *hc)
 {
@@ -271,19 +302,33 @@ hyp_load_guest(hypctx_t *hc)
 	}
 	if (hyp_ich_naprs != 0)
 		write_ich_vmcr_el2(hc->hc_ich_vmcr);
+	if (hc->hc_ich_hcr != 0) {
+		for (uint_t i = 0; i < hyp_ich_nlrs; i++) {
+			write_ich_lr_el2(i,
+			    i < hc->hc_ich_nlr ? hc->hc_ich_lr[i] : 0);
+		}
+		write_ich_hcr_el2(hc->hc_ich_hcr);
+	}
 
 	/*
-	 * The guest has no interrupt controller yet, so an expired, unmasked
-	 * virtual timer would be taken by EL2 on every entry and the guest
-	 * would never run.  Mask it in hardware while it is pending.  With
-	 * FEAT_ECV the guest's timer accesses trap meanwhile, so it never sees
-	 * the mask; without it, hyp_save_guest() removes the mask from the
-	 * saved state.
+	 * An expired, unmasked virtual timer would be taken by EL2 on every
+	 * entry and the guest would never run.  Mask it in hardware while it
+	 * is pending: with a vGIC, exactly when its line was sampled high for
+	 * the list registers, so a timer that expires after the sample still
+	 * causes an exit.  With FEAT_ECV the guest's timer accesses trap
+	 * meanwhile, so it never sees the mask; without it, hyp_save_guest()
+	 * removes the mask from the saved state.
 	 */
 	ctl = hc->hc_cntv_ctl_el0;
 	cnthctl = hc->hc_cnthctl;
-	hc->hc_cntv_hwmask = (ctl & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) ==
-	    CNT_CTL_ENABLE && vmm_vtimer_count(hc) >= hc->hc_cntv_cval_el0;
+	if (hc->hc_vt_vgic) {
+		hc->hc_cntv_hwmask = (hc->hc_vt_lines & VT_LINE_VTIMER) != 0;
+		hyp_arm_ptimer(hc);
+	} else {
+		hc->hc_cntv_hwmask = (ctl & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) ==
+		    CNT_CTL_ENABLE &&
+		    vmm_vtimer_count(hc) >= hc->hc_cntv_cval_el0;
+	}
 	if (hc->hc_cntv_hwmask) {
 		ctl |= CNT_CTL_IMASK;
 		if (hyp_has_ecv)
@@ -342,6 +387,22 @@ hyp_save_guest(hypctx_t *hc)
 	for (uint_t i = 0; i < hyp_ich_naprs; i++) {
 		hc->hc_ich_ap0r[i] = read_ich_ap0r_el2(i);
 		hc->hc_ich_ap1r[i] = read_ich_ap1r_el2(i);
+	}
+
+	/* Nothing of the vGIC or the timers may interrupt the host. */
+	hc->hc_ich_misr = 0;
+	if (hc->hc_ich_hcr != 0) {
+		hc->hc_ich_hcr = read_ich_hcr_el2();
+		hc->hc_ich_misr = read_ich_misr_el2();
+		write_ich_hcr_el2(0);
+		for (uint_t i = 0; i < hc->hc_ich_nlr; i++) {
+			hc->hc_ich_lr[i] = read_ich_lr_el2(i);
+			write_ich_lr_el2(i, 0);
+		}
+	}
+	if (hc->hc_cntp_armed) {
+		write_cntp_ctl_el02(0);
+		hc->hc_cntp_armed = false;
 	}
 
 	/* The guest timer must not fire into the host. */

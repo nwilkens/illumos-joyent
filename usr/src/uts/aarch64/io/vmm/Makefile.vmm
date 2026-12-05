@@ -32,6 +32,8 @@ VMM_OBJS = \
 	vmm_s2pt.o \
 	vmm_smccc.o \
 	vmm_sysreg.o \
+	vmm_vgic.o \
+	vmm_vgic_mmio.o \
 	vmm_vmid.o \
 	vmm_vtimer.o \
 	vmm_gpt.o \

@@ -622,6 +622,32 @@ vcpu_notify_event_locked(struct vcpu *vcpu)
 	}
 }
 
+void
+vcpu_notify_event(struct vcpu *vcpu)
+{
+	vcpu_lock(vcpu);
+	vcpu_notify_event_locked(vcpu);
+	vcpu_unlock(vcpu);
+}
+
+int
+vm_vgic_attach(struct vm *vm, const struct vm_vgic_descr *descr)
+{
+	return (vmm_arm64_vgic_attach(vm->cookie, descr));
+}
+
+int
+vm_vgic_irq(struct vm *vm, uint32_t irq, enum vm_irq_op op)
+{
+	return (vmm_arm64_vgic_irq(vm->cookie, irq, op));
+}
+
+int
+vm_vgic_msi(struct vm *vm, uint64_t addr, uint64_t msg)
+{
+	return (vmm_arm64_vgic_msi(vm->cookie, addr, msg));
+}
+
 static bool
 vm_is_suspended(struct vm *vm, struct vm_exit *vme)
 {
@@ -804,26 +830,36 @@ vcpu_sleep_bailout(struct vcpu *vcpu)
 }
 
 /*
- * The guest executed WFI.  With no interrupt controller yet, only an enabled,
- * unmasked guest timer can end the wait; sleep until it expires.  Returns -1
- * if no timer is armed, for userspace to decide.
+ * The guest executed WFI.  Sleep until a guest timer expires or, with a vGIC,
+ * until an interrupt the guest would take is pending.  Without a vGIC only an
+ * enabled, unmasked timer can end the wait; returns -1 if none is armed, for
+ * userspace to decide.  An injector changes the vGIC state before it takes
+ * the vCPU lock to notify, so the check under the lock cannot miss a wakeup.
  */
 static int
 vm_handle_wfi(struct vcpu *vcpu)
 {
 	hrtime_t deadline;
+	bool timed, vgic;
 
-	if (!vmm_arm64_wfi_deadline(vcpu->cookie, &deadline))
+	timed = vmm_arm64_wfi_deadline(vcpu->cookie, &deadline, &vgic);
+	if (!timed && !vgic)
 		return (-1);
 
 	vcpu_lock(vcpu);
 	vcpu_ustate_change(vcpu, VU_IDLE);
-	while (!vcpu_sleep_bailout(vcpu) && gethrtime() < deadline) {
+	while (!vcpu_sleep_bailout(vcpu) &&
+	    (!timed || gethrtime() < deadline) &&
+	    !(vgic && vmm_arm64_wfi_wake(vcpu->cookie))) {
 		int ret;
 
 		vcpu_require_state_locked(vcpu, VCPU_SLEEPING);
-		ret = cv_timedwait_sig_hrtime(&vcpu->vcpu_cv, &vcpu->lock,
-		    deadline);
+		if (timed) {
+			ret = cv_timedwait_sig_hrtime(&vcpu->vcpu_cv,
+			    &vcpu->lock, deadline);
+		} else {
+			ret = cv_wait_sig(&vcpu->vcpu_cv, &vcpu->lock);
+		}
 		vcpu_require_state_locked(vcpu, VCPU_FROZEN);
 		if (ret == 0)
 			break;

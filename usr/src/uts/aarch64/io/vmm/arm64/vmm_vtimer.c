@@ -22,9 +22,9 @@
  * timer trap (CNTHCTL_EL2.{EL1PCTEN,EL1PTEN} are clear) and are emulated here
  * on the same offset count, so the guest never sees the host's counter.
  *
- * Without a virtual GIC there is no interrupt to deliver: the timers are
- * polled through ISTATUS, and a WFI sleeps in the kernel until the earliest
- * enabled, unmasked timer expires.
+ * With a virtual GIC the timers drive PPI 27 (virtual) and PPI 30
+ * (physical).  Without one the timers are polled through ISTATUS, and a WFI
+ * sleeps in the kernel until the earliest enabled, unmasked timer expires.
  */
 
 #include <sys/types.h>
@@ -142,13 +142,29 @@ vtimer_ticks_to_ns(uint64_t ticks)
 	    ((ticks % vtimer_freq) * NANOSEC + vtimer_freq - 1) / vtimer_freq));
 }
 
+/* The VT_LINE_ bits of the timers whose interrupt output is asserted */
+uint_t
+vmm_vtimer_lines(const hypctx_t *hc)
+{
+	const uint64_t now = vmm_vtimer_count(hc);
+	uint_t lines = 0;
+
+	if ((hc->hc_cntv_ctl_el0 & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) ==
+	    CNT_CTL_ENABLE && now >= hc->hc_cntv_cval_el0)
+		lines |= VT_LINE_VTIMER;
+	if ((hc->hc_cntp_ctl_el0 & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) ==
+	    CNT_CTL_ENABLE && now >= hc->hc_cntp_cval_el0)
+		lines |= VT_LINE_PTIMER;
+	return (lines);
+}
+
 /*
  * When the guest waits for an interrupt, find the earliest time one of its
- * timers would raise one.  Returns false if neither timer is enabled and
- * unmasked.
+ * timers would raise one.  With future set, timers that have already expired
+ * are left out.  Returns false if no timer counts.
  */
 bool
-vmm_vtimer_deadline(const hypctx_t *hc, hrtime_t *deadlinep)
+vmm_vtimer_deadline(const hypctx_t *hc, bool future, hrtime_t *deadlinep)
 {
 	const uint64_t ctl[2] = { hc->hc_cntv_ctl_el0, hc->hc_cntp_ctl_el0 };
 	const uint64_t cval[2] = { hc->hc_cntv_cval_el0, hc->hc_cntp_cval_el0 };
@@ -158,7 +174,7 @@ vmm_vtimer_deadline(const hypctx_t *hc, hrtime_t *deadlinep)
 
 	for (uint_t i = 0; i < ARRAY_SIZE(ctl); i++) {
 		if ((ctl[i] & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) !=
-		    CNT_CTL_ENABLE)
+		    CNT_CTL_ENABLE || (future && cval[i] <= now))
 			continue;
 		armed = true;
 		ticks = MIN(ticks, (cval[i] > now) ? cval[i] - now : 0);

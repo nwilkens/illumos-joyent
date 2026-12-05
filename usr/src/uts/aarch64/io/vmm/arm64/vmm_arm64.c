@@ -17,20 +17,23 @@
  * arm64 backend of the vmm: VM and vCPU contexts, guest registers, the run
  * loop and exit decoding.
  *
- * The run loop masks all of DAIF, checks for reasons to leave, makes the
+ * The run loop loads the vGIC list registers, masks all of DAIF, checks for
+ * reasons to leave (including an interrupt queued since the load), makes the
  * VM's VMID valid on this CPU, enters the guest and unmasks DAIF again so the
- * host takes any interrupt that ended the run.  Exits that need nothing more
+ * host takes any interrupt that ended the run, then folds the list registers
+ * back.  Exits that need nothing more
  * (interrupts, WFE, a retried fault) go around the loop; the rest are decoded
  * into the vm_exit for vmm.c or userspace.
  *
- * Data aborts on addresses that no memory segment covers become MMIO exits
- * only when the syndrome describes the access (ESR_EL2.ISV).  The guest
+ * Data aborts on addresses that no memory segment covers are vGIC register
+ * accesses or MMIO exits, but only when the syndrome describes the access
+ * (ESR_EL2.ISV).  The guest
  * cannot make the host decode its instructions: other accesses outside guest
  * RAM get a synchronous external abort.  Trapped instructions the vmm does
  * not emulate get an undefined instruction exception, so the only guest
  * actions that reach userspace are MMIO, HVC and SMC calls outside the
- * SMCCC architecture range, WFI with no timer armed, and faults the host
- * cannot resolve.
+ * SMCCC architecture range, WFI with no timer armed and no vGIC, and faults
+ * the host cannot resolve.
  */
 
 #include <sys/types.h>
@@ -38,6 +41,7 @@
 #include <sys/sysmacros.h>
 #include <sys/errno.h>
 #include <sys/kmem.h>
+#include <sys/atomic.h>
 #include <sys/mman.h>
 #include <sys/cpuvar.h>
 #include <sys/archsystm.h>
@@ -52,6 +56,7 @@
 #include <sys/vmm_vm.h>
 
 #include "vmm_hyp.h"
+#include "vmm_vgic.h"
 
 typedef struct vmm_arm64_vm {
 	struct vm		*av_vm;
@@ -59,6 +64,7 @@ typedef struct vmm_arm64_vm {
 	uint64_t		av_tlb_gen;
 	uint64_t		av_baddr;
 	uint64_t		av_cntvoff;
+	vgic_t			*av_vgic;
 } vmm_arm64_vm_t;
 
 typedef struct vmm_arm64_mmio {
@@ -76,6 +82,7 @@ typedef struct vmm_arm64_mmio {
 typedef enum vmm_arm64_stat {
 	VS_EXIT,
 	VS_EXIT_IRQ,
+	VS_EXIT_VGIC,
 	VS_EXIT_SYNC,
 	VS_EXIT_SERROR,
 	VS_WFI,
@@ -90,12 +97,16 @@ typedef enum vmm_arm64_stat {
 	VS_CM_SKIP,
 	VS_INJECT_UNDEF,
 	VS_INJECT_ABORT,
+	VS_VGIC_MMIO,
+	VS_VGIC_RELOAD,
+	VS_WFI_WAKE,
 	VS_MAX
 } vmm_arm64_stat_t;
 
 static const char *vmm_arm64_stat_names[VS_MAX] = {
 	[VS_EXIT] = "guest exits",
 	[VS_EXIT_IRQ] = "guest exits for an IRQ or FIQ",
+	[VS_EXIT_VGIC] = "IRQ exits for vGIC maintenance or a guest timer",
 	[VS_EXIT_SYNC] = "guest exits for a synchronous exception",
 	[VS_EXIT_SERROR] = "guest exits for an SError",
 	[VS_WFI] = "WFI traps",
@@ -110,6 +121,9 @@ static const char *vmm_arm64_stat_names[VS_MAX] = {
 	[VS_CM_SKIP] = "cache maintenance on MMIO skipped",
 	[VS_INJECT_UNDEF] = "undefined instruction exceptions injected",
 	[VS_INJECT_ABORT] = "external aborts injected",
+	[VS_VGIC_MMIO] = "vGIC register accesses",
+	[VS_VGIC_RELOAD] = "list registers reloaded before entry",
+	[VS_WFI_WAKE] = "WFI ended by a vGIC interrupt",
 };
 
 typedef struct vmm_arm64_vcpu {
@@ -118,6 +132,7 @@ typedef struct vmm_arm64_vcpu {
 	struct vcpu		*ac_vcpu;
 	int			ac_vcpuid;
 	vmm_arm64_mmio_t	ac_mmio;
+	vgic_cpu_t		*ac_vgic;
 	uint64_t		ac_stats[VS_MAX];
 } vmm_arm64_vcpu_t;
 
@@ -157,6 +172,8 @@ vmm_arm64_init(void)
 		goto fail_sysreg;
 	if ((err = vmm_smccc_init()) != 0)
 		goto fail_hyp;
+	if ((err = vmm_vgic_init()) != 0)
+		goto fail_hyp;
 	return (0);
 
 fail_hyp:
@@ -173,6 +190,7 @@ fail:
 void
 vmm_arm64_cleanup(void)
 {
+	vmm_vgic_fini();
 	vmm_hyp_fini();
 	vmm_sysreg_fini();
 	vmm_vmid_fini();
@@ -189,6 +207,7 @@ vmm_arm64_vminit(struct vm *vm)
 	av->av_vm = vm;
 	av->av_baddr = vmspace_table_root(vms) & VTTBR_BADDR_MASK;
 	av->av_cntvoff = read_cntpct();
+	av->av_vgic = vmm_vgic_create(vm_get_maxcpus(vm));
 
 	/* The VMID width tunable applies whenever no VM exists. */
 	mutex_enter(&vmm_arm64_lock);
@@ -205,6 +224,7 @@ vmm_arm64_vmcleanup(void *arg)
 	vmm_arm64_vm_t *av = arg;
 
 	vmm_vmid_release(av->av_vmid);
+	vmm_vgic_destroy(av->av_vgic);
 	mutex_enter(&vmm_arm64_lock);
 	VERIFY3U(vmm_arm64_nvms, >, 0);
 	vmm_arm64_nvms--;
@@ -223,6 +243,8 @@ vmm_arm64_vcpu_init(void *vmi, struct vcpu *vcpu, int vcpuid)
 	ac->ac_vcpu = vcpu;
 	ac->ac_vcpuid = vcpuid;
 	vmm_reset_vcpu(&ac->ac_hc, vcpuid, av->av_cntvoff);
+	ac->ac_vgic = vmm_vgic_cpu_create(av->av_vgic, vcpu, &ac->ac_hc,
+	    (uint16_t)vcpuid);
 	return (ac);
 }
 
@@ -231,6 +253,7 @@ vmm_arm64_vcpu_cleanup(void *arg)
 {
 	vmm_arm64_vcpu_t *ac = arg;
 
+	vmm_vgic_cpu_destroy(ac->ac_vgic);
 	kmem_free(ac, sizeof (*ac));
 }
 
@@ -468,6 +491,22 @@ vmm_arm64_mask(uint8_t bytes)
 	return (bytes == 8 ? UINT64_MAX : (1UL << (bytes * 8)) - 1);
 }
 
+/* Complete a load: put data in the target register as the load would have. */
+static void
+vmm_arm64_mmio_load(hypctx_t *hc, const vmm_arm64_mmio_t *am, uint64_t data)
+{
+	const uint_t bits = am->am_bytes * 8;
+	uint64_t val = data & vmm_arm64_mask(am->am_bytes);
+
+	if (am->am_srt == 31)
+		return;
+	if (am->am_sse && bits < 64 && (val & (1UL << (bits - 1))) != 0)
+		val |= ~vmm_arm64_mask(am->am_bytes);
+	if (!am->am_sf)
+		val &= UINT32_MAX;
+	hc->hc_x[am->am_srt] = val;
+}
+
 /*
  * Decode a stage-2 data or instruction abort.  Returns true if the exit goes
  * out to vmm.c or userspace, false to re-enter the guest.
@@ -538,6 +577,16 @@ vmm_arm64_abort(vmm_arm64_vcpu_t *ac, struct vm_exit *vme, uint64_t ec)
 	am->am_pc = hc->hc_pc;
 	am->am_data = am->am_read ? 0 :
 	    vmm_arm64_xreg(hc, am->am_srt) & vmm_arm64_mask(am->am_bytes);
+
+	if (vmm_vgic_mmio(ac->ac_vgic, gpa, am->am_bytes, !am->am_read,
+	    &am->am_data)) {
+		if (am->am_read)
+			vmm_arm64_mmio_load(hc, am, am->am_data);
+		am->am_pending = false;
+		VS_INC(ac, VS_VGIC_MMIO);
+		hc->hc_pc += 4;
+		return (false);
+	}
 	VS_INC(ac, VS_MMIO);
 	vmm_arm64_mmio_exit(am, vme);
 	return (true);
@@ -628,6 +677,7 @@ vmm_arm64_run(void *arg, uint64_t pc)
 	struct vcpu *vcpu = ac->ac_vcpu;
 	struct vm_exit *vme = vm_exitinfo(vcpu);
 	vm_client_t *vmc = vm_get_vmclient(vcpu);
+	vgic_cpu_t *vc = ac->ac_vgic;
 
 	hc->hc_pc = pc;
 	for (;;) {
@@ -636,12 +686,26 @@ vmm_arm64_run(void *arg, uint64_t pc)
 		bool flush;
 		int err;
 
+		hc->hc_vt_vgic = vc->vc_vgic->vg_attached;
+		hc->hc_vt_lines = (uint8_t)vmm_vtimer_lines(hc);
+		vmm_vgic_flush(vc, hc->hc_vt_lines);
+
 		daif = read_daif();
 		set_daif(DAIF_SETCLEAR_ALL);
 
 		if (vcpu_entry_bailout_checks(vcpu, hc->hc_pc)) {
 			write_daif(daif);
+			vmm_vgic_sync(vc);
 			return (0);
+		}
+
+		/* Something was queued after the flush; flush again. */
+		membar_consumer();
+		if (vmm_vgic_stale(vc)) {
+			write_daif(daif);
+			vmm_vgic_sync(vc);
+			VS_INC(ac, VS_VGIC_RELOAD);
+			continue;
 		}
 
 		/* The traps and ID registers were set up for the CPUs seen. */
@@ -649,12 +713,14 @@ vmm_arm64_run(void *arg, uint64_t pc)
 		hc->hc_host = vmm_hyp_host(cpu);
 		if ((hc->hc_host->hh_mpam & HYP_MPAM_SURVEYED) == 0) {
 			write_daif(daif);
+			vmm_vgic_sync(vc);
 			return (ENXIO);
 		}
 
 		err = vmm_vmid_activate(&av->av_vmid, cpu, &vmid);
 		if (err != 0) {
 			write_daif(daif);
+			vmm_vgic_sync(vc);
 			return (err);
 		}
 
@@ -671,6 +737,7 @@ vmm_arm64_run(void *arg, uint64_t pc)
 		write_daif(daif);
 		vmc_table_exit(vmc);
 		vcpu_ustate_change(vcpu, VU_EMU_KERN);
+		vmm_vgic_sync(vc);
 
 		bzero(&vme->u, sizeof (vme->u));
 		VS_INC(ac, VS_EXIT);
@@ -678,6 +745,9 @@ vmm_arm64_run(void *arg, uint64_t pc)
 		case HYP_EXIT_IRQ:
 		case HYP_EXIT_FIQ:
 			VS_INC(ac, VS_EXIT_IRQ);
+			if (hc->hc_ich_misr != 0 || (vmm_vtimer_lines(hc) &
+			    ~(uint_t)hc->hc_vt_lines) != 0)
+				VS_INC(ac, VS_EXIT_VGIC);
 			continue;
 		case HYP_EXIT_SERROR:
 			/* The next bailout check reports the suspension. */
@@ -712,16 +782,8 @@ vmm_arm64_mmio_fulfill(void *arg, const struct vm_mmio *mmio)
 	    mmio->bytes != am->am_bytes || (mmio->read != 0) != am->am_read)
 		return (EINVAL);
 
-	if (am->am_read && am->am_srt != 31) {
-		const uint_t bits = am->am_bytes * 8;
-		uint64_t val = mmio->data & vmm_arm64_mask(am->am_bytes);
-
-		if (am->am_sse && bits < 64 && (val & (1UL << (bits - 1))) != 0)
-			val |= ~vmm_arm64_mask(am->am_bytes);
-		if (!am->am_sf)
-			val &= UINT32_MAX;
-		hc->hc_x[am->am_srt] = val;
-	}
+	if (am->am_read)
+		vmm_arm64_mmio_load(hc, am, mmio->data);
 	am->am_pending = false;
 	return (0);
 }
@@ -782,14 +844,54 @@ vmm_arm64_exec_fault(void *arg, vm_client_t *vmc, uint64_t gpa)
 
 /*
  * The guest has executed WFI.  Returns true, with the time the vCPU may sleep
- * until, if a guest timer will end the wait.
+ * until, if a guest timer will end the wait.  *vgicp says whether a vGIC
+ * interrupt can also end it (vmm_arm64_wfi_wake()).  With a vGIC, a timer
+ * that has expired already raises its interrupt, so only later ones count.
  */
 bool
-vmm_arm64_wfi_deadline(void *arg, hrtime_t *deadlinep)
+vmm_arm64_wfi_deadline(void *arg, hrtime_t *deadlinep, bool *vgicp)
 {
 	vmm_arm64_vcpu_t *ac = arg;
 
-	return (vmm_vtimer_deadline(&ac->ac_hc, deadlinep));
+	*vgicp = ac->ac_vgic->vc_vgic->vg_attached;
+	return (vmm_vtimer_deadline(&ac->ac_hc, *vgicp, deadlinep));
+}
+
+/* Called with the vCPU lock held: should the WFI end now? */
+bool
+vmm_arm64_wfi_wake(void *arg)
+{
+	vmm_arm64_vcpu_t *ac = arg;
+	hypctx_t *hc = &ac->ac_hc;
+
+	if (!vmm_vgic_wake(ac->ac_vgic, vmm_vtimer_lines(hc)))
+		return (false);
+	VS_INC(ac, VS_WFI_WAKE);
+	return (true);
+}
+
+int
+vmm_arm64_vgic_attach(void *arg, const struct vm_vgic_descr *d)
+{
+	vmm_arm64_vm_t *av = arg;
+
+	return (vmm_vgic_attach(av->av_vgic, d));
+}
+
+int
+vmm_arm64_vgic_irq(void *arg, uint32_t irq, enum vm_irq_op op)
+{
+	vmm_arm64_vm_t *av = arg;
+
+	return (vmm_vgic_line(av->av_vgic, irq, op));
+}
+
+int
+vmm_arm64_vgic_msi(void *arg, uint64_t addr, uint64_t msg)
+{
+	vmm_arm64_vm_t *av = arg;
+
+	return (vmm_vgic_msi(av->av_vgic, addr, msg));
 }
 
 /* Copy out the vCPU's statistics.  Returns the number of entries. */

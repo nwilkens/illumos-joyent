@@ -59,12 +59,19 @@
 #include <sys/trap.h>
 #include <sys/cpuvar.h>
 #include <asm/controlregs.h>
+#include <asm/hypregs.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define	HYP_ICH_APR_MAX		4
+
+/* Timer interrupt lines, as vmm_vtimer_lines() reports them */
+#define	VT_LINE_VTIMER		0x1
+#define	VT_LINE_PTIMER		0x2
+
+struct vgic_cpu;
 
 typedef struct hyp_host {
 	uint64_t	hh_tpidr_el1;
@@ -156,6 +163,22 @@ typedef struct hypctx {
 
 	/* The world switch set CNTV_CTL_EL0.IMASK for this entry. */
 	bool		hc_cntv_hwmask;
+
+	/*
+	 * With a vGIC, the timer lines sampled for this entry (hc_vt_lines)
+	 * decide the virtual timer mask, and the EL1 physical timer stands in
+	 * for the guest's while it runs (hc_cntp_armed).
+	 */
+	bool		hc_vt_vgic;
+	bool		hc_cntp_armed;
+	uint8_t		hc_vt_lines;
+
+	/* List registers: loaded at entry, and their state at exit */
+	uint_t		hc_ich_nlr;
+	uint64_t	hc_ich_hcr;
+	uint64_t	hc_ich_misr;
+	uint64_t	hc_ich_lr[ICH_LR_MAX];
+	struct vgic_cpu	*hc_vgic;
 
 	kfpu_t		hc_fp;
 } hypctx_t;
@@ -392,7 +415,8 @@ extern int vmm_vtimer_init(void);
 extern uint64_t vmm_vtimer_count(const hypctx_t *);
 extern vmm_sysreg_res_t vmm_vtimer_access(hypctx_t *, uint_t, bool,
     uint64_t *);
-extern bool vmm_vtimer_deadline(const hypctx_t *, hrtime_t *);
+extern bool vmm_vtimer_deadline(const hypctx_t *, bool, hrtime_t *);
+extern uint_t vmm_vtimer_lines(const hypctx_t *);
 
 /* vmm_smccc.c */
 extern int vmm_smccc_init(void);

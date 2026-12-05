@@ -41,6 +41,7 @@
 #include <asm/controlregs.h>
 
 #include "vmm_hyp.h"
+#include "vmm_vgic.h"
 
 typedef enum idreg {
 	IDR_PFR0,
@@ -236,6 +237,10 @@ static const idreg_def_t idreg_defs[] = {
 #define	SR_ICC_SGI1R_EL1	SYSREG(3, 0, 12, 11, 5)
 #define	SR_ICC_ASGI1R_EL1	SYSREG(3, 0, 12, 11, 6)
 #define	SR_ICC_SGI0R_EL1	SYSREG(3, 0, 12, 11, 7)
+#define	SR_ICC_SRE_EL1		SYSREG(3, 0, 12, 12, 5)
+
+/* ICC_SRE_EL1: system register interface, IRQ and FIQ bypass disabled */
+#define	ICC_SRE_EL1_VAL		0x7
 #define	SR_DC_ISW		SYSREG(1, 0, 7, 6, 2)
 #define	SR_DC_CSW		SYSREG(1, 0, 7, 10, 2)
 #define	SR_DC_CISW		SYSREG(1, 0, 7, 14, 2)
@@ -582,10 +587,18 @@ sysreg_emulate(hypctx_t *hc, uint_t op0, uint_t op1, uint_t crn, uint_t crm,
 	case SR_CTR_EL0:
 		return (sysreg_ro(read, valp, sysreg_guest_ctr));
 	case SR_ICC_SGI1R_EL1:
+		if (!read)
+			vmm_vgic_sgi(hc->hc_vgic, *valp);
+		return (sysreg_wo(read));
 	case SR_ICC_ASGI1R_EL1:
 	case SR_ICC_SGI0R_EL1:
-		/* No other vCPU to signal yet. */
+		/* Every vGIC interrupt is in Group 1. */
 		return (sysreg_wo(read));
+	case SR_ICC_SRE_EL1:
+		/* Only if ICC_SRE_EL2.Enable were clear */
+		if (read)
+			*valp = ICC_SRE_EL1_VAL;
+		return (VSR_DONE);
 	case SR_DC_ISW:
 	case SR_DC_CSW:
 	case SR_DC_CISW:

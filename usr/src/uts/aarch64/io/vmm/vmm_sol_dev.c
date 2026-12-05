@@ -271,12 +271,17 @@ vmmdev_do_ioctl(vmm_softc_t *sc, int cmd, intptr_t arg, int md, int *rvalp)
 	case VM_ALLOC_MEMSEG:
 	case VM_MMAP_MEMSEG:
 	case VM_MUNMAP_MEMSEG:
+	case VM_ATTACH_VGIC:
 		vmm_write_lock(sc);
 		lock_type = LOCK_WRITE_HOLD;
 		break;
 	case VM_GET_MEMSEG:
 	case VM_MMAP_GETNEXT:
 	case VM_DEVMEM_GETOFFSET:
+	case VM_ASSERT_IRQ:
+	case VM_DEASSERT_IRQ:
+	case VM_PULSE_IRQ:
+	case VM_RAISE_MSI:
 		vmm_read_lock(sc);
 		lock_type = LOCK_READ_HOLD;
 		break;
@@ -455,6 +460,40 @@ vmmdev_do_ioctl(vmm_softc_t *sc, int cmd, intptr_t arg, int md, int *rvalp)
 		vdo.offset = de->vde_off;
 		if (ddi_copyout(&vdo, datap, sizeof (vdo), md) != 0)
 			error = EFAULT;
+		break;
+	}
+	case VM_ATTACH_VGIC: {
+		struct vm_vgic_descr vd;
+
+		if (ddi_copyin(datap, &vd, sizeof (vd), md) != 0) {
+			error = EFAULT;
+			break;
+		}
+		error = vm_vgic_attach(sc->vmm_vm, &vd);
+		break;
+	}
+	case VM_ASSERT_IRQ:
+	case VM_DEASSERT_IRQ:
+	case VM_PULSE_IRQ: {
+		struct vm_irq vi;
+
+		if (ddi_copyin(datap, &vi, sizeof (vi), md) != 0) {
+			error = EFAULT;
+			break;
+		}
+		error = vm_vgic_irq(sc->vmm_vm, vi.irq,
+		    cmd == VM_ASSERT_IRQ ? VM_IRQ_ASSERT :
+		    cmd == VM_DEASSERT_IRQ ? VM_IRQ_DEASSERT : VM_IRQ_PULSE);
+		break;
+	}
+	case VM_RAISE_MSI: {
+		struct vm_msi vmsi;
+
+		if (ddi_copyin(datap, &vmsi, sizeof (vmsi), md) != 0) {
+			error = EFAULT;
+			break;
+		}
+		error = vm_vgic_msi(sc->vmm_vm, vmsi.addr, vmsi.msg);
 		break;
 	}
 	case VM_SUSPEND: {

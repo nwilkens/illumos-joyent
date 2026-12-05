@@ -42,6 +42,13 @@ extern "C" {
 
 struct vm;
 struct vcpu;
+struct vm_vgic_descr;
+
+enum vm_irq_op {
+	VM_IRQ_ASSERT,
+	VM_IRQ_DEASSERT,
+	VM_IRQ_PULSE,
+};
 
 enum vcpu_state {
 	VCPU_IDLE,
@@ -93,6 +100,10 @@ uint_t vm_get_stats(struct vcpu *, uint64_t *, uint_t);
 const char *vm_get_stat_name(uint_t);
 struct vm_exit *vm_exitinfo(struct vcpu *);
 bool vcpu_entry_bailout_checks(struct vcpu *, uint64_t);
+void vcpu_notify_event(struct vcpu *);
+int vm_vgic_attach(struct vm *, const struct vm_vgic_descr *);
+int vm_vgic_irq(struct vm *, uint32_t, enum vm_irq_op);
+int vm_vgic_msi(struct vm *, uint64_t, uint64_t);
 
 int vcpu_set_state(struct vcpu *, enum vcpu_state, bool);
 enum vcpu_state vcpu_get_state(struct vcpu *, int *);
@@ -118,7 +129,11 @@ int vmm_arm64_mmio_fulfill(void *, const struct vm_mmio *);
 void vmm_arm64_mmio_discard(void *);
 bool vmm_arm64_mmio_pending(void *, struct vm_exit *);
 int vmm_arm64_exec_fault(void *, vm_client_t *, uint64_t);
-bool vmm_arm64_wfi_deadline(void *, hrtime_t *);
+bool vmm_arm64_wfi_deadline(void *, hrtime_t *, bool *);
+bool vmm_arm64_wfi_wake(void *);
+int vmm_arm64_vgic_attach(void *, const struct vm_vgic_descr *);
+int vmm_arm64_vgic_irq(void *, uint32_t, enum vm_irq_op);
+int vmm_arm64_vgic_msi(void *, uint64_t, uint64_t);
 uint_t vmm_arm64_stats(void *, uint64_t *, uint_t);
 const char *vmm_arm64_stat_name(uint_t);
 
