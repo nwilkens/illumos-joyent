@@ -30,6 +30,7 @@
  * Copyright (c) 2014, 2015 by Delphix. All rights reserved.
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/machparam.h>
@@ -54,6 +55,7 @@
 #include <sys/bitmap.h>
 #include <sys/controlregs.h>
 #include <sys/archsystm.h>
+#include <sys/cpuid.h>
 
 #include <vm/seg_kmem.h>
 #include <vm/hat_aarch64.h>
@@ -467,7 +469,7 @@ hat_asid_rollover(void)
 	/* Flush all TLBs across all CPUs */
 	dsb(ish);
 	tlbi_allis();
-	dsb(ish);
+	tlbi_sync_ish();
 	isb();
 
 	asid_next = ASID_FIRST_AVAILABLE;
@@ -643,7 +645,7 @@ hat_asid_free(hat_t *hat)
 	/* Flush any remaining TLB entries for this ASID */
 	dsb(ish);
 	tlbi_asid((uint64_t)asid);
-	dsb(ish);
+	tlbi_sync_ish();
 	isb();
 }
 
@@ -1703,7 +1705,7 @@ hat_tlb_inval_range(hat_t *hat, uintptr_t va, size_t len)
 		}
 	}
 
-	dsb(ish);
+	tlbi_sync_ish();
 	isb();
 }
 
@@ -2023,7 +2025,7 @@ hat_flush_range(hat_t *hat, caddr_t va, size_t size)
 		tlbi_mva((uintptr_t)va);
 		va += sz;
 	}
-	dsb(ish);
+	tlbi_sync_ish();
 	isb();
 }
 
@@ -3613,7 +3615,7 @@ hat_teardown_ttbr0(void)
 	isb();
 	dsb(ish);
 	tlbi_allis();
-	dsb(ish);
+	tlbi_sync_ish();
 	isb();
 }
 

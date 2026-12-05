@@ -10,6 +10,7 @@
  */
 
 /* Copyright 2023 Richard Lowe */
+/* Copyright 2026 Edgecast Cloud LLC. */
 
 /*
  * CPU Identification
@@ -25,6 +26,7 @@
 #include <sys/cpuid.h>
 #include <sys/sunddi.h>
 #include <sys/sysmacros.h>
+#include <sys/atomic.h>
 
 struct cpu_partno {
 	uint16_t part_id;
@@ -76,6 +78,59 @@ static const struct cpu_partno cpu_parts_arm[] = {
 	{ MIDR_PART_ARM_NEOVERSE_N3,	"Neoverse-N3" },
 	{ 0x0, NULL }
 };
+
+/*
+ * Arm erratum 4118414 and its per-core variants (CVE-2025-10263): on these
+ * cores, completion of a broadcast TLBI does not guarantee completion of
+ * memory accesses that used the old translation.  Arm's workaround is a
+ * second TLBI and DSB after each affected TLBI and DSB.
+ */
+static const uint16_t tlbi_repeat_parts[] = {
+	MIDR_PART_ARM_CORTEX_A76,
+	MIDR_PART_ARM_CORTEX_A76AE,
+	MIDR_PART_ARM_CORTEX_A77,
+	MIDR_PART_ARM_CORTEX_A78,
+	MIDR_PART_ARM_CORTEX_A78AE,
+	MIDR_PART_ARM_CORTEX_A78C,
+	MIDR_PART_ARM_CORTEX_A710,
+	MIDR_PART_ARM_CORTEX_X1,
+	MIDR_PART_ARM_CORTEX_X1C,
+	MIDR_PART_ARM_CORTEX_X2,
+	MIDR_PART_ARM_CORTEX_X3,
+	MIDR_PART_ARM_CORTEX_X4,
+	MIDR_PART_ARM_CORTEX_X925,
+	MIDR_PART_ARM_NEOVERSE_N1,
+	MIDR_PART_ARM_NEOVERSE_N2,
+	MIDR_PART_ARM_NEOVERSE_V1,
+	MIDR_PART_ARM_NEOVERSE_V2,
+	MIDR_PART_ARM_NEOVERSE_V3,
+	MIDR_PART_ARM_NEOVERSE_V3AE,
+};
+
+/*
+ * Set when any CPU that has started is affected.  A broadcast TLBI reaches
+ * every CPU, so the workaround applies to TLBIs issued on any of them.
+ */
+volatile uint_t tlbi_repeat;
+
+/*
+ * Called on each CPU, with its own MIDR, before it accesses memory through
+ * translations that other CPUs may invalidate.
+ */
+void
+cpuid_errata_init(uint64_t midr)
+{
+	if (MIDR_IMPL(midr) != MIDR_IMPL_ARM)
+		return;
+
+	for (size_t i = 0; i < ARRAY_SIZE(tlbi_repeat_parts); i++) {
+		if (MIDR_PART(midr) == tlbi_repeat_parts[i]) {
+			tlbi_repeat = 1;
+			membar_producer();
+			return;
+		}
+	}
+}
 
 static const struct cpu_partno cpu_parts_cavium[] = {
 	{ MIDR_PART_CAVIUM_THUNDERX,		"ThunderX" },

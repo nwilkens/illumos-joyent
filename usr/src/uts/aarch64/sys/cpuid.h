@@ -9,10 +9,8 @@
  * http://www.illumos.org/license/CDDL.
  */
 
-/*
- * Copyright 2023 Richard Lowe
- * Copyright 2026 Edgecast Cloud LLC.
- */
+/* Copyright 2023 Richard Lowe */
+/* Copyright 2026 Edgecast Cloud LLC. */
 
 #ifndef _SYS_CPUID_H
 #define	_SYS_CPUID_H
@@ -76,6 +74,7 @@ extern "C" {
 #define	MIDR_PART_ARM_AEM_V8		0xd0f
 #define	MIDR_PART_ARM_NEOVERSE_V1	0xd40
 #define	MIDR_PART_ARM_CORTEX_A78	0xd41
+#define	MIDR_PART_ARM_CORTEX_A78AE	0xd42
 #define	MIDR_PART_ARM_CORTEX_A65AE	0xd43
 #define	MIDR_PART_ARM_CORTEX_X1		0xd44
 #define	MIDR_PART_ARM_CORTEX_A510	0xd46
@@ -91,6 +90,7 @@ extern "C" {
 #define	MIDR_PART_ARM_CORTEX_A520	0xd80
 #define	MIDR_PART_ARM_CORTEX_A720	0xd81
 #define	MIDR_PART_ARM_CORTEX_X4		0xd82
+#define	MIDR_PART_ARM_NEOVERSE_V3AE	0xd83
 #define	MIDR_PART_ARM_NEOVERSE_V3	0xd84
 #define	MIDR_PART_ARM_CORTEX_X925	0xd85
 #define	MIDR_PART_ARM_CORTEX_A725	0xd87
@@ -1173,6 +1173,25 @@ extern void cpuid_brandstr(const cpu_t *, char *, size_t);
 
 extern void cpuid_gather_arm_features(void *);
 extern void cpuid_features_to_hwcap(void *, uint_t *, uint_t *, uint_t *);
+extern void cpuid_errata_init(uint64_t);
+
+#ifdef _KERNEL
+extern volatile uint_t tlbi_repeat;
+
+/*
+ * Wait for broadcast TLB invalidations to complete.  On CPUs with the
+ * tlbi_repeat erratum, a second TLBI and DSB makes the memory accesses that
+ * used the old translations complete too.
+ */
+static __inline__ void
+tlbi_sync_ish(void)
+{
+	__asm__ __volatile__("dsb ish" ::: "memory");
+	if (tlbi_repeat != 0) {
+		__asm__ __volatile__("tlbi vale1is, xzr\n\tdsb ish" ::: "memory");
+	}
+}
+#endif
 
 #ifdef __cplusplus
 }
