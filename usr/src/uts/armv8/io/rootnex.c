@@ -1626,6 +1626,12 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 
 	ASSERT(sinfo->si_sgl_size <= sinfo->si_max_pages);
 
+	/* if we don't need a copy buffer, we don't need to sync */
+	if (sinfo->si_copybuf_req == 0 &&
+	    sinfo->si_cache_attr == HAT_STRICTORDER) {
+			hp->dmai_rflags |= DMP_NOSYNC;
+	}
+
 	/*
 	 * A device behind an IOMMU gets cookies with the I/O addresses
 	 * that the buffer is mapped at.
@@ -1668,12 +1674,6 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 		(void) rootnex_coredma_sync(dip, rdip, handle, 0, 0,
 		    DDI_DMA_SYNC_FORDEV);
 		return (e);
-	}
-
-	/* if we don't need a copy buffer, we don't need to sync */
-	if (sinfo->si_copybuf_req == 0 &&
-	    sinfo->si_cache_attr == HAT_STRICTORDER) {
-			hp->dmai_rflags |= DMP_NOSYNC;
 	}
 
 	/*
