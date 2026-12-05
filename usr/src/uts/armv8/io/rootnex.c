@@ -3657,6 +3657,12 @@ rootnex_codedma_cache_sync(ddi_dma_handle_t handle,
 	dma = (rootnex_dma_t *)hp->dmai_private;
 	sinfo = &dma->dp_sglinfo;
 
+	/* A coherent device needs its accesses ordered, not the caches. */
+	if (dma->dp_coherent) {
+		dmb(osh);
+		return;
+	}
+
 	if (sinfo->si_cache_attr == HAT_STRICTORDER)
 		return;
 	if (sinfo->si_cache_attr == HAT_UNORDERED_OK ||
@@ -3753,14 +3759,15 @@ rootnex_coredma_sync(dev_info_t *dip, dev_info_t *rdip, ddi_dma_handle_t handle,
 		return (DDI_SUCCESS);
 	}
 
+	/* A bounce buffer is copied only in the transfer's own directions. */
 	if ((cache_flags == DDI_DMA_SYNC_FORDEV) &&
-	    (hp->dmai_rflags & DDI_DMA_READ)) {
+	    (hp->dmai_rflags & DDI_DMA_WRITE) == 0) {
 		rootnex_codedma_cache_sync(handle, off, len, cache_flags);
 		return (DDI_SUCCESS);
 	}
 	if (((cache_flags == DDI_DMA_SYNC_FORCPU) ||
 	    (cache_flags == DDI_DMA_SYNC_FORKERNEL)) &&
-	    (hp->dmai_rflags & DDI_DMA_WRITE)) {
+	    (hp->dmai_rflags & DDI_DMA_READ) == 0) {
 		rootnex_codedma_cache_sync(handle, off, len, cache_flags);
 		return (DDI_SUCCESS);
 	}
