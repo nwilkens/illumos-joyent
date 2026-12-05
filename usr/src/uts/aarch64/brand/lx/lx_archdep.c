@@ -35,6 +35,10 @@
 #include <sys/lx_brand.h>
 #include <sys/lx_misc.h>
 
+/* SPSR M[4:0], 0 for AArch64 EL0t. */
+#define	LX_PSR_MODE_MASK	0x1f
+#define	LX_PSR_NZCV		(PSR_N | PSR_Z | PSR_C | PSR_V)
+
 /*
  * Linux on arm64 has no PTRACE_GETREGS, PTRACE_GETFPREGS, PTRACE_GETFPXREGS,
  * PTRACE_PEEKUSER or their set counterparts.  The arm64 kernel returns EIO
@@ -193,11 +197,30 @@ lx_regset_tp_set(lx_lwp_data_t *lwpd, ulong_t tp)
 }
 
 /*
- * Read or write the general registers where lx_regs_location() finds them.
- * A set reads and writes with forwrite so both use the same location.
+ * A stopped LWP saves tpidr_el0 and its FP registers to the pcb as it
+ * switches off its CPU, which can still be under way when the stop is seen.
+ * The switch releases t_lock when it is done.
+ */
+static void
+lx_regset_wait_offcpu(lx_lwp_data_t *lwpd)
+{
+	kthread_t *t = lwptot(lwpd->br_lwp);
+
+	if (t == curthread)
+		return;
+	kpreempt_disable();
+	while (!lock_try(&t->t_lock))
+		SMT_PAUSE();
+	lock_clear(&t->t_lock);
+	kpreempt_enable();
+}
+
+/*
+ * Read or write the Linux register state where lx_regs_location() finds it,
+ * with forwrite when it is to be written so both use the same location.
  */
 static int
-lx_regset_gregs(lx_lwp_data_t *lwpd, ucontext_t *uc, boolean_t forwrite,
+lx_regset_uc(lx_lwp_data_t *lwpd, ucontext_t *uc, boolean_t forwrite,
     boolean_t writing)
 {
 	klwp_t *lwp = lwpd->br_lwp;
@@ -207,8 +230,10 @@ lx_regset_gregs(lx_lwp_data_t *lwpd, ucontext_t *uc, boolean_t forwrite,
 	case LX_REG_LOC_LWP:
 		if (writing) {
 			setgregs(lwp, uc->uc_mcontext.gregs);
+			setfpregs(lwp, &uc->uc_mcontext.fpregs);
 		} else {
 			getgregs(lwp, uc->uc_mcontext.gregs);
+			getfpregs(lwp, &uc->uc_mcontext.fpregs);
 		}
 		return (0);
 
@@ -217,6 +242,10 @@ lx_regset_gregs(lx_lwp_data_t *lwpd, ucontext_t *uc, boolean_t forwrite,
 		    writing) != 0) {
 			return (EIO);
 		}
+		if (!writing && (uc->uc_flags & UC_FPU) == 0) {
+			bzero(&uc->uc_mcontext.fpregs,
+			    sizeof (uc->uc_mcontext.fpregs));
+		}
 		return (0);
 
 	default:
@@ -224,35 +253,51 @@ lx_regset_gregs(lx_lwp_data_t *lwpd, ucontext_t *uc, boolean_t forwrite,
 	}
 }
 
+/*
+ * As on Linux, x7 reads as 0 at a system call entry stop and 1 at an exit
+ * stop, and a tracer's change to it there is discarded.
+ */
+static boolean_t
+lx_regset_syscall_stop(lx_lwp_data_t *lwpd)
+{
+	return (lwpd->br_ptrace_whatstop == LX_PR_SYSENTRY ||
+	    lwpd->br_ptrace_whatstop == LX_PR_SYSEXIT);
+}
+
 static int
 lx_regset_get(lx_lwp_data_t *lwpd, int type, lx_user_regset_t *rs,
     boolean_t forwrite)
 {
 	ucontext_t uc;
-	fpregset_t fp;
 	uint_t i;
+
+	if (type == LX_NT_ARM_TLS) {
+		rs->lxrs_tls[0] = lx_regset_tp_get(lwpd);
+		return (0);
+	}
+
+	bzero(&uc, sizeof (uc));
+	if (lx_regset_uc(lwpd, &uc, forwrite, B_FALSE) != 0)
+		return (EIO);
 
 	switch (type) {
 	case LX_NT_PRSTATUS:
-		if (lx_regset_gregs(lwpd, &uc, forwrite, B_FALSE) != 0)
-			return (EIO);
 		for (i = 0; i < 31; i++)
 			rs->lxrs_gpr.lxur_regs[i] = uc.uc_mcontext.gregs[i];
 		rs->lxrs_gpr.lxur_sp = uc.uc_mcontext.gregs[REG_SP];
 		rs->lxrs_gpr.lxur_pc = uc.uc_mcontext.gregs[REG_PC];
 		rs->lxrs_gpr.lxur_pstate = uc.uc_mcontext.gregs[REG_SPSR];
+		if (!forwrite && lx_regset_syscall_stop(lwpd)) {
+			rs->lxrs_gpr.lxur_regs[7] =
+			    lwpd->br_ptrace_whatstop == LX_PR_SYSENTRY ? 0 : 1;
+		}
 		return (0);
 
 	case LX_NT_PRFPREG:
-		getfpregs(lwpd->br_lwp, &fp);
-		bcopy(fp.d_fpregs, rs->lxrs_fpr.lxuf_vregs,
+		bcopy(uc.uc_mcontext.fpregs.d_fpregs, rs->lxrs_fpr.lxuf_vregs,
 		    sizeof (rs->lxrs_fpr.lxuf_vregs));
-		rs->lxrs_fpr.lxuf_fpsr = fp.fp_sr;
-		rs->lxrs_fpr.lxuf_fpcr = fp.fp_cr;
-		return (0);
-
-	case LX_NT_ARM_TLS:
-		rs->lxrs_tls[0] = lx_regset_tp_get(lwpd);
+		rs->lxrs_fpr.lxuf_fpsr = uc.uc_mcontext.fpregs.fp_sr;
+		rs->lxrs_fpr.lxuf_fpcr = uc.uc_mcontext.fpregs.fp_cr;
 		return (0);
 
 	default:
@@ -264,45 +309,62 @@ static int
 lx_regset_set(lx_lwp_data_t *lwpd, int type, lx_user_regset_t *rs)
 {
 	ucontext_t uc;
-	fpregset_t fp;
+	uint64_t pstate, x7;
 	uint_t i;
+
+	if (type == LX_NT_ARM_TLS) {
+		lx_regset_tp_set(lwpd, rs->lxrs_tls[0]);
+		return (0);
+	}
+
+	/*
+	 * Read first so that everything the set does not cover, including
+	 * the thread pointer, is written back unchanged.
+	 */
+	bzero(&uc, sizeof (uc));
+	if (lx_regset_uc(lwpd, &uc, B_TRUE, B_FALSE) != 0)
+		return (EIO);
 
 	switch (type) {
 	case LX_NT_PRSTATUS:
 		/*
-		 * Read first so that the thread pointer and anything else not
-		 * in user_pt_regs is written back unchanged.  Only the user
-		 * bits of PSTATE may change, as in setgregs().
+		 * As Linux valid_user_regs(), refuse anything but EL0t with
+		 * the interrupt masks clear.  Only the condition flags change.
 		 */
-		if (lx_regset_gregs(lwpd, &uc, B_TRUE, B_FALSE) != 0)
-			return (EIO);
+		pstate = rs->lxrs_gpr.lxur_pstate;
+		if ((pstate & (LX_PSR_MODE_MASK | PSR_D | PSR_A | PSR_I |
+		    PSR_F)) != 0) {
+			return (EINVAL);
+		}
+		x7 = uc.uc_mcontext.gregs[7];
 		for (i = 0; i < 31; i++)
 			uc.uc_mcontext.gregs[i] = rs->lxrs_gpr.lxur_regs[i];
+		if (lx_regset_syscall_stop(lwpd))
+			uc.uc_mcontext.gregs[7] = x7;
 		uc.uc_mcontext.gregs[REG_SP] = rs->lxrs_gpr.lxur_sp;
 		uc.uc_mcontext.gregs[REG_PC] = rs->lxrs_gpr.lxur_pc;
 		uc.uc_mcontext.gregs[REG_SPSR] =
-		    (uc.uc_mcontext.gregs[REG_SPSR] & ~PSR_USERMASK) |
-		    (rs->lxrs_gpr.lxur_pstate & PSR_USERMASK);
-		if (lx_regset_gregs(lwpd, &uc, B_TRUE, B_TRUE) != 0)
-			return (EIO);
-		return (0);
+		    (uc.uc_mcontext.gregs[REG_SPSR] & ~LX_PSR_NZCV) |
+		    (pstate & LX_PSR_NZCV);
+		break;
 
 	case LX_NT_PRFPREG:
-		getfpregs(lwpd->br_lwp, &fp);
-		bcopy(rs->lxrs_fpr.lxuf_vregs, fp.d_fpregs,
-		    sizeof (fp.d_fpregs));
-		fp.fp_sr = rs->lxrs_fpr.lxuf_fpsr;
-		fp.fp_cr = rs->lxrs_fpr.lxuf_fpcr;
-		setfpregs(lwpd->br_lwp, &fp);
-		return (0);
-
-	case LX_NT_ARM_TLS:
-		lx_regset_tp_set(lwpd, rs->lxrs_tls[0]);
-		return (0);
+		bcopy(rs->lxrs_fpr.lxuf_vregs, uc.uc_mcontext.fpregs.d_fpregs,
+		    sizeof (uc.uc_mcontext.fpregs.d_fpregs));
+		uc.uc_mcontext.fpregs.fp_sr =
+		    rs->lxrs_fpr.lxuf_fpsr & FPSR_USER_MASK;
+		uc.uc_mcontext.fpregs.fp_cr =
+		    rs->lxrs_fpr.lxuf_fpcr & FPCR_USER_MASK;
+		uc.uc_flags |= UC_FPU;
+		break;
 
 	default:
 		return (EINVAL);
 	}
+
+	if (lx_regset_uc(lwpd, &uc, B_TRUE, B_TRUE) != 0)
+		return (EIO);
+	return (0);
 }
 
 /*
@@ -341,6 +403,8 @@ lx_user_regset(lx_lwp_data_t *lwpd, int type, void *uiovp, boolean_t set)
 	if (iov.iov_len % unit != 0)
 		return (EINVAL);
 	iov.iov_len = MIN(iov.iov_len, max);
+
+	lx_regset_wait_offcpu(lwpd);
 
 	bzero(&rs, sizeof (rs));
 	if ((error = lx_regset_get(lwpd, type, &rs, set)) != 0)
