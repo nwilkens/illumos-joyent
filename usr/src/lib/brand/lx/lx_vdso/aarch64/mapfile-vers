@@ -14,6 +14,20 @@
 #
 
 #
+# MAPFILE HEADER START
+#
+# WARNING:  STOP NOW.  DO NOT MODIFY THIS FILE.
+# Object versioning must comply with the rules detailed in
+#
+#	usr/src/lib/README.mapfiles
+#
+# You should not be making modifications here until you've read the most current
+# copy of that file. If you need help, contact a gatekeeper for guidance.
+#
+# MAPFILE HEADER END
+#
+
+#
 # The arm64 Linux vDSO interface, from the Linux sources
 # arch/arm64/kernel/vdso/vdso.lds.S.
 #
