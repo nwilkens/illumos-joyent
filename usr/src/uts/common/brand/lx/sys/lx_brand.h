@@ -202,6 +202,11 @@ typedef enum lx_ptrace_options {
 #define	AT_LX_EGID		14
 /* Aux vector containing hz value */
 #define	AT_CLKTCK	17
+#if defined(__aarch64__)
+/* Aux vectors containing the arm64 capability bits */
+#define	AT_LX_HWCAP		16
+#define	AT_LX_HWCAP2		26
+#endif
 /* Aux vector containing secure boolean */
 #define	AT_SECURE	23
 /* Aux vector containing the i386 vDSO syscall entry point */
