@@ -255,8 +255,9 @@ lx_rt_sigreturn(void)
 	ucp = lx_syscall_regs();
 	sp = LX_REG(ucp, REG_SP);
 
+	/* As in Linux, the frame record is not read back. */
 	if ((sp & (STACK_ALIGN - 1)) != 0 ||
-	    uucopy((void *)sp, &frame, sizeof (frame)) != 0 ||
+	    uucopy((void *)sp, &frame, offsetof(lx_sigstack_t, fr_fp)) != 0 ||
 	    !lx_sigframe_valid(sc, &fpsimd)) {
 		lx_debug("lx_rt_sigreturn: bad frame at sp %p", (void *)sp);
 		lx_sigframe_segv();
