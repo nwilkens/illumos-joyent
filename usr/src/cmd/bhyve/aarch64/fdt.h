@@ -47,7 +47,6 @@ void	fdt_add_timer(void);
 void	fdt_add_pcie(int intrs[static 4]);
 void	fdt_add_uart(uint64_t uart_base, uint64_t uart_size, int intr);
 void	fdt_add_rtc(uint64_t rtc_base, uint64_t rtc_size, int intr);
-void	fdt_set_initrd(uint64_t start, uint64_t end);
 void	fdt_finalize(void);
 
 #endif	/* _FDT_H_ */

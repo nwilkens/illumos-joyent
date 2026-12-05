@@ -49,7 +49,6 @@
 #include "config.h"
 #include "debug.h"
 #include "fdt.h"
-#include "linux_boot.h"
 #include "mem.h"
 #include "pci_emul.h"
 #include "pci_irq.h"
@@ -348,42 +347,25 @@ init_mmio_rtc(struct vmctx *ctx)
 	assert(error == 0);
 }
 
-static vm_paddr_t fdt_gpa;
+static vm_paddr_t
+fdt_gpa(struct vmctx *ctx)
+{
+	return (vm_get_highmem_base(ctx) + FDT_BASE);
+}
 
-/*
- * Boot either a firmware image ("bootrom") at the start of guest memory or a
- * Linux kernel ("kernel", with optional "initrd") directly.
- */
 static int
 load_boot_image(struct vmctx *ctx, struct vcpu *bsp)
 {
-	struct linux_boot lb;
-	const char *bootrom, *kernel;
+	const char *bootrom;
 	uint64_t elr;
 	int error;
 
 	bootrom = get_config_value("bootrom");
-	kernel = get_config_value("kernel");
-	if (bootrom != NULL && kernel != NULL) {
-		warnx("bootrom and kernel are mutually exclusive");
-		return (EINVAL);
-	}
-
-	if (kernel != NULL) {
-		error = linux_boot_load(ctx, kernel, get_config_value("initrd"),
-		    FDT_SIZE, &lb);
-		if (error != 0)
-			return (error);
-		elr = lb.lb_entry;
-		fdt_gpa = lb.lb_fdt;
-		fdt_set_initrd(lb.lb_initrd_start, lb.lb_initrd_end);
-	} else if (bootrom != NULL) {
-		load_bootrom(ctx, bootrom, &elr);
-		fdt_gpa = vm_get_highmem_base(ctx) + FDT_BASE;
-	} else {
-		warnx("no bootrom or kernel specified");
+	if (bootrom == NULL) {
+		warnx("no bootrom specified");
 		return (ENOENT);
 	}
+	load_bootrom(ctx, bootrom, &elr);
 
 	error = vm_set_register(bsp, VM_REG_GUEST_PC, elr);
 	if (error != 0) {
@@ -403,7 +385,7 @@ bhyve_init_platform(struct vmctx *ctx, struct vcpu *bsp)
 	if (error != 0)
 		return (error);
 
-	error = fdt_init(ctx, guest_ncpus, fdt_gpa, FDT_SIZE);
+	error = fdt_init(ctx, guest_ncpus, fdt_gpa(ctx), FDT_SIZE);
 	if (error != 0)
 		return (error);
 
@@ -434,7 +416,7 @@ bhyve_init_platform_late(struct vmctx *ctx __unused, struct vcpu *bsp)
 
 	fdt_finalize();
 
-	error = vm_set_register(bsp, VM_REG_GUEST_X0, fdt_gpa);
+	error = vm_set_register(bsp, VM_REG_GUEST_X0, fdt_gpa(ctx));
 	assert(error == 0);
 
 	return (0);

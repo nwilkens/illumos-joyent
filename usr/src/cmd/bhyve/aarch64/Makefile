@@ -24,7 +24,6 @@ LIBFDT_OBJS = \
 BHYVE_OBJS = $(COMMON_OBJS)	\
 	bhyverun_machdep.o	\
 	fdt.o			\
-	linux_boot.o		\
 	pci_irq.o		\
 	vmexit.o		\
 	$(LIBFDT_OBJS:%=libfdt/%)

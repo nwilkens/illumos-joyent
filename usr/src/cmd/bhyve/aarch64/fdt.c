@@ -67,7 +67,6 @@
 static void *fdtroot;
 static uint32_t gic_phandle = 0;
 static uint32_t apb_pclk_phandle;
-static uint64_t initrd_start, initrd_end;
 
 static uint32_t
 assign_phandle(void *fdt)
@@ -132,13 +131,6 @@ add_cpus(void *fdt, int ncpu)
 	fdt_end_node(fdt);
 }
 
-void
-fdt_set_initrd(uint64_t start, uint64_t end)
-{
-	initrd_start = start;
-	initrd_end = end;
-}
-
 int
 fdt_init(struct vmctx *ctx, int ncpu, vm_paddr_t fdtaddr, vm_size_t fdtsize)
 {
@@ -171,10 +163,6 @@ fdt_init(struct vmctx *ctx, int ncpu, vm_paddr_t fdtaddr, vm_size_t fdtsize)
 			return (E2BIG);
 		}
 		fdt_property_string(fdt, "bootargs", bootargs);
-	}
-	if (initrd_end > initrd_start) {
-		fdt_property_u64(fdt, "linux,initrd-start", initrd_start);
-		fdt_property_u64(fdt, "linux,initrd-end", initrd_end);
 	}
 	fdt_end_node(fdt);
 
