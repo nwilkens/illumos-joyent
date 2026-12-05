@@ -22,9 +22,14 @@
 	/*
 	 * Signal return trampoline for when the vDSO is not mapped.  It is
 	 * the same two instructions as __kernel_rt_sigreturn in the vDSO,
-	 * which debuggers and unwinders match to find a signal frame.
+	 * which debuggers and unwinders match to find a signal frame.  The nop
+	 * before it is there for unwinders that look up the return address
+	 * minus one, as in Linux.
 	 */
-	ENTRY_NP(lx_rt_sigreturn_tramp)
+	.text
+	.align	4
+	nop
+	ALTENTRY(lx_rt_sigreturn_tramp)
 	mov	x8, #LX_SYS_rt_sigreturn
 	svc	#0
 	SET_SIZE(lx_rt_sigreturn_tramp)

@@ -20,9 +20,14 @@
  * The time functions make the Linux system call; there is no comm page on
  * arm64 to read the time from.  Unwinders and debuggers recognise the
  * signal return trampoline by its two instructions, which must not change.
+ * The nop before it is there for unwinders that look up the return address
+ * minus one, as in Linux.
  */
 
-	ENTRY_NP(__kernel_rt_sigreturn)
+	.text
+	.align	4
+	nop
+	ALTENTRY(__kernel_rt_sigreturn)
 	mov	x8, #LX_SYS_rt_sigreturn
 	svc	#0
 	SET_SIZE(__kernel_rt_sigreturn)
