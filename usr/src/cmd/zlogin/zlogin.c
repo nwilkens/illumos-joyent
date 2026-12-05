@@ -1206,14 +1206,18 @@ prep_args(brand_handle_t bh, char *zonename, const char *login, char **argv)
 			return (NULL);
 		}
 
+		/*
+		 * su is often an absolute symlink, such as /bin/busybox, that
+		 * only resolves inside the zone.
+		 */
 		(void) snprintf(supath_check, sizeof (supath_check),
 		    "%s/root/%s", zonepath, SUPATH1);
-		if (stat(supath_check, &sb) == 0) {
+		if (lstat(supath_check, &sb) == 0) {
 			supath = SUPATH1;
 		} else {
 			(void) snprintf(supath_check, sizeof (supath_check),
 			    "%s/root/%s", zonepath, SUPATH2);
-			if (stat(supath_check, &sb) == 0) {
+			if (lstat(supath_check, &sb) == 0) {
 				supath = SUPATH2;
 			}
 		}
