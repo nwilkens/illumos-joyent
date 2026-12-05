@@ -2783,15 +2783,6 @@ _init(void)
 {
 	int err = 0;
 
-#if defined(__aarch64__)
-	/*
-	 * The arm64 system call trap panics when an LWP has a brand system
-	 * call handler, which every LWP in an lx process does.  Do not load
-	 * until the trap path dispatches to lx_syscall_enter().
-	 */
-	return (ENOTSUP);
-#endif
-
 	/* Initialize USER_HZ scaling factor */
 	ASSERT(hz >= LX_USERHZ);
 	lx_hz_scale = hz / LX_USERHZ;
