@@ -14,6 +14,7 @@
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
  * Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/param.h>
@@ -941,6 +942,11 @@ vmspace_lookup_map(vmspace_t *vms, uintptr_t gpa, int req_prot, pfn_t *pfnp,
 
 	ASSERT0(gpa & PAGEOFFSET);
 	ASSERT((req_prot & (PROT_READ | PROT_WRITE | PROT_EXEC)) != PROT_NONE);
+
+	/* The GPT walk aliases addresses beyond what its root level covers. */
+	if (gpa >= vms->vms_size) {
+		return (FC_NOMAP);
+	}
 
 	(void) vmm_gpt_walk(gpt, gpa, entries, LEVEL1);
 	leaf = entries[LEVEL1];
