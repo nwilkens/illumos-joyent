@@ -470,6 +470,11 @@ lx_emulate_user(klwp_t *lwp, int syscall_num, uintptr_t *args)
 		top = lwpd->br_ntv_stack_current - STACK_RESERVE;
 	}
 	top = top & ~(STACK_ALIGN - 1);
+	if (top < frsz || top > (uintptr_t)p->p_as->a_userlimit) {
+		watched = 0;
+		sp = top;
+		goto badstack;
+	}
 	sp = top - frsz;
 
 	uc_addr = top - SA(sizeof (ucontext_t));
