@@ -25,6 +25,7 @@
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2022 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -631,7 +632,11 @@ zfs_update_vdev_fru(zpool_handle_t *zhp, nvlist_t *vdev, boolean_t isdisk)
 	uint64_t vdev_guid;
 
 	(void) nvlist_lookup_uint64(vdev, ZPOOL_CONFIG_GUID, &vdev_guid);
-	(void) nvlist_lookup_string(vdev, ZPOOL_CONFIG_PHYS_PATH, &devpath);
+	if (nvlist_lookup_string(vdev, ZPOOL_CONFIG_PHYS_PATH,
+	    &devpath) != 0) {
+		syseventd_print(9, "zfs_update_vdev_fru: no physpath\n");
+		return;
+	}
 	(void) nvlist_lookup_string(vdev, ZPOOL_CONFIG_FRU, &oldfru);
 
 	/* remove :<slice> from devpath */
