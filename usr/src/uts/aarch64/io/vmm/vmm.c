@@ -48,6 +48,7 @@ struct vcpu {
 	void		*cookie;	/* backend context */
 	enum vcpu_state	state;
 	kcondvar_t	state_cv;	/* IDLE-transition cv */
+	kcondvar_t	vcpu_cv;	/* wakes a vCPU in WFI */
 	int		hostcpu;
 	bool		reqidle;
 	bool		reqconsist;
@@ -154,6 +155,7 @@ vcpu_alloc(struct vm *vm, int vcpuid)
 	vcpu = kmem_zalloc(sizeof (*vcpu), KM_SLEEP);
 	mutex_init(&vcpu->lock, NULL, MUTEX_ADAPTIVE, NULL);
 	cv_init(&vcpu->state_cv, NULL, CV_DEFAULT, NULL);
+	cv_init(&vcpu->vcpu_cv, NULL, CV_DEFAULT, NULL);
 	vcpu->vm = vm;
 	vcpu->vcpuid = vcpuid;
 	vcpu->state = VCPU_IDLE;
@@ -170,6 +172,7 @@ vcpu_free(struct vcpu *vcpu)
 {
 	vmm_arm64_vcpu_cleanup(vcpu->cookie);
 	vmc_destroy(vcpu->vmclient);
+	cv_destroy(&vcpu->vcpu_cv);
 	cv_destroy(&vcpu->state_cv);
 	mutex_destroy(&vcpu->lock);
 	kmem_free(vcpu, sizeof (*vcpu));
@@ -585,6 +588,12 @@ vcpu_require_state(struct vcpu *vcpu, enum vcpu_state newstate)
 	VERIFY0(vcpu_set_state(vcpu, newstate, false));
 }
 
+static void
+vcpu_require_state_locked(struct vcpu *vcpu, enum vcpu_state newstate)
+{
+	VERIFY0(vcpu_set_state_locked(vcpu, newstate, false));
+}
+
 enum vcpu_state
 vcpu_get_state(struct vcpu *vcpu, int *hostcpu)
 {
@@ -608,6 +617,8 @@ vcpu_notify_event_locked(struct vcpu *vcpu)
 		VERIFY3S(vcpu->hostcpu, !=, NOCPU);
 		if (vcpu->hostcpu != CPU->cpu_id)
 			poke_cpu(vcpu->hostcpu);
+	} else if (vcpu->state == VCPU_SLEEPING) {
+		cv_signal(&vcpu->vcpu_cv);
 	}
 }
 
@@ -767,10 +778,58 @@ static int
 vm_handle_paging(struct vcpu *vcpu)
 {
 	const struct vm_exit *vme = &vcpu->exitinfo;
+	int err;
 
-	if (vmc_fault(vcpu->vmclient, vme->u.paging.gpa,
-	    vme->u.paging.fault_type) != 0)
+	if (vme->u.paging.fault_type == PROT_EXEC) {
+		err = vmm_arm64_exec_fault(vcpu->cookie, vcpu->vmclient,
+		    vme->u.paging.gpa);
+	} else {
+		err = vmc_fault(vcpu->vmclient, vme->u.paging.gpa,
+		    vme->u.paging.fault_type);
+	}
+	return (err != 0 ? -1 : 0);
+}
+
+/*
+ * Reasons for a vCPU in WFI to stop sleeping, other than its timer.  WFI may
+ * complete early, so the guest is simply resumed or the exit is reported by
+ * the next entry's bailout checks.
+ */
+static bool
+vcpu_sleep_bailout(struct vcpu *vcpu)
+{
+	return (vm_is_suspended(vcpu->vm, NULL) || vcpu->reqidle ||
+	    vcpu->reqbarrier || vcpu->reqconsist || vcpu_should_yield() ||
+	    vcpuset_isset(&vcpu->vm->debug_cpus, vcpu->vcpuid));
+}
+
+/*
+ * The guest executed WFI.  With no interrupt controller yet, only an enabled,
+ * unmasked guest timer can end the wait; sleep until it expires.  Returns -1
+ * if no timer is armed, for userspace to decide.
+ */
+static int
+vm_handle_wfi(struct vcpu *vcpu)
+{
+	hrtime_t deadline;
+
+	if (!vmm_arm64_wfi_deadline(vcpu->cookie, &deadline))
 		return (-1);
+
+	vcpu_lock(vcpu);
+	vcpu_ustate_change(vcpu, VU_IDLE);
+	while (!vcpu_sleep_bailout(vcpu) && gethrtime() < deadline) {
+		int ret;
+
+		vcpu_require_state_locked(vcpu, VCPU_SLEEPING);
+		ret = cv_timedwait_sig_hrtime(&vcpu->vcpu_cv, &vcpu->lock,
+		    deadline);
+		vcpu_require_state_locked(vcpu, VCPU_FROZEN);
+		if (ret == 0)
+			break;
+	}
+	vcpu_ustate_change(vcpu, VU_EMU_KERN);
+	vcpu_unlock(vcpu);
 	return (0);
 }
 
@@ -810,10 +869,17 @@ vm_run(struct vcpu *vcpu, const struct vm_entry *entry)
 			break;
 		vcpu->nextpc = vme->pc + vme->inst_length;
 
-		if (vme->exitcode == VM_EXITCODE_PAGING)
+		switch (vme->exitcode) {
+		case VM_EXITCODE_PAGING:
 			error = vm_handle_paging(vcpu);
-		else
+			break;
+		case VM_EXITCODE_WFI:
+			error = vm_handle_wfi(vcpu);
+			break;
+		default:
 			error = -1;
+			break;
+		}
 		if (error != 0)
 			break;
 	}
@@ -822,6 +888,18 @@ exit:
 	vcpu_ustate_change(vcpu,
 	    vm_is_suspended(vm, NULL) ? VU_INIT : VU_EMU_USER);
 	return (error);
+}
+
+uint_t
+vm_get_stats(struct vcpu *vcpu, uint64_t *buf, uint_t nbuf)
+{
+	return (vmm_arm64_stats(vcpu->cookie, buf, nbuf));
+}
+
+const char *
+vm_get_stat_name(uint_t idx)
+{
+	return (vmm_arm64_stat_name(idx));
 }
 
 void

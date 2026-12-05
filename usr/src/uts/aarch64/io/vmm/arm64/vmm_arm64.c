@@ -25,11 +25,17 @@
  *
  * Data aborts on addresses that no memory segment covers become MMIO exits
  * only when the syndrome describes the access (ESR_EL2.ISV).  The guest
- * cannot make the host decode its instructions.
+ * cannot make the host decode its instructions: other accesses outside guest
+ * RAM get a synchronous external abort.  Trapped instructions the vmm does
+ * not emulate get an undefined instruction exception, so the only guest
+ * actions that reach userspace are MMIO, HVC and SMC calls outside the
+ * SMCCC architecture range, WFI with no timer armed, and faults the host
+ * cannot resolve.
  */
 
 #include <sys/types.h>
 #include <sys/systm.h>
+#include <sys/sysmacros.h>
 #include <sys/errno.h>
 #include <sys/kmem.h>
 #include <sys/mman.h>
@@ -67,13 +73,66 @@ typedef struct vmm_arm64_mmio {
 	uint64_t	am_pc;
 } vmm_arm64_mmio_t;
 
+typedef enum vmm_arm64_stat {
+	VS_EXIT,
+	VS_EXIT_IRQ,
+	VS_EXIT_SYNC,
+	VS_EXIT_SERROR,
+	VS_WFI,
+	VS_WFE,
+	VS_HVC,
+	VS_SMC,
+	VS_SMCCC,
+	VS_SYSREG,
+	VS_MMIO,
+	VS_PAGING,
+	VS_EXEC_ENABLE,
+	VS_CM_SKIP,
+	VS_INJECT_UNDEF,
+	VS_INJECT_ABORT,
+	VS_MAX
+} vmm_arm64_stat_t;
+
+static const char *vmm_arm64_stat_names[VS_MAX] = {
+	[VS_EXIT] = "guest exits",
+	[VS_EXIT_IRQ] = "guest exits for an IRQ or FIQ",
+	[VS_EXIT_SYNC] = "guest exits for a synchronous exception",
+	[VS_EXIT_SERROR] = "guest exits for an SError",
+	[VS_WFI] = "WFI traps",
+	[VS_WFE] = "WFE traps",
+	[VS_HVC] = "HVC traps",
+	[VS_SMC] = "SMC traps",
+	[VS_SMCCC] = "SMCCC calls handled in the kernel",
+	[VS_SYSREG] = "system register traps emulated",
+	[VS_MMIO] = "MMIO exits",
+	[VS_PAGING] = "stage-2 faults on guest RAM",
+	[VS_EXEC_ENABLE] = "execute permissions granted",
+	[VS_CM_SKIP] = "cache maintenance on MMIO skipped",
+	[VS_INJECT_UNDEF] = "undefined instruction exceptions injected",
+	[VS_INJECT_ABORT] = "external aborts injected",
+};
+
 typedef struct vmm_arm64_vcpu {
 	hypctx_t		ac_hc;
 	vmm_arm64_vm_t		*ac_vm;
 	struct vcpu		*ac_vcpu;
 	int			ac_vcpuid;
 	vmm_arm64_mmio_t	ac_mmio;
+	uint64_t		ac_stats[VS_MAX];
 } vmm_arm64_vcpu_t;
+
+#define	VS_INC(ac, s)	((ac)->ac_stats[(s)]++)
+
+#define	VBAR_EL1_MASK		(~0x7ffUL)
+#define	VEC_CUR_SP0		0x000
+#define	VEC_CUR_SPX		0x200
+#define	VEC_LOWER_A64		0x400
+
+#define	PSR_PAN			(1UL << 22)
+#define	PSR_DIT			(1UL << 24)
+#define	PSR_SSBS		(1UL << 12)
+
+#define	ID_FIELD(v, s)		(((v) >> (s)) & 0xf)
 
 #define	PSTATE_ALLOWED	(PSR_N | PSR_Z | PSR_C | PSR_V | (1U << 25) | \
 	(1U << 24) | (1U << 23) | (1U << 22) | (1U << 12) | (3U << 10) | \
@@ -88,19 +147,34 @@ vmm_arm64_init(void)
 	int err;
 
 	mutex_init(&vmm_arm64_lock, NULL, MUTEX_DEFAULT, NULL);
+	if ((err = vmm_vtimer_init()) != 0)
+		goto fail;
 	if ((err = vmm_vmid_init()) != 0)
-		return (err);
-	if ((err = vmm_hyp_init()) != 0) {
-		vmm_vmid_fini();
-		return (err);
-	}
+		goto fail;
+	if ((err = vmm_sysreg_init()) != 0)
+		goto fail_vmid;
+	if ((err = vmm_hyp_init()) != 0)
+		goto fail_sysreg;
+	if ((err = vmm_smccc_init()) != 0)
+		goto fail_hyp;
 	return (0);
+
+fail_hyp:
+	vmm_hyp_fini();
+fail_sysreg:
+	vmm_sysreg_fini();
+fail_vmid:
+	vmm_vmid_fini();
+fail:
+	mutex_destroy(&vmm_arm64_lock);
+	return (err);
 }
 
 void
 vmm_arm64_cleanup(void)
 {
 	vmm_hyp_fini();
+	vmm_sysreg_fini();
 	vmm_vmid_fini();
 	mutex_destroy(&vmm_arm64_lock);
 }
@@ -217,6 +291,8 @@ vmm_arm64_regp(vmm_arm64_vcpu_t *ac, int reg)
 		return (&hc->hc_tpidrro_el0);
 	case VM_REG_GUEST_TPIDR_EL1:
 		return (&hc->hc_tpidr_el1);
+	case VM_REG_GUEST_CSSELR_EL1:
+		return (&hc->hc_csselr_el1);
 	case VM_REG_GUEST_MPIDR_EL1:
 		return (&hc->hc_vmpidr);
 	default:
@@ -252,6 +328,8 @@ vmm_arm64_setreg(void *arg, int reg, uint64_t val)
 		if (m != PSR_M_EL0t && m != PSR_M_EL1t && m != PSR_M_EL1h)
 			return (EINVAL);
 	}
+	if (reg == VM_REG_GUEST_CSSELR_EL1)
+		val &= 0xf;
 	*regp = val;
 	return (0);
 }
@@ -296,6 +374,82 @@ vmm_arm64_unhandled(const hypctx_t *hc, struct vm_exit *vme)
 	vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_UNHANDLED, hc->hc_pc, 0);
 }
 
+/*
+ * Take a synchronous exception to the guest's EL1 at the instruction at
+ * hc_pc, as the hardware would: ELR_EL1, SPSR_EL1, ESR_EL1 and (for aborts)
+ * FAR_EL1 describe it, and the guest resumes at its vector in EL1h with
+ * DAIF masked.
+ */
+static void
+vmm_arm64_inject(vmm_arm64_vcpu_t *ac, uint64_t esr, bool far_valid,
+    uint64_t far)
+{
+	hypctx_t *hc = &ac->ac_hc;
+	const uint64_t pstate = hc->hc_pstate;
+	uint64_t off, npstate;
+
+	switch (pstate & PSR_M_MASK) {
+	case PSR_M_EL1t:
+		off = VEC_CUR_SP0;
+		break;
+	case PSR_M_EL1h:
+		off = VEC_CUR_SPX;
+		break;
+	default:
+		off = VEC_LOWER_A64;
+		break;
+	}
+
+	hc->hc_elr_el1 = hc->hc_pc;
+	hc->hc_spsr_el1 = pstate;
+	hc->hc_esr_el1 = esr;
+	if (far_valid)
+		hc->hc_far_el1 = far;
+
+	npstate = (pstate & (PSR_N | PSR_Z | PSR_C | PSR_V | PSR_DIT)) |
+	    PSR_D | PSR_A | PSR_I | PSR_F | PSR_M_EL1h;
+	if (ID_FIELD(vmm_sysreg_guest_id(7, 1), 20) != 0 &&
+	    (hc->hc_sctlr_el1 & SCTLR_EL1_SPAN) == 0)
+		npstate |= PSR_PAN;
+	if (ID_FIELD(vmm_sysreg_guest_id(4, 1), 4) != 0 &&
+	    (hc->hc_sctlr_el1 & SCTLR_EL1_DSSBS) != 0)
+		npstate |= PSR_SSBS;
+	hc->hc_pstate = npstate;
+	hc->hc_pc = (hc->hc_vbar_el1 & VBAR_EL1_MASK) + off;
+}
+
+static void
+vmm_arm64_inject_undef(vmm_arm64_vcpu_t *ac)
+{
+	VS_INC(ac, VS_INJECT_UNDEF);
+	vmm_arm64_inject(ac, (ESR_EC_UNKNOWN << ESR_EC_SHIFT) | ESR_IL_MASK,
+	    false, 0);
+}
+
+/*
+ * A synchronous external abort for an access the guest made at FAR_EL2
+ * outside its RAM.
+ */
+static void
+vmm_arm64_inject_abort(vmm_arm64_vcpu_t *ac, uint64_t ec)
+{
+	hypctx_t *hc = &ac->ac_hc;
+	const bool el0 = (hc->hc_pstate & PSR_M_MASK) == PSR_M_EL0t;
+	uint64_t esr;
+
+	if (ec == T_INSTRUCTION_ABORT) {
+		esr = (el0 ? ESR_EC_IABT_LOW : ESR_EC_IABT_CUR) <<
+		    ESR_EC_SHIFT;
+	} else {
+		esr = (el0 ? ESR_EC_DABT_LOW : ESR_EC_DABT_CUR) <<
+		    ESR_EC_SHIFT;
+		esr |= ESR_ISS(hc->hc_esr) & ISS_DA_WNR;
+	}
+	VS_INC(ac, VS_INJECT_ABORT);
+	vmm_arm64_inject(ac, esr | ESR_IL_MASK | FSC_SYNC_EXT_ABORT, true,
+	    hc->hc_far);
+}
+
 static void
 vmm_arm64_mmio_exit(const vmm_arm64_mmio_t *am, struct vm_exit *vme)
 {
@@ -335,8 +489,8 @@ vmm_arm64_abort(vmm_arm64_vcpu_t *ac, struct vm_exit *vme, uint64_t ec)
 
 	gpa = HPFAR_EL2_IPA(hc->hc_hpfar) | (hc->hc_far & PAGEOFFSET);
 	if (gpa >= VMM_IPA_SIZE) {
-		vmm_arm64_unhandled(hc, vme);
-		return (true);
+		vmm_arm64_inject_abort(ac, ec);
+		return (false);
 	}
 
 	if (vm_mem_allocated(ac->ac_vcpu, gpa)) {
@@ -351,6 +505,7 @@ vmm_arm64_abort(vmm_arm64_vcpu_t *ac, struct vm_exit *vme, uint64_t ec)
 		else
 			ftype = PROT_READ;
 
+		VS_INC(ac, VS_PAGING);
 		vme->exitcode = VM_EXITCODE_PAGING;
 		vme->pc = hc->hc_pc;
 		vme->inst_length = 0;
@@ -359,10 +514,18 @@ vmm_arm64_abort(vmm_arm64_vcpu_t *ac, struct vm_exit *vme, uint64_t ec)
 		return (true);
 	}
 
+	/* Cache maintenance by VA on MMIO has nothing to maintain. */
+	if (ec == T_DATA_ABORT && (iss & ISS_DA_CM) != 0 &&
+	    (iss & ISS_XA_S1PTW) == 0) {
+		VS_INC(ac, VS_CM_SKIP);
+		hc->hc_pc += 4;
+		return (false);
+	}
+
 	if (ec != T_DATA_ABORT || (iss & ISS_DA_ISV) == 0 ||
-	    (iss & (ISS_XA_FNV | ISS_XA_S1PTW | ISS_DA_CM)) != 0) {
-		vmm_arm64_unhandled(hc, vme);
-		return (true);
+	    (iss & (ISS_XA_FNV | ISS_XA_S1PTW)) != 0) {
+		vmm_arm64_inject_abort(ac, ec);
+		return (false);
 	}
 
 	am->am_pending = true;
@@ -375,6 +538,7 @@ vmm_arm64_abort(vmm_arm64_vcpu_t *ac, struct vm_exit *vme, uint64_t ec)
 	am->am_pc = hc->hc_pc;
 	am->am_data = am->am_read ? 0 :
 	    vmm_arm64_xreg(hc, am->am_srt) & vmm_arm64_mask(am->am_bytes);
+	VS_INC(ac, VS_MMIO);
 	vmm_arm64_mmio_exit(am, vme);
 	return (true);
 }
@@ -392,27 +556,59 @@ vmm_arm64_sync(vmm_arm64_vcpu_t *ac, struct vm_exit *vme)
 	switch (ec) {
 	case T_HVC:
 		/* ELR_EL2 already points past the HVC. */
+		VS_INC(ac, VS_HVC);
+		if (vmm_smccc_call(hc)) {
+			VS_INC(ac, VS_SMCCC);
+			return (false);
+		}
 		vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_HVC, hc->hc_pc - 4, 4);
 		return (true);
 	case T_MONITOR_CALL:
-		vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_SMC, hc->hc_pc, 4);
+		VS_INC(ac, VS_SMC);
 		hc->hc_pc += 4;
-		return (true);
-	case T_WFx:
-		if ((ISS_WFX_TI(ESR_ISS(hc->hc_esr)) & 1) != 0) {
-			/* WFE and WFET: nothing to wait for yet */
-			hc->hc_pc += 4;
+		if (vmm_smccc_call(hc)) {
+			VS_INC(ac, VS_SMCCC);
 			return (false);
 		}
-		vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_WFI, hc->hc_pc, 4);
-		hc->hc_pc += 4;
+		vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_SMC, hc->hc_pc - 4, 4);
 		return (true);
+	case T_WFx:
+		switch (ISS_WFX_TI(ESR_ISS(hc->hc_esr))) {
+		case ISS_WFX_TI_WFI:
+			VS_INC(ac, VS_WFI);
+			vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_WFI,
+			    hc->hc_pc, 4);
+			hc->hc_pc += 4;
+			return (true);
+		case ISS_WFX_TI_WFE:
+			/* Nothing to wait for yet */
+			VS_INC(ac, VS_WFE);
+			hc->hc_pc += 4;
+			return (false);
+		default:
+			/* WFIT and WFET: FEAT_WFxT is hidden from the guest. */
+			vmm_arm64_inject_undef(ac);
+			return (false);
+		}
+	case T_SYSTEM_REGISTER:
+		if (vmm_sysreg_access(hc, ESR_ISS(hc->hc_esr)) == VSR_DONE) {
+			VS_INC(ac, VS_SYSREG);
+			hc->hc_pc += 4;
+		} else {
+			vmm_arm64_inject_undef(ac);
+		}
+		return (false);
 	case T_DATA_ABORT:
 	case T_INSTRUCTION_ABORT:
 		return (vmm_arm64_abort(ac, vme, ec));
 	default:
-		vmm_arm64_unhandled(hc, vme);
-		return (true);
+		/*
+		 * Everything else that reaches EL2 is a trapped feature the
+		 * guest was told is absent: SVE, SME, pointer authentication,
+		 * LS64 and the like.
+		 */
+		vmm_arm64_inject_undef(ac);
+		return (false);
 	}
 }
 
@@ -445,7 +641,14 @@ vmm_arm64_run(void *arg, uint64_t pc)
 			return (0);
 		}
 
+		/* The traps and ID registers were set up for the CPUs seen. */
 		cpu = CPU->cpu_id;
+		hc->hc_host = vmm_hyp_host(cpu);
+		if ((hc->hc_host->hh_mpam & HYP_MPAM_SURVEYED) == 0) {
+			write_daif(daif);
+			return (ENXIO);
+		}
+
 		err = vmm_vmid_activate(&av->av_vmid, cpu, &vmid);
 		if (err != 0) {
 			write_daif(daif);
@@ -454,7 +657,6 @@ vmm_arm64_run(void *arg, uint64_t pc)
 
 		gen = vmc_table_enter(vmc);
 		flush = gen != av->av_tlb_gen;
-		hc->hc_host = vmm_hyp_host(cpu);
 
 		vcpu_ustate_change(vcpu, VU_RUN);
 		fpu_guest_start(&hc->hc_fp);
@@ -468,16 +670,20 @@ vmm_arm64_run(void *arg, uint64_t pc)
 		vcpu_ustate_change(vcpu, VU_EMU_KERN);
 
 		bzero(&vme->u, sizeof (vme->u));
+		VS_INC(ac, VS_EXIT);
 		switch (exit) {
 		case HYP_EXIT_IRQ:
 		case HYP_EXIT_FIQ:
+			VS_INC(ac, VS_EXIT_IRQ);
 			continue;
 		case HYP_EXIT_SERROR:
 			/* The next bailout check reports the suspension. */
+			VS_INC(ac, VS_EXIT_SERROR);
 			(void) vm_suspend(vcpu_vm(vcpu), VM_SUSPEND_ERROR,
 			    ac->ac_vcpuid);
 			continue;
 		case HYP_EXIT_SYNC:
+			VS_INC(ac, VS_EXIT_SYNC);
 			if (vmm_arm64_sync(ac, vme))
 				return (0);
 			continue;
@@ -539,4 +745,63 @@ vmm_arm64_mmio_pending(void *arg, struct vm_exit *vme)
 	bzero(&vme->u, sizeof (vme->u));
 	vmm_arm64_mmio_exit(&ac->ac_mmio, vme);
 	return (true);
+}
+
+static void
+vmm_arm64_exec_enable(void *arg, pfn_t pfn, uint64_t *ptep)
+{
+	bool *enabledp = arg;
+
+	*enabledp = vmm_s2pt_enable_exec(ptep, pfn);
+}
+
+/*
+ * Resolve an instruction fetch fault on guest RAM: map the page if needed and
+ * let the guest execute it.  Returns 0 to resume the guest.
+ */
+int
+vmm_arm64_exec_fault(void *arg, vm_client_t *vmc, uint64_t gpa)
+{
+	vmm_arm64_vcpu_t *ac = arg;
+	bool enabled = false;
+	int err;
+
+	err = vmc_fault_apply(vmc, gpa, PROT_EXEC, vmm_arm64_exec_enable,
+	    &enabled);
+	if (err != 0 || !enabled)
+		return (err != 0 ? err : EFAULT);
+
+	/* This CPU's TLB may hold the entry with XN set. */
+	ac->ac_hc.hc_tlbi_ipa = (gpa >> PAGESHIFT) | HC_TLBI_VALID;
+	VS_INC(ac, VS_EXEC_ENABLE);
+	return (0);
+}
+
+/*
+ * The guest has executed WFI.  Returns true, with the time the vCPU may sleep
+ * until, if a guest timer will end the wait.
+ */
+bool
+vmm_arm64_wfi_deadline(void *arg, hrtime_t *deadlinep)
+{
+	vmm_arm64_vcpu_t *ac = arg;
+
+	return (vmm_vtimer_deadline(&ac->ac_hc, deadlinep));
+}
+
+/* Copy out the vCPU's statistics.  Returns the number of entries. */
+uint_t
+vmm_arm64_stats(void *arg, uint64_t *buf, uint_t nbuf)
+{
+	vmm_arm64_vcpu_t *ac = arg;
+	const uint_t n = MIN(nbuf, VS_MAX);
+
+	bcopy(ac->ac_stats, buf, n * sizeof (uint64_t));
+	return (n);
+}
+
+const char *
+vmm_arm64_stat_name(uint_t idx)
+{
+	return (idx < VS_MAX ? vmm_arm64_stat_names[idx] : NULL);
 }

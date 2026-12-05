@@ -68,7 +68,13 @@ static hyp_host_t *hyp_hosts;
 static uint64_t hyp_vtcr;
 static bool hyp_has_hcx;
 static bool hyp_has_fgt;
+static bool hyp_has_ecv;
 static uint_t hyp_ich_naprs;
+
+#define	MPAM2_TRAPMPAM1EL1	(1UL << 48)
+#define	MPAM2_TRAPMPAM0EL1	(1UL << 49)
+#define	MPAM2_TIDR		(1UL << 58)
+#define	MPAMHCR_TRAP_MPAMIDR	(1UL << 31)
 
 static uint_t
 hyp_parange(uint_t pa_bits)
@@ -97,6 +103,7 @@ vmm_hyp_init(void)
 
 	hyp_has_hcx = has_arm_feature(arm_features, ARM_FEAT_HCX);
 	hyp_has_fgt = has_arm_feature(arm_features, ARM_FEAT_FGT);
+	hyp_has_ecv = has_arm_feature(arm_features, ARM_FEAT_ECV);
 
 	hyp_ich_naprs = 0;
 	pre = hyp_ich_pre_bits();
@@ -120,6 +127,8 @@ vmm_hyp_init(void)
 	}
 
 	hyp_hosts = kmem_zalloc(NCPU * sizeof (hyp_host_t), KM_SLEEP);
+	for (uint_t c = 0; c < NCPU; c++)
+		hyp_hosts[c].hh_mpam = vmm_sysreg_cpu_mpam(c);
 	return (0);
 }
 
@@ -168,6 +177,11 @@ hyp_save_host(hyp_host_t *hh)
 	hh->hh_tpidrro_el0 = read_tpidrro_el0();
 	if (hyp_ich_naprs != 0)
 		hh->hh_ich_vmcr = read_ich_vmcr_el2();
+	if ((hh->hh_mpam & HYP_MPAM_PRESENT) != 0) {
+		hh->hh_mpam2 = read_mpam2_el2();
+		if ((hh->hh_mpam & HYP_MPAM_HCR) != 0)
+			hh->hh_mpamhcr = read_mpamhcr_el2();
+	}
 }
 
 static void
@@ -192,12 +206,42 @@ hyp_restore_host(const hyp_host_t *hh)
 	write_tpidrro_el0(hh->hh_tpidrro_el0);
 	if (hyp_ich_naprs != 0)
 		write_ich_vmcr_el2(hh->hh_ich_vmcr);
+	if ((hh->hh_mpam & HYP_MPAM_PRESENT) != 0) {
+		write_mpam2_el2(hh->hh_mpam2);
+		if ((hh->hh_mpam & HYP_MPAM_HCR) != 0)
+			write_mpamhcr_el2(hh->hh_mpamhcr);
+	}
 	isb();
 }
 
+/*
+ * The guest may neither set nor read MPAM partition IDs: trap MPAM0_EL1,
+ * MPAM1_EL1 (and MPAMSM_EL1, as EnMPAMSM stays clear) and MPAMIDR_EL1.  The
+ * PARTID and PMG fields of MPAM2_EL2 stay the host's, for EL2 accesses
+ * during the world switch.
+ */
 static void
-hyp_load_guest(const hypctx_t *hc)
+hyp_load_guest_mpam(const hyp_host_t *hh)
 {
+	uint64_t mpam2;
+
+	if ((hh->hh_mpam & HYP_MPAM_PRESENT) == 0)
+		return;
+
+	mpam2 = (hh->hh_mpam2 & ((1UL << 48) - 1)) | MPAM2_TRAPMPAM1EL1 |
+	    MPAM2_TRAPMPAM0EL1;
+	if ((hh->hh_mpam & HYP_MPAM_HCR) != 0)
+		write_mpamhcr_el2(MPAMHCR_TRAP_MPAMIDR);
+	else if ((hh->hh_mpam & HYP_MPAM_TIDR) != 0)
+		mpam2 |= MPAM2_TIDR;
+	write_mpam2_el2(mpam2);
+}
+
+static void
+hyp_load_guest(hypctx_t *hc)
+{
+	uint64_t ctl, cnthctl;
+
 	write_sctlr_el12(hc->hc_sctlr_el1);
 	write_cpacr_el12(hc->hc_cpacr_el1);
 	write_ttbr0_el12(hc->hc_ttbr0_el1);
@@ -227,15 +271,33 @@ hyp_load_guest(const hypctx_t *hc)
 	if (hyp_ich_naprs != 0)
 		write_ich_vmcr_el2(hc->hc_ich_vmcr);
 
-	write_cntv_cval_el02(hc->hc_cntv_cval_el0);
-	write_cntv_ctl_el02(hc->hc_cntv_ctl_el0);
+	/*
+	 * The guest has no interrupt controller yet, so an expired, unmasked
+	 * virtual timer would be taken by EL2 on every entry and the guest
+	 * would never run.  Mask it in hardware while it is pending.  With
+	 * FEAT_ECV the guest's timer accesses trap meanwhile, so it never sees
+	 * the mask; without it, hyp_save_guest() removes the mask from the
+	 * saved state.
+	 */
+	ctl = hc->hc_cntv_ctl_el0;
+	cnthctl = hc->hc_cnthctl;
+	hc->hc_cntv_hwmask = (ctl & (CNT_CTL_ENABLE | CNT_CTL_IMASK)) ==
+	    CNT_CTL_ENABLE && vmm_vtimer_count(hc) >= hc->hc_cntv_cval_el0;
+	if (hc->hc_cntv_hwmask) {
+		ctl |= CNT_CTL_IMASK;
+		if (hyp_has_ecv)
+			cnthctl |= CNTHCTL_E2H_EL1TVT;
+	}
 
 	write_cptr_el2(hc->hc_cptr);
 	write_mdcr_el2(hc->hc_mdcr);
-	write_cnthctl_el2(hc->hc_cnthctl);
+	write_cnthctl_el2(cnthctl);
 	write_cntvoff_el2(hc->hc_cntvoff);
+	write_cntv_cval_el02(hc->hc_cntv_cval_el0);
+	write_cntv_ctl_el02(ctl);
 	write_vpidr_el2(hc->hc_vpidr);
 	write_vmpidr_el2(hc->hc_vmpidr);
+	hyp_load_guest_mpam(hc->hc_host);
 	if (hyp_has_hcx)
 		write_hcrx_el2(0);
 	if (hyp_has_fgt) {
@@ -250,6 +312,8 @@ hyp_load_guest(const hypctx_t *hc)
 static void
 hyp_save_guest(hypctx_t *hc)
 {
+	uint64_t ctl;
+
 	hc->hc_sctlr_el1 = read_sctlr_el12();
 	hc->hc_cpacr_el1 = read_cpacr_el12();
 	hc->hc_ttbr0_el1 = read_ttbr0_el12();
@@ -280,9 +344,14 @@ hyp_save_guest(hypctx_t *hc)
 	}
 
 	/* The guest timer must not fire into the host. */
-	hc->hc_cntv_ctl_el0 = read_cntv_ctl_el02();
-	hc->hc_cntv_cval_el0 = read_cntv_cval_el02();
+	ctl = read_cntv_ctl_el02();
 	write_cntv_ctl_el02(0);
+	if (hc->hc_cntv_hwmask && hyp_has_ecv)
+		return;
+	if (hc->hc_cntv_hwmask && (ctl & CNT_CTL_ENABLE) != 0)
+		ctl &= ~CNT_CTL_IMASK;
+	hc->hc_cntv_ctl_el0 = ctl & (CNT_CTL_ENABLE | CNT_CTL_IMASK);
+	hc->hc_cntv_cval_el0 = read_cntv_cval_el02();
 }
 
 /*
@@ -339,6 +408,15 @@ vmm_hyp_run(hypctx_t *hc, uint64_t vttbr, bool flush)
 		tlbi_vmalls12e1is();
 		dsb(ish);
 		isb();
+		hc->hc_tlbi_ipa = 0;
+	} else if (hc->hc_tlbi_ipa != 0) {
+		/* An execute permission was just granted; see vmm_s2pt.c. */
+		tlbi_ipas2e1(hc->hc_tlbi_ipa & ~HC_TLBI_VALID);
+		dsb(nsh);
+		tlbi_vmalle1();
+		dsb(nsh);
+		isb();
+		hc->hc_tlbi_ipa = 0;
 	}
 	/* Publish stage-2 table updates to the walker. */
 	dsb(ish);

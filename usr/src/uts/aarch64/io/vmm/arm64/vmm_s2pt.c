@@ -22,10 +22,17 @@
  * guest RAM to Normal Write-Back, whatever attributes the guest chooses at
  * stage 1, so the guest can never observe DRAM behind a dirty host cache line.
  * The module refuses to load without FWB.
+ *
+ * Executable mappings start out execute-never, with a software bit recording
+ * that execution is allowed.  The first instruction fetch faults, and
+ * vmm_s2pt_enable_exec() makes the instruction cache coherent with whatever
+ * the host or the guest wrote to the page before clearing XN.  Code that
+ * userspace loads after the page was mapped is then seen by the guest.
  */
 
 #include <sys/types.h>
 #include <sys/stdbool.h>
+#include <sys/atomic.h>
 #include <sys/mman.h>
 #include <sys/systm.h>
 #include <sys/vmsystm.h>
@@ -43,6 +50,7 @@
 #define	S2_ATTR_SH_INNER	(3UL << 8)
 #define	S2_ATTR_AF		(1UL << 10)
 #define	S2_ATTR_XN		(1UL << 54)
+#define	S2_SW_EXEC		(1UL << 55)	/* ignored by hardware */
 #define	S2_ADDR_MASK		0x0000fffffffff000UL
 
 /* MemAttr[3:0] with HCR_EL2.FWB set */
@@ -68,20 +76,16 @@ vmm_gpti_map_page(pfn_t pfn, uint_t prot, uint8_t attr)
 		pte |= S2_ATTR_S2AP_R;
 	if ((prot & PROT_WRITE) != 0)
 		pte |= S2_ATTR_S2AP_W;
-	if ((prot & PROT_EXEC) == 0)
-		pte |= S2_ATTR_XN;
+	pte |= S2_ATTR_XN;
+	if ((prot & PROT_EXEC) != 0)
+		pte |= S2_SW_EXEC;
 
 	/*
 	 * A guest DC IVAC on this page must not expose stale DRAM behind lines
 	 * the host dirtied (zeroing, loading), so push them to the PoC first.
 	 */
-	if (pf_is_memory(pfn) != 0) {
-		caddr_t va = hat_kpm_pfn2va(pfn);
-
-		sync_data_memory(va, PAGESIZE);
-		if ((prot & PROT_EXEC) != 0)
-			sync_icache(va, PAGESIZE);
-	}
+	if (pf_is_memory(pfn) != 0)
+		sync_data_memory(hat_kpm_pfn2va(pfn), PAGESIZE);
 
 	return (pte);
 }
@@ -101,11 +105,36 @@ vmm_gpti_parse(uint64_t pte, pfn_t *pfnp, uint_t *protp)
 			prot |= PROT_READ;
 		if ((pte & S2_ATTR_S2AP_W) != 0)
 			prot |= PROT_WRITE;
-		if ((pte & S2_ATTR_XN) == 0)
+		if ((pte & (S2_ATTR_XN | S2_SW_EXEC)) != S2_ATTR_XN)
 			prot |= PROT_EXEC;
 		*protp = prot;
 	}
 	return (true);
+}
+
+/*
+ * Clear XN on the stage-2 entry at ptep, which maps pfn, if its mapping allows
+ * execution.  Returns false if it does not.  The caller holds the vmspace
+ * mapping in place and invalidates any TLB entry that still has XN.
+ */
+bool
+vmm_s2pt_enable_exec(uint64_t *ptep, pfn_t pfn)
+{
+	for (;;) {
+		const uint64_t old = *(volatile uint64_t *)ptep;
+
+		if ((old & S2_DESC_VALID) == 0 ||
+		    ((old & S2_ADDR_MASK) >> PAGESHIFT) != pfn)
+			return (false);
+		if ((old & S2_SW_EXEC) == 0)
+			return ((old & S2_ATTR_XN) == 0);
+
+		if (pf_is_memory(pfn) != 0)
+			sync_icache(hat_kpm_pfn2va(pfn), PAGESIZE);
+		if (atomic_cas_64(ptep, old,
+		    old & ~(S2_ATTR_XN | S2_SW_EXEC)) == old)
+			return (true);
+	}
 }
 
 static uint64_t

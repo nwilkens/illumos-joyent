@@ -23,6 +23,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/time.h>
 #include <sys/vmm.h>
 
 #ifdef __cplusplus
@@ -75,6 +76,21 @@ struct vm_activate_cpu {
 	int		vcpuid;
 };
 
+#define	MAX_VM_STATS	64
+
+struct vm_stats {
+	int		cpuid;				/* in */
+	int		index;				/* in */
+	int		num_entries;			/* out */
+	struct timeval	tv;
+	uint64_t	statbuf[MAX_VM_STATS];
+};
+
+struct vm_stat_desc {
+	int		index;				/* in */
+	char		desc[128];			/* out */
+};
+
 struct vm_devmem_offset {
 	int		segid;
 	off_t		offset;
@@ -124,6 +140,8 @@ struct vmm_resv_target {
 #define	VM_GET_MEMSEG		(VMM_IOC_BASE | 0x02)
 #define	VM_MMAP_GETNEXT		(VMM_IOC_BASE | 0x03)
 #define	VM_SUSPEND		(VMM_IOC_BASE | 0x12)
+#define	VM_STATS_IOC		(VMM_IOC_BASE | 0x16)
+#define	VM_STAT_DESC		(VMM_IOC_BASE | 0x17)
 #define	VM_DESTROY_SELF		(VMM_IOC_BASE | 0x25)
 #define	VM_DESTROY_PENDING	(VMM_IOC_BASE | 0x26)
 #define	VM_DEVMEM_GETOFFSET	(VMM_IOC_BASE | 0xff)

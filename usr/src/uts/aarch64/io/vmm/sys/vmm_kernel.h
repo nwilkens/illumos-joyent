@@ -89,6 +89,8 @@ int vm_set_register(struct vcpu *, int, uint64_t);
 int vm_run(struct vcpu *, const struct vm_entry *);
 int vm_suspend(struct vm *, enum vm_suspend_how, int);
 int vm_activate_cpu(struct vcpu *);
+uint_t vm_get_stats(struct vcpu *, uint64_t *, uint_t);
+const char *vm_get_stat_name(uint_t);
 struct vm_exit *vm_exitinfo(struct vcpu *);
 bool vcpu_entry_bailout_checks(struct vcpu *, uint64_t);
 
@@ -115,6 +117,13 @@ int vmm_arm64_setreg(void *, int, uint64_t);
 int vmm_arm64_mmio_fulfill(void *, const struct vm_mmio *);
 void vmm_arm64_mmio_discard(void *);
 bool vmm_arm64_mmio_pending(void *, struct vm_exit *);
+int vmm_arm64_exec_fault(void *, vm_client_t *, uint64_t);
+bool vmm_arm64_wfi_deadline(void *, hrtime_t *);
+uint_t vmm_arm64_stats(void *, uint64_t *, uint_t);
+const char *vmm_arm64_stat_name(uint_t);
+
+/* Stage-2 page table entries (vmm_s2pt.c) */
+bool vmm_s2pt_enable_exec(uint64_t *, pfn_t);
 
 #ifdef _SYS_THREAD_H
 static __inline bool

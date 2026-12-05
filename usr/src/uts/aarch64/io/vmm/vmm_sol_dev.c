@@ -255,6 +255,7 @@ vmmdev_do_ioctl(vmm_softc_t *sc, int cmd, intptr_t arg, int md, int *rvalp)
 	case VM_GET_REGISTER:
 	case VM_SET_REGISTER:
 	case VM_ACTIVATE_CPU:
+	case VM_STATS_IOC:
 		/*
 		 * The caller can change the vCPU ID in its struct after this
 		 * copyin, so only the vCPU looked up here may be used.
@@ -331,6 +332,49 @@ vmmdev_do_ioctl(vmm_softc_t *sc, int cmd, intptr_t arg, int md, int *rvalp)
 	case VM_ACTIVATE_CPU:
 		error = vm_activate_cpu(vcpu);
 		break;
+	case VM_STATS_IOC: {
+		struct vm_stats *vmstats;
+
+		/* The statistics fit in the first buffer. */
+		vmstats = kmem_zalloc(sizeof (*vmstats), KM_SLEEP);
+		if (ddi_copyin(datap, vmstats, sizeof (*vmstats), md) != 0) {
+			kmem_free(vmstats, sizeof (*vmstats));
+			error = EFAULT;
+			break;
+		}
+		if (vmstats->index != 0) {
+			kmem_free(vmstats, sizeof (*vmstats));
+			error = ENOENT;
+			break;
+		}
+		hrt2tv(gethrtime(), &vmstats->tv);
+		bzero(vmstats->statbuf, sizeof (vmstats->statbuf));
+		vmstats->num_entries = (int)vm_get_stats(vcpu,
+		    vmstats->statbuf, MAX_VM_STATS);
+		if (ddi_copyout(vmstats, datap, sizeof (*vmstats), md) != 0)
+			error = EFAULT;
+		kmem_free(vmstats, sizeof (*vmstats));
+		break;
+	}
+	case VM_STAT_DESC: {
+		struct vm_stat_desc statdesc;
+		const char *name;
+
+		if (ddi_copyin(datap, &statdesc, sizeof (statdesc), md) != 0) {
+			error = EFAULT;
+			break;
+		}
+		if (statdesc.index < 0 ||
+		    (name = vm_get_stat_name((uint_t)statdesc.index)) == NULL) {
+			error = EINVAL;
+			break;
+		}
+		bzero(statdesc.desc, sizeof (statdesc.desc));
+		(void) strlcpy(statdesc.desc, name, sizeof (statdesc.desc));
+		if (ddi_copyout(&statdesc, datap, sizeof (statdesc), md) != 0)
+			error = EFAULT;
+		break;
+	}
 	case VM_ALLOC_MEMSEG: {
 		struct vm_memseg vmseg;
 

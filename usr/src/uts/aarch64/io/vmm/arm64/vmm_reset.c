@@ -20,7 +20,10 @@
  * reach state outside the VM traps to EL2: SMC, implementation defined and ID
  * registers, set/way maintenance, the physical timer and counter, the PMU,
  * debug, trace, SPE, AMU, RAS error records, LORegions, SVE, SME, MTE and
- * pointer authentication keys.  Interrupts and SErrors are routed to EL2.
+ * pointer authentication keys.  MPAM is trapped by the world switch.
+ * Interrupts and SErrors are routed to EL2.  With HCRX_EL2 and the
+ * fine-grained trap registers zero, the features they enable stay disabled
+ * and the registers they guard trap.
  */
 
 #include <sys/types.h>
@@ -47,6 +50,14 @@
 
 #define	MPIDR_RES1		(1UL << 31)
 
+/* OSLSR_EL1 at reset: the OS lock is implemented and locked. */
+#define	OSLSR_RESET		0xa
+
+#define	CNTHCTL_GUEST_CLEAR	(CNTHCTL_E2H_EL1PCTEN | CNTHCTL_E2H_EL1PTEN | \
+	CNTHCTL_E2H_ECV | CNTHCTL_E2H_EL1TVT | CNTHCTL_E2H_EL1TVCT | \
+	CNTHCTL_E2H_EL1NVPCT | CNTHCTL_E2H_EL1NVVCT | CNTHCTL_E2H_CNTVMASK | \
+	CNTHCTL_E2H_CNTPMASK)
+
 static uint64_t
 vmm_guest_hcr(void)
 {
@@ -54,7 +65,8 @@ vmm_guest_hcr(void)
 
 	hcr = HCR_RW | HCR_VM | HCR_SWIO | HCR_FMO | HCR_IMO | HCR_AMO |
 	    HCR_FB | (0x1UL << 10) | HCR_TWI | HCR_TWE | HCR_TID1 | HCR_TID2 |
-	    HCR_TID3 | HCR_TSC | HCR_TIDCP | HCR_TACR | HCR_E2H | HCR_FWB;
+	    HCR_TID3 | HCR_TSC | HCR_TIDCP | HCR_TACR | HCR_TSW | HCR_E2H |
+	    HCR_FWB;
 	if (has_arm_feature(arm_features, ARM_FEAT_RAS))
 		hcr |= HCR_TERR;
 	if (has_arm_feature(arm_features, ARM_FEAT_LOR))
@@ -92,8 +104,8 @@ vmm_reset_vcpu(hypctx_t *hc, int vcpuid, uint64_t cntvoff)
 	hc->hc_hcr = vmm_guest_hcr();
 	hc->hc_mdcr = vmm_guest_mdcr();
 	hc->hc_cptr = CPTR_EL2_FPEN | CPTR_EL2_TTA | CPTR_EL2_TAM;
-	hc->hc_cnthctl = read_cnthctl_el2() &
-	    ~(CNTHCTL_E2H_EL1PCTEN | CNTHCTL_E2H_EL1PTEN);
+	hc->hc_cnthctl = read_cnthctl_el2() & ~CNTHCTL_GUEST_CLEAR;
+	hc->hc_oslsr_el1 = OSLSR_RESET;
 	hc->hc_cntvoff = cntvoff;
 	hc->hc_vpidr = VMM_GUEST_MIDR;
 	hc->hc_vmpidr = MPIDR_RES1 | (((uint64_t)vcpuid >> 4) << 8) |

@@ -52,9 +52,12 @@
 
 #include <sys/types.h>
 #include <sys/stdbool.h>
+#include <sys/time.h>
 #include <sys/processor.h>
 #include <sys/fp.h>
 #include <sys/hypregs.h>
+#include <sys/trap.h>
+#include <sys/cpuvar.h>
 #include <asm/controlregs.h>
 
 #ifdef __cplusplus
@@ -81,8 +84,17 @@ typedef struct hyp_host {
 	uint64_t	hh_tpidr_el0;
 	uint64_t	hh_tpidrro_el0;
 	uint64_t	hh_ich_vmcr;
-	uint64_t	hh_pad[15];	/* one cache line multiple */
+	uint64_t	hh_mpam;	/* HYP_MPAM_ flags for this CPU */
+	uint64_t	hh_mpam2;
+	uint64_t	hh_mpamhcr;
+	uint64_t	hh_pad[12];	/* one cache line multiple */
 } hyp_host_t;
+
+/* Values of hh_mpam */
+#define	HYP_MPAM_PRESENT	0x1
+#define	HYP_MPAM_HCR		0x2
+#define	HYP_MPAM_TIDR		0x4
+#define	HYP_MPAM_SURVEYED	0x8	/* the CPU was seen at load */
 
 typedef struct hypctx {
 	/* Fixed layout: see the HC_ offsets above. */
@@ -133,8 +145,32 @@ typedef struct hypctx {
 	uint64_t	hc_vpidr;
 	uint64_t	hc_vmpidr;
 
+	/* Registers the guest reaches only through traps */
+	uint64_t	hc_csselr_el1;
+	uint64_t	hc_oslsr_el1;
+	uint64_t	hc_cntp_ctl_el0;
+	uint64_t	hc_cntp_cval_el0;
+
+	/* Local stage-2 TLB invalidation to do before the next entry */
+	uint64_t	hc_tlbi_ipa;
+
+	/* The world switch set CNTV_CTL_EL0.IMASK for this entry. */
+	bool		hc_cntv_hwmask;
+
 	kfpu_t		hc_fp;
 } hypctx_t;
+
+/* hc_tlbi_ipa holds the page number with this bit set. */
+/* CNTHCTL_EL2 (E2H layout) timer controls with FEAT_ECV and FEAT_NV2p1 */
+#define	CNTHCTL_E2H_ECV		(1UL << 12)
+#define	CNTHCTL_E2H_EL1TVT	(1UL << 13)
+#define	CNTHCTL_E2H_EL1TVCT	(1UL << 14)
+#define	CNTHCTL_E2H_EL1NVPCT	(1UL << 15)
+#define	CNTHCTL_E2H_EL1NVVCT	(1UL << 16)
+#define	CNTHCTL_E2H_CNTVMASK	(1UL << 18)
+#define	CNTHCTL_E2H_CNTPMASK	(1UL << 19)
+
+#define	HC_TLBI_VALID		(1UL << 63)
 
 /* Data and instruction abort ISS fields */
 #define	ISS_DA_ISV		(1UL << 24)
@@ -156,6 +192,34 @@ typedef struct hypctx {
 /* WFx ISS */
 #define	ISS_WFX_TI(iss)		((iss) & 0x3)
 #define	ISS_WFX_TI_WFI		0x0
+#define	ISS_WFX_TI_WFE		0x1
+#define	ISS_WFX_TI_WFIT		0x2
+#define	ISS_WFX_TI_WFET		0x3
+
+/* MSR, MRS and SYS ISS (EC 0x18) */
+#define	ISS_SYS_OP0(iss)	(((iss) >> 20) & 0x3)
+#define	ISS_SYS_OP2(iss)	(((iss) >> 17) & 0x7)
+#define	ISS_SYS_OP1(iss)	(((iss) >> 14) & 0x7)
+#define	ISS_SYS_CRN(iss)	(((iss) >> 10) & 0xf)
+#define	ISS_SYS_RT(iss)		(((iss) >> 5) & 0x1f)
+#define	ISS_SYS_CRM(iss)	(((iss) >> 1) & 0xf)
+#define	ISS_SYS_READ		0x1
+
+/* HVC and SMC ISS */
+#define	ISS_HVC_IMM(iss)	((iss) & 0xffff)
+
+/* Exception classes the vmm injects */
+#define	ESR_EC_UNKNOWN		0x00UL
+#define	ESR_EC_IABT_LOW		0x20UL
+#define	ESR_EC_IABT_CUR		0x21UL
+#define	ESR_EC_DABT_LOW		0x24UL
+#define	ESR_EC_DABT_CUR		0x25UL
+#define	FSC_SYNC_EXT_ABORT	0x10
+
+/* Generic timer control bits, as in CNTP_CTL_EL0 and CNTV_CTL_EL0 */
+#define	CNT_CTL_ENABLE		0x1
+#define	CNT_CTL_IMASK		0x2
+#define	CNT_CTL_ISTATUS		0x4
 
 /* Registers that <asm/controlregs.h> and <asm/hypregs.h> lack */
 static __inline__ uint64_t
@@ -215,6 +279,63 @@ write_par_el1(uint64_t reg)
 }
 
 static __inline__ void
+tlbi_ipas2e1(uint64_t ipa_page)
+{
+	__asm__ __volatile__("tlbi ipas2e1, %0" :: "r"(ipa_page) : "memory");
+}
+
+static __inline__ void
+tlbi_vmalle1(void)
+{
+	__asm__ __volatile__("tlbi vmalle1" ::: "memory");
+}
+
+/* MPAM registers, by encoding so older assemblers accept them */
+static __inline__ uint64_t
+read_mpamidr_el1(void)
+{
+	uint64_t reg;
+	__asm__ __volatile__("mrs %0, s3_0_c10_c4_4" : "=r"(reg) :: "memory");
+	return (reg);
+}
+
+static __inline__ uint64_t
+read_mpam2_el2(void)
+{
+	uint64_t reg;
+	__asm__ __volatile__("mrs %0, s3_4_c10_c5_0" : "=r"(reg) :: "memory");
+	return (reg);
+}
+
+static __inline__ void
+write_mpam2_el2(uint64_t reg)
+{
+	__asm__ __volatile__("msr s3_4_c10_c5_0, %0" :: "r"(reg) : "memory");
+}
+
+static __inline__ uint64_t
+read_mpamhcr_el2(void)
+{
+	uint64_t reg;
+	__asm__ __volatile__("mrs %0, s3_4_c10_c4_0" : "=r"(reg) :: "memory");
+	return (reg);
+}
+
+static __inline__ void
+write_mpamhcr_el2(uint64_t reg)
+{
+	__asm__ __volatile__("msr s3_4_c10_c4_0, %0" :: "r"(reg) : "memory");
+}
+
+static __inline__ uint64_t
+read_dczid_el0(void)
+{
+	uint64_t reg;
+	__asm__ __volatile__("mrs %0, dczid_el0" : "=r"(reg) :: "memory");
+	return (reg);
+}
+
+static __inline__ void
 tlbi_vmalls12e1is(void)
 {
 	__asm__ __volatile__("tlbi vmalls12e1is" ::: "memory");
@@ -225,6 +346,9 @@ tlbi_alle1is(void)
 {
 	__asm__ __volatile__("tlbi alle1is" ::: "memory");
 }
+
+/* CPUs ready for cross calls (mp_startup.c) */
+extern cpuset_t cpu_ready_set;
 
 /* vmm_hyp_exception.S */
 extern char vmm_guest_vectors[];
@@ -250,6 +374,29 @@ extern bool vmm_vmid_16bit(void);
 
 /* vmm_reset.c */
 extern void vmm_reset_vcpu(hypctx_t *, int, uint64_t);
+
+/* vmm_sysreg.c */
+typedef enum vmm_sysreg_res {
+	VSR_DONE,	/* emulated; step past the instruction */
+	VSR_UNDEF,	/* inject an undefined instruction exception */
+} vmm_sysreg_res_t;
+
+extern int vmm_sysreg_init(void);
+extern void vmm_sysreg_fini(void);
+extern vmm_sysreg_res_t vmm_sysreg_access(hypctx_t *, uint64_t);
+extern uint64_t vmm_sysreg_guest_id(uint_t, uint_t);
+extern uint64_t vmm_sysreg_cpu_mpam(processorid_t);
+
+/* vmm_vtimer.c */
+extern int vmm_vtimer_init(void);
+extern uint64_t vmm_vtimer_count(const hypctx_t *);
+extern vmm_sysreg_res_t vmm_vtimer_access(hypctx_t *, uint_t, bool,
+    uint64_t *);
+extern bool vmm_vtimer_deadline(const hypctx_t *, hrtime_t *);
+
+/* vmm_smccc.c */
+extern int vmm_smccc_init(void);
+extern bool vmm_smccc_call(hypctx_t *);
 
 #ifdef __cplusplus
 }

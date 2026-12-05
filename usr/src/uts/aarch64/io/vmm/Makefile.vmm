@@ -30,7 +30,10 @@ VMM_OBJS = \
 	vmm_hyp_exception.o \
 	vmm_reset.o \
 	vmm_s2pt.o \
+	vmm_smccc.o \
+	vmm_sysreg.o \
 	vmm_vmid.o \
+	vmm_vtimer.o \
 	vmm_gpt.o \
 	vmm_vm.o \
 	vmm_reservoir.o \
