@@ -9,7 +9,10 @@
  * http://www.illumos.org/license/CDDL.
  */
 
-/* Copyright 2023 Richard Lowe */
+/*
+ * Copyright 2023 Richard Lowe
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
 
 #ifndef _SYS_CPUID_H
 #define	_SYS_CPUID_H
@@ -690,7 +693,7 @@ enum mmfr0_parange {
 #define	MMFR1_VMIDBITS(mmfr)	bitx64(mmfr, 7, 4)
 
 #define	MMFR1_FEAT_VMIDBITS_8	0x0
-#define	MMFR1_FEAT_VMIDBITS_16	0x1
+#define	MMFR1_FEAT_VMIDBITS_16	0x2
 
 #define	MMFR1_HAFDBS_LOW	0
 #define	MMFR1_HAFDBS_HIGH	3
