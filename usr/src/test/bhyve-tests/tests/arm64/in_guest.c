@@ -14,8 +14,8 @@
  */
 
 /*
- * Harness for arm64 in-guest tests: one vCPU entered at EL1h with the MMU
- * off, running a payload loaded at MEM_LOC_PAYLOAD.
+ * Harness for arm64 in-guest tests: vCPUs entered at EL1h with the MMU off,
+ * running a payload loaded at MEM_LOC_PAYLOAD.
  */
 
 #include <errno.h>
@@ -37,7 +37,9 @@
 #include "payload_vectors.h"
 #include "payload_vgic.h"
 
-static struct vmctx *test_vmctx;
+#define	TEST_MAX_VMS	4
+
+static struct vmctx *test_vms[TEST_MAX_VMS];
 static const char *test_name;
 
 void
@@ -46,16 +48,17 @@ test_cleanup(bool is_failure)
 	const char *keep;
 	bool keep_on_fail;
 
-	if (test_vmctx == NULL)
-		return;
-
 	keep = getenv("KEEP_ON_FAIL");
 	keep_on_fail = keep != NULL && *keep != '\0' && strcmp(keep, "0") != 0;
-	if (!is_failure || !keep_on_fail)
-		vm_destroy(test_vmctx);
-	else
-		vm_close(test_vmctx);
-	test_vmctx = NULL;
+	for (uint_t i = 0; i < TEST_MAX_VMS; i++) {
+		if (test_vms[i] == NULL)
+			continue;
+		if (!is_failure || !keep_on_fail)
+			vm_destroy(test_vms[i]);
+		else
+			vm_close(test_vms[i]);
+		test_vms[i] = NULL;
+	}
 }
 
 static void __NORETURN
@@ -147,26 +150,51 @@ load_payload(struct vmctx *ctx)
 	bcopy(payload_data, dst, payload_size);
 }
 
+/*
+ * Another VM for the test, with the payload loaded; suffix tells it from the
+ * others.  test_cleanup() destroys it unless test_forget_vm() is called.
+ */
 struct vmctx *
-test_initialize(const char *tname)
+test_create_vm(const char *suffix)
 {
 	char name[VM_MAX_NAMELEN];
 	struct vmctx *ctx;
+	uint_t i;
 
-	test_name = tname;
-	(void) snprintf(name, sizeof (name), "bhyve-test-%s-%d", tname,
-	    getpid());
+	for (i = 0; i < TEST_MAX_VMS && test_vms[i] != NULL; i++)
+		;
+	if (i == TEST_MAX_VMS)
+		test_fail_msg("too many VMs\n");
 
+	(void) snprintf(name, sizeof (name), "bhyve-test-%s%s-%d", test_name,
+	    suffix, getpid());
 	if (vm_create(name, 0) != 0)
 		test_fail_errno(errno, "Could not create VM");
 	if ((ctx = vm_open(name)) == NULL)
 		test_fail_errno(errno, "Could not open VM");
-	test_vmctx = ctx;
+	test_vms[i] = ctx;
 
 	if (vm_setup_memory(ctx, MEM_SIZE_RAM, VM_MMAP_ALL) != 0)
 		test_fail_errno(errno, "Could not set up memory");
 	load_payload(ctx);
 	return (ctx);
+}
+
+/* The caller has destroyed or closed ctx. */
+void
+test_forget_vm(struct vmctx *ctx)
+{
+	for (uint_t i = 0; i < TEST_MAX_VMS; i++) {
+		if (test_vms[i] == ctx)
+			test_vms[i] = NULL;
+	}
+}
+
+struct vmctx *
+test_initialize(const char *tname)
+{
+	test_name = tname;
+	return (test_create_vm(""));
 }
 
 int
@@ -305,8 +333,15 @@ test_get_stat(struct vcpu *vcpu, const char *desc)
 void
 test_attach_vgic(struct vmctx *ctx)
 {
+	test_attach_vgic_n(ctx, 1);
+}
+
+/* The same, with a redistributor frame for each of n vCPUs. */
+void
+test_attach_vgic_n(struct vmctx *ctx, uint_t n)
+{
 	if (vm_attach_vgic(ctx, GICD_BASE, GICD_SIZE, GICR_BASE,
-	    GICR_SIZE) != 0)
+	    (size_t)n * GICR_SIZE) != 0)
 		test_fail_errno(errno, "Could not attach the vGIC");
 }
 

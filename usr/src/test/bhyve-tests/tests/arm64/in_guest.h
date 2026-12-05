@@ -30,6 +30,8 @@ extern uint8_t payload_data[];
 extern uint32_t payload_size;
 
 struct vmctx *test_initialize(const char *);
+struct vmctx *test_create_vm(const char *);
+void test_forget_vm(struct vmctx *);
 void test_cleanup(bool);
 void test_fail(void) __NORETURN;
 void test_fail_errno(int, const char *) __NORETURN;
@@ -69,6 +71,7 @@ void test_check_exception(struct vcpu *, const struct vm_exit *, uint16_t,
 uint16_t test_run_to_hvc(struct vcpu *, struct vm_entry *, struct vm_exit *);
 uint64_t test_get_stat(struct vcpu *, const char *);
 void test_attach_vgic(struct vmctx *);
+void test_attach_vgic_n(struct vmctx *, uint_t);
 void test_timeout(uint_t);
 
 void ventry_fulfill_mmio(const struct vm_exit *, struct vm_entry *, uint64_t);

@@ -36,11 +36,16 @@ PROG =	mmio_hvc \
 	vgic_wfi_wake \
 	vgic_isolation \
 	vgic_range \
-	vgic_icc_traps
+	vgic_icc_traps \
+	psci_cpu_on \
+	sgi_delivery \
+	sgi_storm \
+	smp_isolation \
+	smp_teardown
 
 PAYLOADS = $(PROG)
 
-COMMON_OBJS =	in_guest.o timer_common.o
+COMMON_OBJS =	in_guest.o timer_common.o smp_common.o
 
 CLEANFILES =	$(COMMON_OBJS) payload_start.o \
 		$(PAYLOADS:%=payload_%) \
@@ -65,6 +70,11 @@ $(PROG) :=	LDLIBS += -lvmmapi
 suspend_spin :=	LDLIBS += -lpthread
 vgic_spi_kick :=	LDLIBS += -lpthread
 vgic_wfi_wake :=	LDLIBS += -lpthread
+psci_cpu_on :=	LDLIBS += -lpthread
+sgi_delivery :=	LDLIBS += -lpthread
+sgi_storm :=	LDLIBS += -lpthread
+smp_isolation :=	LDLIBS += -lpthread
+smp_teardown :=	LDLIBS += -lpthread
 
 all: $(PROG)
 

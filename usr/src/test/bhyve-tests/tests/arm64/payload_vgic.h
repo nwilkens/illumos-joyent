@@ -19,6 +19,7 @@
 /*
  * The vGIC as test_attach_vgic() places it: the distributor and one
  * redistributor frame at the addresses of the QEMU virt machine's GIC.
+ * test_attach_vgic_n() adds frames of GICR_SIZE after the first.
  */
 #define	GICD_BASE		0x08000000
 #define	GICD_SIZE		0x10000
