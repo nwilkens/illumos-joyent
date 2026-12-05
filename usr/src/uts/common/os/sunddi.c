@@ -793,8 +793,17 @@ ddi_dma_sync(ddi_dma_handle_t h, off_t o, size_t l, uint_t whom)
 	 * example if the memory is uncached or consistent
 	 * and without any I/O write buffers involved.
 	 */
-	if ((hp->dmai_rflags & DMP_NOSYNC) == DMP_NOSYNC)
+	if ((hp->dmai_rflags & DMP_NOSYNC) == DMP_NOSYNC) {
+#if defined(__aarch64__)
+		/*
+		 * Drivers order their accesses to DMA memory against the
+		 * device with ddi_dma_sync(), and arm64 does not order Normal
+		 * memory against Device memory by itself.
+		 */
+		__asm__ __volatile__("dmb osh" ::: "memory");
+#endif
 		return (DDI_SUCCESS);
+	}
 
 	dip = rdip = hp->dmai_rdip;
 	if (dip != ddi_root_node())
