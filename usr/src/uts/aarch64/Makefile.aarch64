@@ -29,6 +29,7 @@
 # Copyright 2019 Peter Tribble.
 # Copyright 2021 Oxide Computer Company
 # Copyright 2024 Michael van der Westhuizen
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 #
@@ -499,6 +500,8 @@ DRV_KMODS	+= sol_umad
 #	Brand modules
 #
 #BRAND_KMODS	+= sn1_brand
+BRAND_KMODS	+= lx_brand
+DRV_KMODS	+= lx_ptm lx_netlink
 
 #
 #	Exec Class Modules (/kernel/exec):
@@ -518,6 +521,7 @@ FS_KMODS	+= autofs ctfs dcfs dev devfs fdfs fifofs hsfs hyprlofs lofs
 FS_KMODS	+= lxprocfs mntfs namefs nfs objfs zfs zut
 FS_KMODS	+= pcfs procfs sockfs specfs tmpfs udfs ufs sharefs
 FS_KMODS	+= smbfs bootfs
+FS_KMODS	+= lxautofs lx_proc lx_sysfs lx_cgroup lx_devfs
 
 #
 #	Streams Modules (/kernel/strmod):
