@@ -16,10 +16,9 @@
 /*
  * LX brand arm64-specific routines.
  *
- * Entering Linux code (lx_runexe()), handing system calls to the usermode
- * emulation library (lx_emulate_user()) and switching between the Linux and
- * native thread pointers are not implemented yet.  They fail rather than
- * pretend to work.
+ * Entering Linux code (lx_runexe()) and handing system calls to the usermode
+ * emulation library (lx_emulate_user()) fail.  Both need the brand data that
+ * lx keeps in a ucontext_t, and the arm64 ucontext_t has no room for it.
  */
 
 #include <sys/types.h>
@@ -28,6 +27,7 @@
 #include <sys/proc.h>
 #include <sys/klwp.h>
 #include <sys/brand.h>
+#include <sys/controlregs.h>
 #include <sys/lx_brand.h>
 #include <sys/lx_misc.h>
 
@@ -100,17 +100,39 @@ lx_runexe(klwp_t *lwp, void *ucp)
 	return (ENOTSUP);
 }
 
+/*
+ * The thread pointer of a running LWP is live in tpidr_el0 and is saved to
+ * pcb_tpidr only when it is switched out.
+ */
+ulong_t
+lx_tpidr_get(klwp_t *lwp)
+{
+	if (lwp == ttolwp(curthread))
+		return (read_tpidr_el0());
+	return (lwp->lwp_pcb.pcb_tpidr);
+}
+
+void
+lx_tpidr_set(klwp_t *lwp, ulong_t tp)
+{
+	if (lwp == ttolwp(curthread))
+		write_tpidr_el0(tp);
+	else
+		lwp->lwp_pcb.pcb_tpidr = tp;
+}
+
+/*
+ * Load the native thread pointer before returning to native code.  Linux code
+ * sets tpidr_el0 without a system call, so the caller must already have saved
+ * the Linux value in br_lx_tpidr.
+ */
 void
 lx_switch_to_native(klwp_t *lwp)
 {
 	lx_lwp_data_t *lwpd = lwptolxlwp(lwp);
 
-	/*
-	 * Only lx_runexe() records a native thread pointer to switch back to,
-	 * and it cannot yet succeed.  Without one there is nothing to do.
-	 */
 	if (lwpd->br_ntv_tpidr != 0)
-		exit(CLD_KILLED, SIGSYS);
+		lx_tpidr_set(lwp, lwpd->br_ntv_tpidr);
 }
 
 /* ARGSUSED */

@@ -660,6 +660,10 @@ lx_sendsig(int sig)
 	switch (lwpd->br_stack_mode) {
 	case LX_STACK_MODE_BRAND:
 	case LX_STACK_MODE_NATIVE:
+#if defined(__aarch64__)
+		if (lwpd->br_stack_mode == LX_STACK_MODE_BRAND)
+			lwpd->br_lx_tpidr = lx_tpidr_get(lwp);
+#endif
 		/*
 		 * In lx_sendsig_stack(), we nominated a stack pointer from the
 		 * native stack.  Update the stack mode, and the current in-use

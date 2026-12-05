@@ -57,6 +57,9 @@ extern int lx_clone_grp_walk(lx_proc_data_t *, uint_t,
 #if defined(__x86)
 extern greg_t lx_fixsegreg(greg_t, model_t);
 extern uintptr_t lx_fsbase(klwp_t *, uintptr_t);
+#elif defined(__aarch64__)
+extern ulong_t lx_tpidr_get(klwp_t *);
+extern void lx_tpidr_set(klwp_t *, ulong_t);
 #endif
 extern void lx_exit_with_sig(proc_t *, sigqueue_t *);
 extern boolean_t lx_wait_filter(proc_t *, proc_t *);
