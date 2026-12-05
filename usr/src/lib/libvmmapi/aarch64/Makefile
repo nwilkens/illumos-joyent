@@ -21,7 +21,7 @@
 
 LIBRARY		= libvmmapi.a
 VERS		= .1
-OBJECTS		= vmmapi.o
+OBJECTS		= vmmapi.o expand_number.o
 
 include ../../Makefile.lib
 include ../../Makefile.rootfs
@@ -29,7 +29,7 @@ include ../../Makefile.lib.64
 
 SRCDIR		= .
 LIBS		= $(DYNLIB)
-CPPFLAGS	+= -I$(SRC)/uts/aarch64
+CPPFLAGS	+= -I$(SRC)/uts/aarch64 -I$(COMPAT)/bhyve -I$(COMPAT)/bhyve/aarch64
 LDLIBS		+= -lc
 
 .KEEP_STATE:
@@ -37,5 +37,9 @@ LDLIBS		+= -lc
 all: $(LIBS)
 
 install: all $(ROOTLIBS) $(ROOTLINKS)
+
+pics/%.o: $(CONTRIB)/bhyve/lib/libutil/%.c
+	$(COMPILE.c) -o $@ $<
+	$(POST_PROCESS_O)
 
 include ../../Makefile.targ

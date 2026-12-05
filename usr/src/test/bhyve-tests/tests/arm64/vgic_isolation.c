@@ -53,7 +53,7 @@ extra_vm(const char *test, char tag)
 	    getpid());
 	if (vm_create(name, 0) != 0 || (c = vm_open(name)) == NULL)
 		test_fail_errno(errno, "Could not create a VM");
-	if (vm_setup_memory(c, MEM_LOC_RAM, MEM_SIZE_RAM) != 0)
+	if (vm_setup_memory(c, MEM_SIZE_RAM, VM_MMAP_ALL) != 0)
 		test_fail_errno(errno, "Could not set up memory");
 	if ((dst = vm_map_gpa(c, MEM_LOC_PAYLOAD, payload_size)) == NULL)
 		test_fail_msg("Could not map the payload\n");

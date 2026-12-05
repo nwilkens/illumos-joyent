@@ -43,6 +43,11 @@ SYMBOL_VERSION ILLUMOSprivate {
 		vm_destroy;
 		vm_get_device_fd;
 		vm_get_devmem_offset;
+		vm_get_highmem_base;
+		vm_get_highmem_size;
+		vm_get_lowmem_limit;
+		vm_get_lowmem_size;
+		vm_get_memflags;
 		vm_get_memseg;
 		vm_get_name;
 		vm_get_register;
@@ -52,9 +57,11 @@ SYMBOL_VERSION ILLUMOSprivate {
 		vm_mmap_memseg;
 		vm_munmap_memseg;
 		vm_open;
+		vm_parse_memsize;
 		vm_pulse_irq;
 		vm_raise_msi;
 		vm_run;
+		vm_set_memflags;
 		vm_set_register;
 		vm_setup_memory;
 		vm_suspend;

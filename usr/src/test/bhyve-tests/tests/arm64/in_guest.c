@@ -163,7 +163,7 @@ test_initialize(const char *tname)
 		test_fail_errno(errno, "Could not open VM");
 	test_vmctx = ctx;
 
-	if (vm_setup_memory(ctx, MEM_LOC_RAM, MEM_SIZE_RAM) != 0)
+	if (vm_setup_memory(ctx, MEM_SIZE_RAM, VM_MMAP_ALL) != 0)
 		test_fail_errno(errno, "Could not set up memory");
 	load_payload(ctx);
 	return (ctx);

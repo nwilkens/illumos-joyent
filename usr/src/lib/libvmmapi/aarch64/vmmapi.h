@@ -33,6 +33,19 @@ extern "C" {
 struct vcpu;
 struct vmctx;
 
+enum vm_mmap_style {
+	VM_MMAP_NONE,		/* no mapping */
+	VM_MMAP_ALL,		/* fully and statically mapped */
+	VM_MMAP_SPARSE,		/* mappings created on-demand */
+};
+
+/* Flags for vm_set_memflags() */
+#define	VM_MEM_F_INCORE	0x01	/* include guest memory in core file */
+#define	VM_MEM_F_WIRED	0x02	/* guest memory is wired */
+
+/* Guest RAM starts here; there is no RAM below it. */
+#define	VM_HIGHMEM_BASE	0x100000000ULL
+
 int	vm_create(const char *name, uint64_t flags);
 struct vmctx *vm_open(const char *name);
 void	vm_close(struct vmctx *ctx);
@@ -54,12 +67,20 @@ int	vm_mmap_memseg(struct vmctx *ctx, uint64_t gpa, int segid, off_t off,
 int	vm_munmap_memseg(struct vmctx *ctx, uint64_t gpa, size_t len);
 int	vm_get_devmem_offset(struct vmctx *ctx, int segid, off_t *mapoff);
 
+int	vm_parse_memsize(const char *optarg, size_t *memsize);
+void	vm_set_memflags(struct vmctx *ctx, int flags);
+int	vm_get_memflags(struct vmctx *ctx);
+
 /*
- * Guest RAM: one system memory segment mapped at gpa, and mapped into this
- * process so vm_map_gpa() can reach it.
+ * Guest RAM: one system memory segment of len bytes at VM_HIGHMEM_BASE, also
+ * mapped into this process so vm_map_gpa() can reach it.
  */
-int	vm_setup_memory(struct vmctx *ctx, uint64_t gpa, size_t len);
+int	vm_setup_memory(struct vmctx *ctx, size_t len, enum vm_mmap_style vms);
 void	*vm_map_gpa(struct vmctx *ctx, uint64_t gpa, size_t len);
+uint32_t vm_get_lowmem_limit(struct vmctx *ctx);
+size_t	vm_get_lowmem_size(struct vmctx *ctx);
+uint64_t vm_get_highmem_base(struct vmctx *ctx);
+size_t	vm_get_highmem_size(struct vmctx *ctx);
 
 int	vm_set_register(struct vcpu *vcpu, int reg, uint64_t val);
 int	vm_get_register(struct vcpu *vcpu, int reg, uint64_t *retval);

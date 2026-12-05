@@ -53,7 +53,7 @@ run_one(uint_t iter)
 		test_fail_errno(errno, "Could not create VM");
 	if ((ctx = vm_open(name)) == NULL)
 		test_fail_errno(errno, "Could not open VM");
-	if (vm_setup_memory(ctx, MEM_LOC_RAM, MEM_SIZE_RAM) != 0)
+	if (vm_setup_memory(ctx, MEM_SIZE_RAM, VM_MMAP_ALL) != 0)
 		test_fail_errno(errno, "Could not set up memory");
 	if ((code = vm_map_gpa(ctx, MEM_LOC_PAYLOAD, payload_size)) == NULL ||
 	    (datap = vm_map_gpa(ctx, MEM_LOC_DATA, sizeof (*datap))) == NULL)

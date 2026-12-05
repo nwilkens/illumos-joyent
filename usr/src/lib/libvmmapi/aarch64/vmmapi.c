@@ -21,6 +21,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <libutil.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,9 +32,11 @@
 
 #define	VMM_INST_DIR	"/dev/vmm/"
 #define	VM_SYSMEM	0
+#define	MB		(1024UL * 1024)
 
 struct vmctx {
 	int		fd;
+	int		memflags;
 	uint64_t	mem_gpa;
 	size_t		mem_len;
 	char		*mem_base;
@@ -215,6 +218,8 @@ vm_mmap_memseg(struct vmctx *ctx, uint64_t gpa, int segid, off_t off,
 	mm.segoff = off;
 	mm.len = len;
 	mm.prot = prot;
+	if ((ctx->memflags & VM_MEM_F_WIRED) != 0)
+		mm.flags |= VM_MEMMAP_F_WIRED;
 	return (ioctl(ctx->fd, VM_MMAP_MEMSEG, &mm));
 }
 
@@ -243,10 +248,46 @@ vm_get_devmem_offset(struct vmctx *ctx, int segid, off_t *mapoff)
 }
 
 int
-vm_setup_memory(struct vmctx *ctx, uint64_t gpa, size_t len)
+vm_parse_memsize(const char *opt, size_t *ret_memsize)
 {
+	char *endptr;
+	size_t optval;
+
+	errno = 0;
+	optval = strtoul(opt, &endptr, 0);
+	if (*opt != '\0' && *endptr == '\0' && errno == 0) {
+		/* Values below a megabyte are in megabytes. */
+		if (optval < MB) {
+			optval *= MB;
+		}
+		*ret_memsize = optval;
+		return (0);
+	}
+	return (expand_number(opt, ret_memsize));
+}
+
+void
+vm_set_memflags(struct vmctx *ctx, int flags)
+{
+	ctx->memflags = flags;
+}
+
+int
+vm_get_memflags(struct vmctx *ctx)
+{
+	return (ctx->memflags);
+}
+
+int
+vm_setup_memory(struct vmctx *ctx, size_t len, enum vm_mmap_style vms)
+{
+	const uint64_t gpa = VM_HIGHMEM_BASE;
 	void *base;
 
+	if (vms != VM_MMAP_ALL || len == 0) {
+		errno = EINVAL;
+		return (-1);
+	}
 	if (ctx->mem_base != NULL) {
 		errno = EEXIST;
 		return (-1);
@@ -267,6 +308,30 @@ vm_setup_memory(struct vmctx *ctx, uint64_t gpa, size_t len)
 	ctx->mem_gpa = gpa;
 	ctx->mem_len = len;
 	return (0);
+}
+
+uint32_t
+vm_get_lowmem_limit(struct vmctx *ctx __unused)
+{
+	return (0);
+}
+
+size_t
+vm_get_lowmem_size(struct vmctx *ctx __unused)
+{
+	return (0);
+}
+
+uint64_t
+vm_get_highmem_base(struct vmctx *ctx __unused)
+{
+	return (VM_HIGHMEM_BASE);
+}
+
+size_t
+vm_get_highmem_size(struct vmctx *ctx)
+{
+	return (ctx->mem_len);
 }
 
 void *
