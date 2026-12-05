@@ -1,0 +1,101 @@
+/*
+ * This file and its contents are supplied under the terms of the
+ * Common Development and Distribution License ("CDDL"), version 1.0.
+ * You may only use this file in accordance with the terms of version
+ * 1.0 of the CDDL.
+ *
+ * A full copy of the text of the CDDL should have accompanied this
+ * source.  A copy of the CDDL is also available via the Internet at
+ * http://www.illumos.org/license/CDDL.
+ */
+
+/*
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
+
+/*
+ * Reset state of a vCPU and the EL2 trap configuration that confines it.
+ *
+ * The guest runs at EL1 with stage 2 enabled.  Everything it could use to
+ * reach state outside the VM traps to EL2: SMC, implementation defined and ID
+ * registers, set/way maintenance, the physical timer and counter, the PMU,
+ * debug, trace, SPE, AMU, RAS error records, LORegions, SVE, SME, MTE and
+ * pointer authentication keys.  Interrupts and SErrors are routed to EL2.
+ */
+
+#include <sys/types.h>
+#include <sys/systm.h>
+#include <sys/controlregs.h>
+#include <sys/arm_features.h>
+#include <asm/controlregs.h>
+#include <asm/hypregs.h>
+
+#include "vmm_hyp.h"
+
+#define	MDCR_HPMN_MASK		0x1fUL
+#define	MDCR_TPMCR		(1UL << 5)
+#define	MDCR_TPM		(1UL << 6)
+#define	MDCR_TDA		(1UL << 9)
+#define	MDCR_TDOSA		(1UL << 10)
+#define	MDCR_TDRA		(1UL << 11)
+#define	MDCR_TPMS		(1UL << 14)
+#define	MDCR_TTRF		(1UL << 19)
+#define	MDCR_TDCC		(1UL << 27)
+
+/* MIDR of the Arm Foundation model: a generic Armv8 implementation. */
+#define	VMM_GUEST_MIDR		0x410fd0f0UL
+
+#define	MPIDR_RES1		(1UL << 31)
+
+static uint64_t
+vmm_guest_hcr(void)
+{
+	uint64_t hcr;
+
+	hcr = HCR_RW | HCR_VM | HCR_SWIO | HCR_FMO | HCR_IMO | HCR_AMO |
+	    HCR_FB | (0x1UL << 10) | HCR_TWI | HCR_TWE | HCR_TID1 | HCR_TID2 |
+	    HCR_TID3 | HCR_TSC | HCR_TIDCP | HCR_TACR | HCR_E2H | HCR_FWB;
+	if (has_arm_feature(arm_features, ARM_FEAT_RAS))
+		hcr |= HCR_TERR;
+	if (has_arm_feature(arm_features, ARM_FEAT_LOR))
+		hcr |= HCR_TLOR;
+	return (hcr);
+}
+
+static uint64_t
+vmm_guest_mdcr(void)
+{
+	uint64_t mdcr;
+
+	mdcr = (read_mdcr_el2() & MDCR_HPMN_MASK) | MDCR_TPMCR | MDCR_TPM |
+	    MDCR_TDA | MDCR_TDOSA | MDCR_TDRA;
+	if (has_arm_feature(arm_features, ARM_FEAT_SPE))
+		mdcr |= MDCR_TPMS;
+	if (has_arm_feature(arm_features, ARM_FEAT_TRF))
+		mdcr |= MDCR_TTRF;
+	if (has_arm_feature(arm_features, ARM_FEAT_FGT))
+		mdcr |= MDCR_TDCC;
+	return (mdcr);
+}
+
+void
+vmm_reset_vcpu(hypctx_t *hc, int vcpuid, uint64_t cntvoff)
+{
+	hyp_host_t *host = hc->hc_host;
+
+	bzero(hc, sizeof (*hc));
+	hc->hc_host = host;
+
+	hc->hc_pstate = PSR_D | PSR_A | PSR_I | PSR_F | PSR_M_EL1h;
+	hc->hc_sctlr_el1 = SCTLR_EL1_RES1;
+
+	hc->hc_hcr = vmm_guest_hcr();
+	hc->hc_mdcr = vmm_guest_mdcr();
+	hc->hc_cptr = CPTR_EL2_FPEN | CPTR_EL2_TTA | CPTR_EL2_TAM;
+	hc->hc_cnthctl = read_cnthctl_el2() &
+	    ~(CNTHCTL_E2H_EL1PCTEN | CNTHCTL_E2H_EL1PTEN);
+	hc->hc_cntvoff = cntvoff;
+	hc->hc_vpidr = VMM_GUEST_MIDR;
+	hc->hc_vmpidr = MPIDR_RES1 | (((uint64_t)vcpuid >> 4) << 8) |
+	    ((uint64_t)vcpuid & 0xf);
+}
