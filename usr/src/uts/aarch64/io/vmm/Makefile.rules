@@ -1,0 +1,46 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Edgecast Cloud LLC.
+#
+
+$(OBJS_DIR)/%.o:		$(UTSBASE)/aarch64/io/vmm/%.c
+	$(COMPILE.c) -o $@ $<
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/%.o:		$(UTSBASE)/aarch64/io/vmm/arm64/%.c
+	$(COMPILE.c) -o $@ $<
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/%.o:		$(UTSBASE)/aarch64/io/vmm/arm64/%.S
+	$(COMPILE.s) -o $@ $<
+
+# Shared with x86.  Explicit rules keep the x86 vmm.c out of this module.
+$(OBJS_DIR)/vmm_gpt.o:		$(UTSBASE)/intel/io/vmm/vmm_gpt.c
+	$(COMPILE.c) -o $@ $(UTSBASE)/intel/io/vmm/vmm_gpt.c
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/vmm_vm.o:		$(UTSBASE)/intel/io/vmm/vmm_vm.c
+	$(COMPILE.c) -o $@ $(UTSBASE)/intel/io/vmm/vmm_vm.c
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/vmm_reservoir.o:	$(UTSBASE)/intel/io/vmm/vmm_reservoir.c
+	$(COMPILE.c) -o $@ $(UTSBASE)/intel/io/vmm/vmm_reservoir.c
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/seg_vmm.o:		$(UTSBASE)/intel/io/vmm/seg_vmm.c
+	$(COMPILE.c) -o $@ $(UTSBASE)/intel/io/vmm/seg_vmm.c
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/vmm_zsd.o:		$(UTSBASE)/intel/io/vmm/vmm_zsd.c
+	$(COMPILE.c) -o $@ $(UTSBASE)/intel/io/vmm/vmm_zsd.c
+	$(CTFCONVERT_O)

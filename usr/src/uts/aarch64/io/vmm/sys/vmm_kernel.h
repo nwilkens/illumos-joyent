@@ -1,0 +1,131 @@
+/*
+ * This file and its contents are supplied under the terms of the
+ * Common Development and Distribution License ("CDDL"), version 1.0.
+ * You may only use this file in accordance with the terms of version
+ * 1.0 of the CDDL.
+ *
+ * A full copy of the text of the CDDL should have accompanied this
+ * source.  A copy of the CDDL is also available via the Internet at
+ * http://www.illumos.org/license/CDDL.
+ */
+
+/*
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
+
+#ifndef _SYS_VMM_KERNEL_H
+#define	_SYS_VMM_KERNEL_H
+
+/*
+ * Kernel-private interface of the arm64 vmm: the VM and vCPU core in vmm.c
+ * and the arm64 backend in arm64/.
+ */
+
+#include <sys/types.h>
+#include <sys/stdbool.h>
+#include <sys/kstat.h>
+#include <sys/vmm.h>
+#include <sys/vmm_vm.h>
+#include <sys/vmm_vcpuset.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Memory attributes of vm_object mappings, as vmm_vm.c names them. */
+#define	MTRR_TYPE_UC		0
+#define	MTRR_TYPE_WB		6
+
+/* Stage 2 covers a 39-bit IPA space with a 3-level table. */
+#define	VMM_IPA_BITS		39
+#define	VMM_IPA_SIZE		(1UL << VMM_IPA_BITS)
+
+struct vm;
+struct vcpu;
+
+enum vcpu_state {
+	VCPU_IDLE,
+	VCPU_FROZEN,
+	VCPU_RUNNING,
+	VCPU_SLEEPING,
+};
+
+enum vcpu_ustate {
+	VU_INIT = 0,	/* initialized but has not yet attempted to run */
+	VU_RUN,		/* running in guest context */
+	VU_IDLE,	/* idle */
+	VU_EMU_KERN,	/* emulation performed in-kernel */
+	VU_EMU_USER,	/* emulation performed in userspace */
+	VU_SCHED,	/* off-cpu for interrupt, preempt, lock contention */
+	VU_MAX
+};
+
+#define	VMM_KSTAT_CLASS	"misc"
+
+int vmm_mod_load(void);
+void vmm_mod_unload(void);
+
+int vm_create(uint64_t, struct vm **);
+void vm_destroy(struct vm *);
+uint16_t vm_get_maxcpus(struct vm *);
+struct vcpu *vm_vcpu(struct vm *, int);
+struct vcpu *vm_alloc_vcpu(struct vm *, int);
+void vm_vcpu_alloc_block(struct vm *);
+void vm_vcpu_alloc_unblock(struct vm *);
+struct vm *vcpu_vm(struct vcpu *);
+int vcpu_vcpuid(struct vcpu *);
+
+int vm_alloc_memseg(struct vm *, int, size_t, bool);
+void vm_free_memseg(struct vm *, int);
+int vm_get_memseg(struct vm *, int, size_t *, bool *, vm_object_t **);
+int vm_mmap_memseg(struct vm *, uint64_t, int, uintptr_t, size_t, int, int);
+int vm_munmap_memseg(struct vm *, uint64_t, size_t);
+int vm_mmap_getnext(struct vm *, uint64_t *, int *, uintptr_t *, size_t *,
+    int *, int *);
+bool vm_mem_allocated(struct vcpu *, uint64_t);
+
+int vm_get_register(struct vcpu *, int, uint64_t *);
+int vm_set_register(struct vcpu *, int, uint64_t);
+int vm_run(struct vcpu *, const struct vm_entry *);
+int vm_suspend(struct vm *, enum vm_suspend_how, int);
+int vm_activate_cpu(struct vcpu *);
+struct vm_exit *vm_exitinfo(struct vcpu *);
+bool vcpu_entry_bailout_checks(struct vcpu *, uint64_t);
+
+int vcpu_set_state(struct vcpu *, enum vcpu_state, bool);
+enum vcpu_state vcpu_get_state(struct vcpu *, int *);
+void vcpu_ustate_change(struct vcpu *, enum vcpu_ustate);
+
+struct vmspace *vm_get_vmspace(struct vm *);
+struct vm_client *vm_get_vmclient(struct vcpu *);
+
+/*
+ * The arm64 backend.  Each VM has one instance (vminit) and each vCPU one
+ * context (vcpu_init); vmm.c passes these back as opaque cookies.
+ */
+int vmm_arm64_init(void);
+void vmm_arm64_cleanup(void);
+void *vmm_arm64_vminit(struct vm *);
+void vmm_arm64_vmcleanup(void *);
+void *vmm_arm64_vcpu_init(void *, struct vcpu *, int);
+void vmm_arm64_vcpu_cleanup(void *);
+int vmm_arm64_run(void *, uint64_t);
+int vmm_arm64_getreg(void *, int, uint64_t *);
+int vmm_arm64_setreg(void *, int, uint64_t);
+int vmm_arm64_mmio_fulfill(void *, const struct vm_mmio *);
+void vmm_arm64_mmio_discard(void *);
+bool vmm_arm64_mmio_pending(void *, struct vm_exit *);
+
+#ifdef _SYS_THREAD_H
+static __inline bool
+vcpu_should_yield(void)
+{
+	return (curthread->t_astflag != 0 || CPU->cpu_runrun != 0);
+}
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* _SYS_VMM_KERNEL_H */

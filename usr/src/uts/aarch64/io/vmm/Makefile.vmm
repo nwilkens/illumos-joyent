@@ -1,0 +1,38 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Edgecast Cloud LLC.
+#
+
+CONF_SRCDIR	= $(UTSBASE)/aarch64/io/vmm
+MAPFILE		= $(UTSBASE)/aarch64/io/vmm/vmm.mapfile
+
+# The arm64 sys/vmm_kernel.h must be found before the x86 one.
+INC_PATH	+= -I$(UTSBASE)/aarch64/io/vmm -I$(UTSBASE)/intel/io/vmm
+
+LDFLAGS		+= -N fs/dev
+LDFLAGS		+= -M $(MAPFILE)
+
+VMM_OBJS = \
+	vmm.o \
+	vmm_sol_dev.o \
+	vmm_arm64.o \
+	vmm_hyp.o \
+	vmm_hyp_exception.o \
+	vmm_reset.o \
+	vmm_s2pt.o \
+	vmm_vmid.o \
+	vmm_gpt.o \
+	vmm_vm.o \
+	vmm_reservoir.o \
+	seg_vmm.o \
+	vmm_zsd.o
