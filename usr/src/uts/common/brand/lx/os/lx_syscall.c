@@ -179,9 +179,8 @@ lx_emulate_args(klwp_t *lwp, const lx_sysent_t *s, uintptr_t *args)
 
 #elif defined(__aarch64__)
 
-/* ARGSUSED */
 static int
-lx_emulate_args(klwp_t *lwp, const lx_sysent_t *s, uintptr_t *args)
+lx_emulate_args(klwp_t *lwp, const lx_sysent_t *s __unused, uintptr_t *args)
 {
 	struct regs *rp = lwptoregs(lwp);
 
