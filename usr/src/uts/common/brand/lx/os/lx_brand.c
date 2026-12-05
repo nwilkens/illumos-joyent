@@ -248,10 +248,8 @@ static int lx_elfexec(struct vnode *vp, struct execa *uap, struct uarg *args,
 static boolean_t lx_native_exec(uint8_t, const char **);
 static uint32_t lx_map32limit(proc_t *);
 
-#if defined(__x86)
 static void lx_savecontext(ucontext_t *);
 static void lx_restorecontext(ucontext_t *);
-#endif
 static caddr_t lx_sendsig_stack(int);
 static void lx_sendsig(int);
 #if defined(_SYSCALL32_IMPL)
@@ -303,19 +301,11 @@ struct brand_ops lx_brops = {
 	lx_sigcld_repost,		/* b_sigcld_repost */
 	lx_ptrace_issig_stop,		/* b_issig_stop */
 	lx_ptrace_sig_ignorable,	/* b_sig_ignorable */
-#if defined(__x86)
 	lx_savecontext,			/* b_savecontext */
-#else
-	NULL,				/* b_savecontext */
-#endif
 #if defined(_SYSCALL32_IMPL)
 	lx_savecontext32,		/* b_savecontext32 */
 #endif
-#if defined(__x86)
 	lx_restorecontext,		/* b_restorecontext */
-#else
-	NULL,				/* b_restorecontext */
-#endif
 	lx_sendsig_stack,		/* b_sendsig_stack */
 	lx_sendsig,			/* b_sendsig */
 	lx_setid_clear,			/* b_setid_clear */
@@ -688,7 +678,6 @@ lx_sendsig(int sig)
 	}
 }
 
-#if defined(__x86)
 /*
  * This hook runs prior to the context restoration, allowing us to take action
  * or modify the context before it is loaded.
@@ -755,6 +744,14 @@ lx_restorecontext(ucontext_t *ucp)
 			ucp->uc_mcontext.gregs[REG_GSBASE] = lwpd->br_lx_gsbase;
 		}
 	}
+#elif defined(__aarch64__)
+	/*
+	 * Linux code sets tpidr_el0 itself, and native code replaced it when
+	 * this LWP left Linux code.  Linux sigreturn does not restore it.
+	 */
+	if (flags & LX_UC_STACK_BRAND) {
+		ucp->uc_mcontext.gregs[REG_TP] = lwpd->br_lx_tpidr;
+	}
 #endif
 }
 
@@ -796,11 +793,16 @@ lx_savecontext(ucontext_t *ucp)
 
 	/*
 	 * If we might need to restart this system call, save that information
-	 * in the context:
+	 * in the context.  On arm64 the number is still in x8, but x0 has been
+	 * replaced by the return value, so the original x0 is saved instead.
 	 */
 	if (lwpd->br_stack_mode == LX_STACK_MODE_BRAND) {
+#if defined(__aarch64__)
+		ucp->uc_brand_data[2] = (void *)lwpd->br_syscall_args[0];
+#else
 		ucp->uc_brand_data[2] =
 		    (void *)(uintptr_t)lwpd->br_syscall_num;
+#endif
 		if (lwpd->br_syscall_restart) {
 			flags |= LX_UC_RESTART_SYSCALL;
 		}
@@ -810,7 +812,6 @@ lx_savecontext(ucontext_t *ucp)
 
 	ucp->uc_brand_data[0] = (void *)flags;
 }
-#endif /* __x86 */
 
 #if defined(_SYSCALL32_IMPL)
 static void

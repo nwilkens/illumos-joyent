@@ -15,10 +15,6 @@
 
 /*
  * LX brand arm64-specific routines.
- *
- * Entering Linux code (lx_runexe()) and handing system calls to the usermode
- * emulation library (lx_emulate_user()) fail.  Both need the brand data that
- * lx keeps in a ucontext_t, and the arm64 ucontext_t has no room for it.
  */
 
 #include <sys/types.h>
@@ -28,6 +24,11 @@
 #include <sys/klwp.h>
 #include <sys/brand.h>
 #include <sys/controlregs.h>
+#include <sys/privregs.h>
+#include <sys/stack.h>
+#include <sys/ucontext.h>
+#include <sys/watchpoint.h>
+#include <sys/sdt.h>
 #include <sys/lx_brand.h>
 #include <sys/lx_misc.h>
 
@@ -93,11 +94,28 @@ lx_ptrace_pokeuser(lx_lwp_data_t *lwpd, uintptr_t offset, void *uptr)
 	return (EIO);
 }
 
-/* ARGSUSED */
+extern int getsetcontext(int, void *);
+
+/*
+ * Load registers and repoint the stack and program counter.  This function is
+ * used by the B_JUMP_TO_LINUX brand system call to revector to a Linux
+ * entrypoint.  lx_restorecontext() sets the stack mode and the Linux thread
+ * pointer from the flags in the context.
+ */
 int
 lx_runexe(klwp_t *lwp, void *ucp)
 {
-	return (ENOTSUP);
+	lx_lwp_data_t *lwpd = lwptolxlwp(lwp);
+
+	VERIFY(lwpd->br_stack_mode == LX_STACK_MODE_NATIVE ||
+	    lwpd->br_stack_mode == LX_STACK_MODE_INIT);
+
+	/*
+	 * Preserve the thread pointer set and used by native illumos code.
+	 */
+	lwpd->br_ntv_tpidr = lx_tpidr_get(lwp);
+
+	return (getsetcontext(SETCONTEXT, ucp));
 }
 
 /*
@@ -135,9 +153,155 @@ lx_switch_to_native(klwp_t *lwp)
 		lx_tpidr_set(lwp, lwpd->br_ntv_tpidr);
 }
 
-/* ARGSUSED */
+/*
+ * Call frame for the usermode emulation handler:
+ *    lx_emulate(ucontext_t *ucp, int syscall_num, uintptr_t *args)
+ *
+ * old sp: --------------------------------------------------------------
+ *  |      - ucontext_t              (register state for emulation)
+ *  V      - uintptr_t[6]            (system call arguments array)
+ * new sp: --------------------------------------------------------------
+ *
+ * The arguments are passed in x0, x1 and x2.  The handler never returns, so
+ * the link register and frame pointer are zero.
+ */
 void
 lx_emulate_user(klwp_t *lwp, int syscall_num, uintptr_t *args)
 {
-	exit(CLD_KILLED, SIGSYS);
+	lx_lwp_data_t *lwpd = lwptolxlwp(lwp);
+	struct regs *rp = lwptoregs(lwp);
+	label_t lab;
+	uintptr_t uc_addr;
+	uintptr_t args_addr;
+	uintptr_t top;
+	/*
+	 * Variables used after on_fault() returns for a fault
+	 * must be volatile.
+	 */
+	volatile size_t frsz;
+	volatile uintptr_t sp;
+	volatile proc_t *p = lwptoproc(lwp);
+	volatile int watched;
+
+	/*
+	 * We should not be able to get here unless we are running Linux
+	 * code for a system call we cannot emulate in the kernel.
+	 */
+	VERIFY(lwpd->br_stack_mode == LX_STACK_MODE_BRAND);
+
+	frsz = SA(sizeof (ucontext_t)) + SA(6 * sizeof (uintptr_t));
+	VERIFY((frsz & (STACK_ALIGN - 1UL)) == 0);
+
+	if (lwpd->br_ntv_stack == lwpd->br_ntv_stack_current) {
+		/*
+		 * Nobody else is using the stack right now, so start at the
+		 * top.
+		 */
+		top = lwpd->br_ntv_stack_current;
+	} else {
+		top = lwpd->br_ntv_stack_current - STACK_RESERVE;
+	}
+	top = top & ~(STACK_ALIGN - 1);
+	sp = top - frsz;
+
+	uc_addr = top - SA(sizeof (ucontext_t));
+	args_addr = uc_addr - SA(6 * sizeof (uintptr_t));
+
+	watched = watch_disable_addr((caddr_t)sp, frsz, S_WRITE);
+
+	/*
+	 * Save the register state we preserved on the way into this brand
+	 * system call and drop it on the native stack.
+	 */
+	{
+		ucontext_t uc;
+
+		/*
+		 * We do not want to save the signal mask for an emulation
+		 * context.  Some emulated system calls alter the signal mask;
+		 * restoring it when the emulation is complete would clobber
+		 * those intentional side effects.
+		 */
+		savecontext(&uc, NULL);
+
+		if (on_fault(&lab)) {
+			goto badstack;
+		}
+
+		/*
+		 * Mark this as a system call emulation context:
+		 */
+		uc.uc_brand_data[0] = (void *)((uintptr_t)
+		    uc.uc_brand_data[0] | LX_UC_FRAME_IS_SYSCALL);
+
+		copyout_noerr(&uc, (void *)(uintptr_t)uc_addr, sizeof (uc));
+	}
+
+	DTRACE_PROBE3(oldcontext__set, klwp_t *, lwp,
+	    uintptr_t, lwp->lwp_oldcontext, uintptr_t, uc_addr);
+	lwp->lwp_oldcontext = (uintptr_t)uc_addr;
+
+	/*
+	 * Copy the system call arguments out to userland:
+	 */
+	copyout_noerr(args, (void *)(uintptr_t)args_addr,
+	    6 * sizeof (uintptr_t));
+
+	no_fault();
+	if (watched) {
+		watch_enable_addr((caddr_t)sp, frsz, S_WRITE);
+	}
+
+	/*
+	 * Pass the arguments to lx_emulate() in the appropriate registers.
+	 */
+	rp->r_x0 = uc_addr;
+	rp->r_x1 = syscall_num;
+	rp->r_x2 = args_addr;
+
+	/*
+	 * We set every register the handler sees, so post_syscall() must
+	 * leave them alone.
+	 */
+	lwp->lwp_eosys = JUSTRETURN;
+	curthread->t_post_sys = 1;
+	aston(curthread);
+
+	/*
+	 * Save the Linux thread pointer before native code replaces it.
+	 */
+	lwpd->br_lx_tpidr = lx_tpidr_get(lwp);
+
+	/*
+	 * Set stack pointer and return address to the usermode emulation
+	 * handler:
+	 */
+	lwpd->br_stack_mode = LX_STACK_MODE_NATIVE;
+	lx_lwp_set_native_stack_current(lwpd, sp);
+
+	/*
+	 * Divert execution, on our return, to the usermode emulation stack
+	 * and handler:
+	 */
+	rp->r_x29 = 0;
+	rp->r_x30 = 0;
+	rp->r_sp = sp;
+	rp->r_pc = ptolxproc(p)->l_handler;
+
+	lx_switch_to_native(lwp);
+
+	return;
+
+badstack:
+	no_fault();
+	if (watched) {
+		watch_enable_addr((caddr_t)sp, frsz, S_WRITE);
+	}
+
+#ifdef DEBUG
+	printf("lx_emulate_user: bad native stack cmd=%s, pid=%d, sp=0x%lx\n",
+	    PTOU(p)->u_comm, p->p_pid, sp);
+#endif
+
+	exit(CLD_KILLED, SIGSEGV);
 }
