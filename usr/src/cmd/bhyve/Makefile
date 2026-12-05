@@ -11,11 +11,13 @@
 
 #
 # Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include         $(SRC)/cmd/Makefile.cmd
 
-SUBDIRS = $(MACH64) test
+TEST_amd64 =	test
+SUBDIRS =	$(MACH64) $(TEST_$(MACH64))
 
 all :=          TARGET = all
 clean :=        TARGET = clean

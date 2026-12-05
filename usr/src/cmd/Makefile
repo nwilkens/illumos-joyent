@@ -512,6 +512,7 @@ $(HAVE_CLOSED_BINS)COMMON_SUBDIRS += sdpadm
 
 aarch64_SUBDIRS=	\
 	ahciem		\
+	bhyve		\
 	ficl		\
 	xhci
 
