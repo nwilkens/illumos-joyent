@@ -164,6 +164,7 @@ define	LWP_STATE		offsetof(struct _klwp, lwp_state)
 define	LWP_BRAND_SYSCALL	offsetof(struct _klwp, lwp_brand_syscall)
 define	LWP_EOSYS		offsetof(struct _klwp, lwp_eosys)
 define	NORMALRETURN		NORMALRETURN
+define	JUSTRETURN		JUSTRETURN
 define	LWP_PCB_TPIDR		offsetof(struct _klwp, lwp_pcb.pcb_tpidr)
 define	LWP_PCB_RUPDATE		offsetof(struct _klwp, lwp_pcb.pcb_rupdate)
 

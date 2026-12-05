@@ -267,25 +267,23 @@ SET_SIZE(from_lower_el_aarch32_error)
 
 	mov	x29, sp
 
-	/*
-	 * x24 holds the LWP's brand system call handler for "svc #0" from a
-	 * branded LWP, and is zero otherwise.  Such a call may come from
-	 * foreign code whose x9 is arbitrary, so neither the system call
-	 * number in x9 nor the fast trap bit is looked at until the handler
-	 * declines the call.
-	 */
 	and	w20, w1, #ESR_ISS_MASK	// w20 <- syscall number
-	mov	x24, xzr
 	cbnz	w20, 1f
-	THREADP(x10)
-	ldr	x10, [x10, #T_LWP]
-	ldr	x24, [x10, #LWP_BRAND_SYSCALL]
-	cbnz	x24, 2f
+
+	/*
+	 * An "svc #0" from an LWP with a brand system call handler goes to
+	 * the handler before x9 is looked at, as foreign code may leave
+	 * anything there.  Only x20 is used, and _fasttrap restores it.
+	 */
+	THREADP(x20)
+	ldr	x20, [x20, #T_LWP]
+	ldr	x20, [x20, #LWP_BRAND_SYSCALL]
+	cbnz	x20, _syscall_brand
 	mov	w20, w9
 
 	// XXXARM: #15/0x8000 needs to be symbolic
 1:	tbnz	w20, #15, _fasttrap	// if (w20 & 0x8000) goto _fasttrap
-2:	CPUP(x0)
+	CPUP(x0)
 
 	// cpu_stats.sys.syscall++
 	ldr	x9, [x0, #CPU_STATS_SYS_SYSCALL]
@@ -316,7 +314,6 @@ SET_SIZE(from_lower_el_aarch32_error)
 	cbnz	w9, _syscall_pre
 
 _syscall_invoke:
-	cbnz	x24, _syscall_brand
 	ldr	x1, =sysent
 	cmp	w20, #NSYSCALL
 	b.hs	_syscall_ill
@@ -342,7 +339,6 @@ _syscall_invoke:
 	mov	x22, x0
 	mov	x23, x1
 
-_syscall_after_brand:
 	// syscall_mstate(LMS_SYSTEM, LMS_USER);
 	mov	w0, #LMS_SYSTEM
 	mov	w1, #LMS_USER
@@ -353,23 +349,11 @@ _syscall_after_brand:
 	ldr	w9, [x21, #T_POST_SYS_AST]
 	cbnz	w9, _syscall_post
 
-	ldr	x2, [x21, #T_LWP]	// x2 <- lwp
-	cbz	x24, 3f
+	ldr	x2, [sp, #REGOFF_SPSR]
+	bic	x2, x2, #PSR_C
+	str	x2, [sp, #REGOFF_SPSR]
 
-	/*
-	 * The brand handler set every register it returns, and its process
-	 * does not expect the condition flags to change.  It may also have
-	 * left lwp_eosys at JUSTRETURN, which post_syscall() would otherwise
-	 * reset.
-	 */
-	mov	w10, #NORMALRETURN
-	strb	w10, [x2, #LWP_EOSYS]
-	b	4f
-3:
-	ldr	x9, [sp, #REGOFF_SPSR]
-	bic	x9, x9, #PSR_C
-	str	x9, [sp, #REGOFF_SPSR]
-4:
+	ldr	x2, [x21, #T_LWP]	// x2 <- lwp
 	mov	w10, #LWP_USER
 	strb	w10, [x2, #LWP_STATE]
 	stp	x22, x23, [sp, #REGOFF_X0]
@@ -421,27 +405,93 @@ _syscall_pre:
 	b	_syscall_invoke
 
 	/*
-	 * Run the LWP's brand system call handler.  T_SYSNUM is zero, so
-	 * pre_syscall() treated this as an indirect system call, and the
-	 * _syscall_pre path comes back here.  If the handler returns zero it
-	 * has handled the call and set the return registers in the frame.
-	 * Otherwise the LWP is running native code: take the number from x9
-	 * as for any "svc #0", run pre_syscall() again for that number if it
-	 * is still needed, and continue as a native system call.  Fast trap
-	 * numbers are above NSYSCALL and end up in _syscall_ill.
+	 * Run the brand system call handler in x20, with the same accounting
+	 * as a native system call.  As on x86, pre_syscall() is not run and
+	 * T_SYSNUM stays zero for a call the handler takes.  The handler sets
+	 * every register it returns, and the condition flags are left alone.
 	 */
 _syscall_brand:
-	blr	x24
-	cbnz	w0, 1f
+	CPUP(x0)
+	ldr	x9, [x0, #CPU_STATS_SYS_SYSCALL]
+	add	x9, x9, #1
+	str	x9, [x0, #CPU_STATS_SYS_SYSCALL]
+
+	THREADP(x21)
+	ldr	x1, [x21, #T_LWP]
+	mov	w10, #LWP_SYS
+	strb	w10, [x1, #LWP_STATE]
+	ldr	x9, [x1, #LWP_RU_SYSC]
+	add	x9, x9, #1
+	str	x9, [x1, #LWP_RU_SYSC]
+
+	msr	DAIFClr, #DAIF_SETCLEAR_IRQ
+
+	mov	w0, #LMS_USER
+	mov	w1, #LMS_SYSTEM
+	bl	syscall_mstate
+
+	blr	x20
+	cbnz	w0, _syscall_brand_native
+
+	ldr	x2, [x21, #T_LWP]
+	mov	w10, #JUSTRETURN
+	strb	w10, [x2, #LWP_EOSYS]
 	ldp	x22, x23, [sp, #REGOFF_X0]
-	b	_syscall_after_brand
-1:
-	mov	x24, xzr
+
+	mov	w0, #LMS_SYSTEM
+	mov	w1, #LMS_USER
+	bl	syscall_mstate
+
+	msr	DAIFSet, #DAIF_SETCLEAR_IRQ
+
+	ldr	w9, [x21, #T_POST_SYS_AST]
+	cbnz	w9, _syscall_post
+
+	ldr	x2, [x21, #T_LWP]
+	mov	w10, #NORMALRETURN
+	strb	w10, [x2, #LWP_EOSYS]
+	mov	w10, #LWP_USER
+	strb	w10, [x2, #LWP_STATE]
+
+	__RESTORE_REGS_EL0
+	eret
+
+	/*
+	 * The handler declined the call because the LWP is running native
+	 * code, so treat it as a native "svc #0" with the number in x9.
+	 */
+_syscall_brand_native:
 	ldr	w20, [sp, #REGOFF_X9]
+	tbnz	w20, #15, 1f
 	strh	w20, [x21, #T_SYSNUM]
 	ldrb	w9, [x21, #T_PRE_SYS]
 	cbnz	w9, _syscall_pre
 	b	_syscall_invoke
+1:
+	/*
+	 * A fast trap.  Undo the system call state and reload the registers
+	 * used since entry, as _fasttrap does not restore them.
+	 */
+	mov	w0, #LMS_SYSTEM
+	mov	w1, #LMS_USER
+	bl	syscall_mstate
+
+	msr	DAIFSet, #DAIF_SETCLEAR_IRQ
+
+	ldr	x1, [x21, #T_LWP]
+	mov	w10, #LWP_USER
+	strb	w10, [x1, #LWP_STATE]
+
+	ldp	x4, x5, [sp, #REGOFF_X4]
+	ldp	x6, x7, [sp, #REGOFF_X6]
+	ldp	x8, x9, [sp, #REGOFF_X8]
+	ldp	x10, x11, [sp, #REGOFF_X10]
+	ldp	x12, x13, [sp, #REGOFF_X12]
+	ldp	x14, x15, [sp, #REGOFF_X14]
+	ldp	x16, x17, [sp, #REGOFF_X16]
+	ldr	x18, [sp, #REGOFF_X18]
+	ldr	x21, [sp, #REGOFF_X21]
+	b	_fasttrap
 
 _syscall_ill:
 	bl	nosys
