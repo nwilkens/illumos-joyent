@@ -441,6 +441,10 @@ lx_helper_clone(int64_t *rval, int flags, void *ptidp, void *tls, void *ctidp)
 
 	if (!(flags & LX_CLONE_THREAD)) {
 		lproc->l_signal = signo;
+#if defined(__aarch64__)
+		if (flags & LX_CLONE_SETTLS)
+			lwpd->br_lx_tpidr = (uintptr_t)tls;
+#endif
 	} else {
 		if (flags & LX_CLONE_SETTLS) {
 #if defined(__x86)
