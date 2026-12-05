@@ -23,6 +23,7 @@
  * Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2016 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -39,6 +40,7 @@
 #include <sys/lx_misc.h>
 #include <sys/lx_syscall.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 
 #if defined(_ILP32)
 long
@@ -104,6 +106,39 @@ lx_sendfile(uintptr_t p1, uintptr_t p2, uintptr_t p3, uintptr_t p4)
 }
 #endif
 
+#define	LX_SENDFILE_COPYSZ	4096
+
+/*
+ * sendfilev() refuses files that report a size of zero, such as those in
+ * /proc, which Linux sends like any other file.  Copy those with pread() and
+ * write().  As with sendfilev(), an error after some data was written is not
+ * returned.
+ */
+static int
+lx_sendfile_copy(int outfd, int infd, off64_t off, size_t sz, size_t *xferred)
+{
+	char buf[LX_SENDFILE_COPYSZ];
+
+	while (*xferred < sz) {
+		size_t len = MIN(sz - *xferred, sizeof (buf));
+		ssize_t r, w;
+
+		r = pread64(infd, buf, len, off + *xferred);
+		if (r == 0)
+			break;
+		if (r < 0)
+			return (*xferred > 0 ? 0 : errno);
+		w = write(outfd, buf, r);
+		if (w < 0)
+			return (*xferred > 0 ? 0 : errno);
+		*xferred += w;
+		if (w < r)
+			break;
+	}
+
+	return (0);
+}
+
 long
 lx_sendfile64(uintptr_t p1, uintptr_t p2, uintptr_t p3, uintptr_t p4)
 {
@@ -145,7 +180,10 @@ lx_sendfile64(uintptr_t p1, uintptr_t p2, uintptr_t p3, uintptr_t p4)
 	if (error == EINVAL) {
 		struct stat stat;
 		if (fstat((int)p2, &stat) == 0) {
-			if (off >= stat.st_size) {
+			if (S_ISREG(stat.st_mode) && stat.st_size == 0) {
+				error = lx_sendfile_copy((int)p1, (int)p2, off,
+				    sz, &xferred);
+			} else if (off >= stat.st_size) {
 				error = 0;
 			}
 		}
