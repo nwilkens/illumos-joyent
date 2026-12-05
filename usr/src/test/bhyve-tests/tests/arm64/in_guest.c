@@ -35,6 +35,7 @@
 
 #include "in_guest.h"
 #include "payload_vectors.h"
+#include "payload_vgic.h"
 
 static struct vmctx *test_vmctx;
 static const char *test_name;
@@ -298,6 +299,15 @@ test_get_stat(struct vcpu *vcpu, const char *desc)
 			return (stats[i]);
 	}
 	test_fail_msg("no statistic \"%s\"\n", desc);
+}
+
+/* Give the VM the vGIC that payload_vgic.h describes. */
+void
+test_attach_vgic(struct vmctx *ctx)
+{
+	if (vm_attach_vgic(ctx, GICD_BASE, GICD_SIZE, GICR_BASE,
+	    GICR_SIZE) != 0)
+		test_fail_errno(errno, "Could not attach the vGIC");
 }
 
 static void

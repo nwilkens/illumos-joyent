@@ -29,7 +29,14 @@ PROG =	mmio_hvc \
 	smccc \
 	vtimer_poll \
 	ptimer_poll \
-	vtimer_wfi
+	vtimer_wfi \
+	vgic_timer \
+	vgic_spi_kick \
+	vgic_priority \
+	vgic_wfi_wake \
+	vgic_isolation \
+	vgic_range \
+	vgic_icc_traps
 
 PAYLOADS = $(PROG)
 
@@ -56,6 +63,8 @@ ASFLAGS64 +=	-D_ASM
 
 $(PROG) :=	LDLIBS += -lvmmapi
 suspend_spin :=	LDLIBS += -lpthread
+vgic_spi_kick :=	LDLIBS += -lpthread
+vgic_wfi_wake :=	LDLIBS += -lpthread
 
 all: $(PROG)
 

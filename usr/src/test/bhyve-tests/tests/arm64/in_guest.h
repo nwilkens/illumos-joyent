@@ -68,6 +68,7 @@ void test_check_exception(struct vcpu *, const struct vm_exit *, uint16_t,
     const exc_expect_t *);
 uint16_t test_run_to_hvc(struct vcpu *, struct vm_entry *, struct vm_exit *);
 uint64_t test_get_stat(struct vcpu *, const char *);
+void test_attach_vgic(struct vmctx *);
 void test_timeout(uint_t);
 
 void ventry_fulfill_mmio(const struct vm_exit *, struct vm_entry *, uint64_t);
