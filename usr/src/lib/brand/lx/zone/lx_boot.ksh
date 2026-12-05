@@ -24,6 +24,7 @@
 # Copyright 2017 ASS-Einrichtungssysteme GmbH, Inc.
 # Copyright 2019 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2020 Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 # lx boot script.
 #
@@ -42,6 +43,8 @@ arch=`uname -p`
 if [ "$arch" = "i386" ]; then
 	ARCH32=i86
         ARCH64=amd64
+elif [ "$arch" = "aarch64" ]; then
+        ARCH64=aarch64
 else
         echo "Unsupported architecture: $arch"
         exit 2

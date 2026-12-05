@@ -23,6 +23,7 @@
 # Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
 # Copyright 2020 Joyent, Inc.
 # Copyright 2017 ASS-Einrichtungssysteme GmbH, Inc.  All rights reserved.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 PROGS =	lx_boot lx_install lx_uninstall prestate poststate statechange
@@ -50,14 +51,30 @@ $(POFILE): $(POFILES)
 
 _msg: $(MSGDOMAINPOFILE)
 
-install: $(PROGS) $(ROOTXMLDOCS) $(ROOTTEMPLATES) $(ROOTPROGS)
-	mkdir -p $(ROOT)/usr/lib/brand/lx/ld/64
-	crle -c $(ROOT)/usr/lib/brand/lx/ld/ld.config \
+LDCONFIG32 =	$(ROOT)/usr/lib/brand/lx/ld/ld.config
+LDCONFIG64 =	$(ROOT)/usr/lib/brand/lx/ld/64/ld.config
+
+CRLE32 =	crle -c $(LDCONFIG32) \
 		-l /native/lib:/native/usr/lib \
 		-s /native/lib/secure:/native/usr/lib/secure
-	crle -64 -c $(ROOT)/usr/lib/brand/lx/ld/64/ld.config \
+$(AARCH64_BLD)CRLE32 =	:
+
+#
+# crle(1) runs on the build machine and stamps its own machine type into the
+# file.  The 64-bit layout is the same on aarch64, so set Rtc_id id_machine
+# (offset 6) to EM_AARCH64.
+#
+CRLE64_MACH =	:
+$(AARCH64_BLD)CRLE64_MACH = printf '\267' | \
+		dd of=$(LDCONFIG64) bs=1 seek=6 count=1 conv=notrunc
+
+install: $(PROGS) $(ROOTXMLDOCS) $(ROOTTEMPLATES) $(ROOTPROGS)
+	mkdir -p $(ROOT)/usr/lib/brand/lx/ld/64
+	$(CRLE32)
+	crle -64 -c $(LDCONFIG64) \
 		-l /native/lib/64:/native/usr/lib/64 \
 		-s /native/lib/secure/64:/native/usr/lib/secure/64
+	$(CRLE64_MACH)
 
 lint:
 
