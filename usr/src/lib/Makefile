@@ -32,6 +32,7 @@
 # Copyright 2020 Joyent, Inc.
 # Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2022 Garrett D'Amore
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include ../Makefile.master
@@ -313,7 +314,8 @@ sparc_SUBDIRS=		\
 aarch64_SUBDIRS=	\
 	lib9p		\
 	libfdisk	\
-	libsaveargs
+	libsaveargs	\
+	libvmmapi
 
 JAVA_SUBDIRS =		\
 	libadt_jni	\
@@ -534,7 +536,8 @@ i386_HDRSUBDIRS=	\
 aarch64_HDRSUBDIRS=	\
 	lib9p		\
 	libfdisk	\
-	libsaveargs
+	libsaveargs	\
+	libvmmapi
 
 sparc_HDRSUBDIRS=	\
 	libds		\

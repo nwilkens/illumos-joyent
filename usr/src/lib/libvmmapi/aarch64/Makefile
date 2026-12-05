@@ -11,11 +11,31 @@
 
 #
 # Copyright 2013 Pluribus Networks Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
-include ../Makefile.com
+#
+# The arm64 library is built from the sources in this directory alone; the
+# x86 library in ../common does not apply.
+#
+
+LIBRARY		= libvmmapi.a
+VERS		= .1
+OBJECTS		= vmmapi.o
+
+include ../../Makefile.lib
+include ../../Makefile.rootfs
 include ../../Makefile.lib.64
 
-CPPFLAGS += -I$(COMPAT)/bhyve/amd64 -I$(CONTRIB)/bhyve/amd64
+SRCDIR		= .
+LIBS		= $(DYNLIB)
+CPPFLAGS	+= -I$(SRC)/uts/aarch64
+LDLIBS		+= -lc
 
-install: all $(ROOTLIBS) $(ROOTLINKS) $(ROOTLINT64)
+.KEEP_STATE:
+
+all: $(LIBS)
+
+install: all $(ROOTLIBS) $(ROOTLINKS)
+
+include ../../Makefile.targ

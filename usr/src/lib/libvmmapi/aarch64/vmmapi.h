@@ -1,0 +1,74 @@
+/*
+ * This file and its contents are supplied under the terms of the
+ * Common Development and Distribution License ("CDDL"), version 1.0.
+ * You may only use this file in accordance with the terms of version
+ * 1.0 of the CDDL.
+ *
+ * A full copy of the text of the CDDL should have accompanied this
+ * source.  A copy of the CDDL is also available via the Internet at
+ * http://www.illumos.org/license/CDDL.
+ */
+
+/*
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
+
+#ifndef _VMMAPI_H_
+#define	_VMMAPI_H_
+
+/*
+ * The arm64 subset of libvmmapi.  Names and calling conventions follow the
+ * x86 library where the operation exists on both.
+ */
+
+#include <sys/types.h>
+#include <sys/vmm.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct vcpu;
+struct vmctx;
+
+int	vm_create(const char *name, uint64_t flags);
+struct vmctx *vm_open(const char *name);
+void	vm_close(struct vmctx *ctx);
+void	vm_destroy(struct vmctx *ctx);
+const char *vm_get_name(struct vmctx *ctx);
+int	vm_get_device_fd(struct vmctx *ctx);
+
+struct vcpu *vm_vcpu_open(struct vmctx *ctx, int vcpuid);
+void	vm_vcpu_close(struct vcpu *vcpu);
+int	vcpu_id(struct vcpu *vcpu);
+struct vmctx *vcpu_ctx(struct vcpu *vcpu);
+
+int	vm_alloc_memseg(struct vmctx *ctx, int segid, size_t len,
+    const char *name);
+int	vm_get_memseg(struct vmctx *ctx, int segid, size_t *lenp, char *name,
+    size_t namesiz);
+int	vm_mmap_memseg(struct vmctx *ctx, uint64_t gpa, int segid, off_t off,
+    size_t len, int prot);
+int	vm_munmap_memseg(struct vmctx *ctx, uint64_t gpa, size_t len);
+int	vm_get_devmem_offset(struct vmctx *ctx, int segid, off_t *mapoff);
+
+/*
+ * Guest RAM: one system memory segment mapped at gpa, and mapped into this
+ * process so vm_map_gpa() can reach it.
+ */
+int	vm_setup_memory(struct vmctx *ctx, uint64_t gpa, size_t len);
+void	*vm_map_gpa(struct vmctx *ctx, uint64_t gpa, size_t len);
+
+int	vm_set_register(struct vcpu *vcpu, int reg, uint64_t val);
+int	vm_get_register(struct vcpu *vcpu, int reg, uint64_t *retval);
+int	vm_activate_cpu(struct vcpu *vcpu);
+int	vm_run(struct vcpu *vcpu, const struct vm_entry *entry,
+    struct vm_exit *exit);
+int	vm_suspend(struct vmctx *ctx, enum vm_suspend_how how);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* _VMMAPI_H_ */

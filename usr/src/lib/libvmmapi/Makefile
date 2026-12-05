@@ -11,13 +11,16 @@
 
 #
 # Copyright 2013 Pluribus Networks Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include		../Makefile.lib
 
 HDRS =		vmmapi.h
 
-HDRDIR =	common
+i386_HDRDIR =	common
+aarch64_HDRDIR = aarch64
+HDRDIR =	$($(MACH)_HDRDIR)
 
 CHECKHDRS =
 
