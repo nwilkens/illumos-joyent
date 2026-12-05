@@ -42,8 +42,14 @@
  * is not held while commands are issued; sd_refs counts the operations in
  * progress so that smmu_dom_destroy() can wait for them.  An I/O address
  * goes back to the arena only after the SMMU has been told to forget its
- * translation, and every allocation is followed by a page that is never
- * mapped.
+ * translation, and every allocation of more than one page is followed by a
+ * page that is never mapped.
+ *
+ * A domain is limited in how much it can have mapped at once, in how many
+ * mappings, and in how many tables.  By default that is as many bytes as
+ * the machine has memory, one mapping for every 16 pages of it, and the
+ * tables that takes.  smmu_dom_maxbytes and smmu_dom_maxmaps, when set,
+ * replace the first two for domains created afterwards.
  *
  * Translation works on whole pages.  A buffer that does not start or end on
  * a page boundary shares its first or last page with whatever else is in
@@ -60,6 +66,7 @@
 #include <sys/smmu_impl.h>
 #include <sys/sunddi.h>
 #include <sys/sysmacros.h>
+#include <sys/systm.h>
 
 static int
 smmu_map_cmp(const void *a, const void *b)
@@ -96,6 +103,18 @@ smmu_dom_cd_init(smmu_domain_t *dom)
 	smmu_sync_stores();
 }
 
+uint64_t smmu_dom_maxbytes = 0;
+uint64_t smmu_dom_maxmaps = 0;
+
+static boolean_t
+smmu_dom_span_ok(uint64_t base, uint64_t len)
+{
+	return (base != 0 && len != 0 &&
+	    ((base | len) & SMMU_PT_PAGEMASK) == 0 &&
+	    base < (1ULL << SMMU_PT_IAS) &&
+	    len <= (1ULL << SMMU_PT_IAS) - base);
+}
+
 /*
  * Create a domain whose I/O addresses are allocated from [base, base + len).
  */
@@ -123,11 +142,8 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 		return (ENOTSUP);
 	}
 
-	if (base == 0 || len == 0 || ((base | len) & SMMU_PT_PAGEMASK) != 0 ||
-	    base >= (1ULL << SMMU_PT_IAS) ||
-	    len > (1ULL << SMMU_PT_IAS) - base) {
+	if (!smmu_dom_span_ok(base, len))
 		return (EINVAL);
-	}
 
 	if ((asid = id_alloc_nosleep(sc->smmu_asids)) == -1)
 		return (ENOSPC);
@@ -135,10 +151,13 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 	dom = kmem_zalloc(sizeof (*dom), KM_SLEEP);
 	dom->sd_sc = sc;
 	dom->sd_asid = (uint16_t)asid;
-	dom->sd_base = base;
-	dom->sd_len = len;
-	dom->sd_maxmaps = SMMU_DOM_MAXMAPS;
-	dom->sd_maxbytes = SMMU_DOM_MAXBYTES;
+	dom->sd_span[0].ss_base = base;
+	dom->sd_span[0].ss_len = len;
+	dom->sd_nspans = 1;
+	dom->sd_maxbytes = (smmu_dom_maxbytes != 0) ? smmu_dom_maxbytes :
+	    ptob((uint64_t)physmem);
+	dom->sd_maxmaps = (smmu_dom_maxmaps != 0) ? smmu_dom_maxmaps :
+	    MAX(SMMU_DOM_MINMAPS, physmem / 16);
 	mutex_init(&dom->sd_lock, NULL, MUTEX_DRIVER, NULL);
 	cv_init(&dom->sd_cv, NULL, CV_DRIVER, NULL);
 
@@ -149,6 +168,9 @@ smmu_dom_create(smmu_t *sc, uint64_t base, uint64_t len, smmu_domain_t **domp)
 	    &dom->sd_cd)) != 0) {
 		goto fail_pt;
 	}
+	/* Two tables for each 2MB that can be mapped. */
+	dom->sd_pt.spt_maxtables = MIN(MAX(SMMU_DOM_MAXTABLES,
+	    dom->sd_maxbytes >> 20), UINT_MAX);
 	smmu_pt_reserve(&dom->sd_pt);
 	smmu_dom_cd_init(dom);
 
@@ -173,6 +195,35 @@ fail_lock:
 	kmem_free(dom, sizeof (*dom));
 	id_free(sc->smmu_asids, asid);
 	return (err);
+}
+
+/*
+ * Add [base, base + len), which is above the ranges the domain has, to its
+ * I/O addresses.  Mappings go there when their constraints allow it, which
+ * leaves the low addresses to those that need them.
+ */
+int
+smmu_dom_add_span(smmu_domain_t *dom, uint64_t base, uint64_t len)
+{
+	const smmu_span_t *last = &dom->sd_span[dom->sd_nspans - 1];
+
+	if (!smmu_dom_span_ok(base, len) ||
+	    base < last->ss_base + last->ss_len) {
+		return (EINVAL);
+	}
+	if (dom->sd_nspans == SMMU_DOM_MAXSPANS)
+		return (ENOSPC);
+
+	if (vmem_add(dom->sd_arena, (void *)base, len, VM_SLEEP) == NULL)
+		return (ENOMEM);
+
+	mutex_enter(&dom->sd_lock);
+	dom->sd_span[dom->sd_nspans].ss_base = base;
+	dom->sd_span[dom->sd_nspans].ss_len = len;
+	dom->sd_nspans++;
+	mutex_exit(&dom->sd_lock);
+
+	return (0);
 }
 
 /*
@@ -346,51 +397,42 @@ smmu_dom_destroy(smmu_domain_t *dom)
 
 /*
  * Keep [base, base + len) out of the I/O addresses that smmu_dom_map() hands
- * out.  The part outside the domain's arena needs nothing done.  *mp is the
- * record of the reservation, or NULL if there was nothing to reserve.
+ * out.  The parts outside the domain's ranges need nothing done.  A
+ * reservation lasts as long as the domain.
  */
-static int
-smmu_dom_reserve_impl(smmu_domain_t *dom, uint64_t base, uint64_t len,
-    smmu_map_t **mp)
+int
+smmu_dom_reserve(smmu_domain_t *dom, uint64_t base, uint64_t len)
 {
-	uint64_t first, end;
-	smmu_map_t *m;
-
-	*mp = NULL;
 	if (len == 0 || ((base | len) & SMMU_PT_PAGEMASK) != 0 ||
 	    len > UINT64_MAX - base) {
 		return (EINVAL);
 	}
 
-	first = MAX(base, dom->sd_base);
-	end = MIN(base + len, dom->sd_base + dom->sd_len);
-	if (first >= end)
-		return (0);
+	for (uint_t i = 0; i < dom->sd_nspans; i++) {
+		const smmu_span_t *ss = &dom->sd_span[i];
+		uint64_t first = MAX(base, ss->ss_base);
+		uint64_t end = MIN(base + len, ss->ss_base + ss->ss_len);
+		smmu_map_t *m;
 
-	m = kmem_zalloc(sizeof (*m), KM_SLEEP);
-	m->sm_iova = first;
-	m->sm_len = end - first;
+		if (first >= end)
+			continue;
 
-	if (vmem_xalloc(dom->sd_arena, m->sm_len, SMMU_PT_PAGESIZE, 0, 0,
-	    (void *)first, (void *)end, VM_NOSLEEP) == NULL) {
-		kmem_free(m, sizeof (*m));
-		return (EBUSY);
+		m = kmem_zalloc(sizeof (*m), KM_SLEEP);
+		m->sm_iova = first;
+		m->sm_len = end - first;
+
+		if (vmem_xalloc(dom->sd_arena, m->sm_len, SMMU_PT_PAGESIZE, 0,
+		    0, (void *)first, (void *)end, VM_NOSLEEP) == NULL) {
+			kmem_free(m, sizeof (*m));
+			return (EBUSY);
+		}
+
+		mutex_enter(&dom->sd_lock);
+		list_insert_tail(&dom->sd_resv, m);
+		mutex_exit(&dom->sd_lock);
 	}
 
-	mutex_enter(&dom->sd_lock);
-	list_insert_tail(&dom->sd_resv, m);
-	mutex_exit(&dom->sd_lock);
-
-	*mp = m;
 	return (0);
-}
-
-int
-smmu_dom_reserve(smmu_domain_t *dom, uint64_t base, uint64_t len)
-{
-	smmu_map_t *m;
-
-	return (smmu_dom_reserve_impl(dom, base, len, &m));
 }
 
 /*
@@ -402,22 +444,14 @@ int
 smmu_dom_map_identity(smmu_domain_t *dom, uint64_t pa, uint64_t len,
     smmu_prot_t prot)
 {
-	smmu_map_t *m;
 	int err;
 
-	if ((err = smmu_dom_reserve_impl(dom, pa, len, &m)) != 0)
+	if ((err = smmu_dom_reserve(dom, pa, len)) != 0)
 		return (err);
 
 	mutex_enter(&dom->sd_lock);
 	err = smmu_pt_map(&dom->sd_pt, pa, pa, len, prot | SMMU_PROT_BLOCK);
-	if (err != 0 && m != NULL)
-		list_remove(&dom->sd_resv, m);
 	mutex_exit(&dom->sd_lock);
-
-	if (err != 0 && m != NULL) {
-		vmem_xfree(dom->sd_arena, (void *)m->sm_iova, m->sm_len);
-		kmem_free(m, sizeof (*m));
-	}
 
 	return (err);
 }
@@ -440,11 +474,14 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
     uint_t ncookies, uint64_t cpu_off, smmu_prot_t prot,
     const smmu_iova_req_t *req, uint64_t *iovap)
 {
+	const smmu_span_t *hi = &dom->sd_span[dom->sd_nspans - 1];
 	uint64_t align = SMMU_PT_PAGESIZE, nocross = 0;
-	uint64_t minaddr = 0, maxaddr = 0, size, off, len = 0, done = 0;
+	uint64_t minaddr = dom->sd_span[0].ss_base;
+	uint64_t maxaddr = hi->ss_base + hi->ss_len;
+	uint64_t size, guard, off, len = 0, done = 0;
 	uint64_t run_pa = 0, run_len = 0, prev_end = 0;
 	smmu_map_t *m;
-	void *va;
+	void *va = NULL;
 	int err;
 
 	if (ncookies == 0 || (prot & ~(SMMU_PROT_READ | SMMU_PROT_WRITE |
@@ -456,7 +493,7 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 		uint64_t pa = cookies[i].dmac_laddress + cpu_off;
 		uint64_t clen = cookies[i].dmac_size;
 
-		if (clen == 0 || clen > SMMU_DOM_MAXBYTES - len ||
+		if (clen == 0 || clen > SMMU_DOM_MAXBIND - len ||
 		    clen > UINT64_MAX - pa || (i != 0 && pa != prev_end &&
 		    ((pa | prev_end) & SMMU_PT_PAGEMASK) != 0)) {
 			return (EINVAL);
@@ -466,6 +503,13 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 	}
 	off = (cookies[0].dmac_laddress + cpu_off) & SMMU_PT_PAGEMASK;
 	size = P2ROUNDUP(off + len, SMMU_PT_PAGESIZE);
+
+	/*
+	 * The page after a mapping stays allocated and unmapped, so that a
+	 * device that runs off the end faults.  A mapping of one page does
+	 * without, as the page would double what it takes.
+	 */
+	guard = (size == SMMU_PT_PAGESIZE) ? 0 : SMMU_PT_PAGESIZE;
 
 	if (req != NULL) {
 		if (req->sir_align != 0)
@@ -479,26 +523,20 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 		if (!ISP2(align) || !ISP2(nocross) ||
 		    (align > SMMU_PT_PAGESIZE && off != 0) ||
 		    (nocross != 0 && (nocross < align ||
-		    nocross < size + SMMU_PT_PAGESIZE)) ||
+		    nocross < size + guard)) ||
 		    (req->sir_maxaddr != 0 &&
 		    req->sir_maxaddr < req->sir_minaddr)) {
 			return (EINVAL);
 		}
 
 		/* The guard page may lie beyond sir_maxaddr. */
-		if (req->sir_minaddr != 0 || req->sir_maxaddr != 0) {
-			minaddr = MAX(req->sir_minaddr, dom->sd_base);
-			maxaddr = dom->sd_base + dom->sd_len;
-			if (req->sir_maxaddr != 0 && req->sir_maxaddr <
-			    maxaddr - 1 - SMMU_PT_PAGESIZE) {
-				maxaddr = req->sir_maxaddr + 1 +
-				    SMMU_PT_PAGESIZE;
-			}
-			if (maxaddr <= minaddr ||
-			    maxaddr - minaddr < size + SMMU_PT_PAGESIZE) {
-				return (ENOSPC);
-			}
+		minaddr = MAX(minaddr, req->sir_minaddr);
+		if (req->sir_maxaddr != 0 &&
+		    req->sir_maxaddr < maxaddr - 1 - guard) {
+			maxaddr = req->sir_maxaddr + 1 + guard;
 		}
+		if (maxaddr <= minaddr || maxaddr - minaddr < size + guard)
+			return (ENOSPC);
 	}
 
 	if ((err = smmu_dom_hold(dom)) != 0)
@@ -512,9 +550,17 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 		return (ENOMEM);
 	}
 
-	/* The extra page is the guard: it stays allocated and unmapped. */
-	va = vmem_xalloc(dom->sd_arena, size + SMMU_PT_PAGESIZE, align, 0,
-	    nocross, (void *)minaddr, (void *)maxaddr, VM_NOSLEEP);
+	/* The highest range first, if the mapping can be there. */
+	if (dom->sd_nspans > 1 && maxaddr > hi->ss_base &&
+	    maxaddr - MAX(minaddr, hi->ss_base) >= size + guard) {
+		va = vmem_xalloc(dom->sd_arena, size + guard, align, 0,
+		    nocross, (void *)MAX(minaddr, hi->ss_base),
+		    (void *)maxaddr, VM_NOSLEEP);
+	}
+	if (va == NULL) {
+		va = vmem_xalloc(dom->sd_arena, size + guard, align, 0,
+		    nocross, (void *)minaddr, (void *)maxaddr, VM_NOSLEEP);
+	}
 	if (va == NULL) {
 		kmem_free(m, sizeof (*m));
 		smmu_dom_rele(dom);
@@ -524,6 +570,7 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 	m->sm_len = size;
 	m->sm_off = off;
 	m->sm_reqlen = len;
+	m->sm_guard = guard;
 
 	mutex_enter(&dom->sd_lock);
 	if (dom->sd_nmaps >= dom->sd_maxmaps ||
@@ -577,7 +624,7 @@ smmu_dom_map_cookies(smmu_domain_t *dom, const ddi_dma_cookie_t *cookies,
 		*iovap = m->sm_iova + off;
 	} else if (done == 0 || smmu_dom_invalidate(dom, m->sm_iova,
 	    done / SMMU_PT_PAGESIZE, 0) == 0) {
-		vmem_xfree(dom->sd_arena, va, size + SMMU_PT_PAGESIZE);
+		vmem_xfree(dom->sd_arena, va, size + guard);
 		kmem_free(m, sizeof (*m));
 	} else {
 		m->sm_unmapped = B_TRUE;
@@ -653,8 +700,7 @@ smmu_dom_unmap(smmu_domain_t *dom, uint64_t iova, uint64_t len,
 	dom->sd_mapped -= m->sm_len;
 	mutex_exit(&dom->sd_lock);
 
-	vmem_xfree(dom->sd_arena, (void *)m->sm_iova,
-	    m->sm_len + SMMU_PT_PAGESIZE);
+	vmem_xfree(dom->sd_arena, (void *)m->sm_iova, m->sm_len + m->sm_guard);
 	kmem_free(m, sizeof (*m));
 	smmu_dom_rele(dom);
 	return (0);

@@ -22,11 +22,14 @@
  * "set smmu_stage1=f/1/0/0".  Each one gets a translation domain of its own
  * in which the reserved memory ranges that the IORT gives for its stream and
  * the MSI doorbell of the ITS that the IORT routes it to are mapped 1:1, and
- * nothing else is mapped.  A function on the list never does DMA
- * untranslated: its stream aborts from the moment its SMMU is enabled until
- * its domain is ready, and if anything prevents that it goes on aborting and
- * its DMA handles cannot be allocated.  If the list is not exactly of that
- * form, or is too long, no SMMU is enabled at all.
+ * nothing else is mapped.  Its I/O addresses come from below 4GB for DMA
+ * handles that need that and from above 16GB otherwise.  The memory windows
+ * of its root complex are left out, as a transaction to an address in them
+ * is routed by a bridge and never reaches the SMMU.  A function on the list
+ * never does DMA untranslated: its stream aborts from the moment its SMMU is
+ * enabled until its domain is ready, and if anything prevents that it goes
+ * on aborting and its DMA handles cannot be allocated.  If the list is not
+ * exactly of that form, or is too long, no SMMU is enabled at all.
  *
  * smmu_ats (boot property, default absent).  When "1", ATS is turned on for
  * each of those functions that has the capability, where the SMMU and the
@@ -54,6 +57,8 @@
 /* I/O addresses handed out to a translated stream. */
 #define	SMMU_DEV_IOVA_BASE	0x10000000ULL
 #define	SMMU_DEV_IOVA_END	0xa0000000ULL
+#define	SMMU_DEV_IOVA_HI_BASE	0x400000000ULL
+#define	SMMU_DEV_IOVA_HI_END	(1ULL << SMMU_PT_IAS)
 
 /* The 64KB frame of an ITS that holds GITS_TRANSLATER. */
 #define	SMMU_ITS_FRAME		0x10000ULL
@@ -196,9 +201,8 @@ smmu_dev_ats_cap(dev_info_t *rcdip, uint16_t bdf)
  */
 static boolean_t
 smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
-    dev_info_t **rcdipp, uint16_t *capp)
+    dev_info_t *rcdip, uint16_t *capp)
 {
-	smmu_dev_rc_t rc = { .sdr_segment = segment };
 	const acpidev_iort_stream_t *st;
 	boolean_t rc_ats = B_FALSE;
 
@@ -219,29 +223,87 @@ smmu_dev_ats_wanted(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid,
 		return (B_FALSE);
 	}
 
+	if ((*capp = smmu_dev_ats_cap(rcdip, bdf)) == 0) {
+		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: no ATS: the "
+		    "device has no ATS capability", sid);
+		return (B_FALSE);
+	}
+
+	return (B_TRUE);
+}
+
+/*
+ * The root complex of a segment, attached: configuration space is reached
+ * through it, and it may not have attached yet.
+ */
+static dev_info_t *
+smmu_dev_rc(uint32_t segment)
+{
+	smmu_dev_rc_t rc = { .sdr_segment = segment };
+
 	ndi_devi_enter(ddi_root_node());
 	ddi_walk_devs(ddi_get_child(ddi_root_node()), smmu_dev_find_rc, &rc);
 	ndi_devi_exit(ddi_root_node());
 
-	/*
-	 * Configuration space is reached through the root complex, which
-	 * may not have attached yet.
-	 */
 	if (rc.sdr_dip != NULL && !i_ddi_devi_attached(rc.sdr_dip) &&
 	    i_ddi_attach_node_hierarchy(rc.sdr_dip) != DDI_SUCCESS) {
-		rc.sdr_dip = NULL;
+		return (NULL);
 	}
 
-	if (rc.sdr_dip == NULL ||
-	    (*capp = smmu_dev_ats_cap(rc.sdr_dip, bdf)) == 0) {
-		dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: no ATS: %s", sid,
-		    rc.sdr_dip == NULL ? "its root complex did not attach" :
-		    "the device has no ATS capability");
-		return (B_FALSE);
+	return (rc.sdr_dip);
+}
+
+/*
+ * Keep the memory windows of a root complex, as its "ranges" property has
+ * them, out of a domain's I/O addresses.
+ */
+static int
+smmu_dev_windows(smmu_domain_t *dom, dev_info_t *rcdip, uint_t *nwinp)
+{
+	uint_t ncells, pac, stride;
+	int *cells, err = 0;
+
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, rcdip, DDI_PROP_DONTPASS,
+	    "#address-cells", 0) != 3 ||
+	    ddi_prop_get_int(DDI_DEV_T_ANY, rcdip, DDI_PROP_DONTPASS,
+	    "#size-cells", 0) != 2) {
+		return (EINVAL);
+	}
+	pac = ddi_prop_get_int(DDI_DEV_T_ANY, ddi_get_parent(rcdip),
+	    DDI_PROP_DONTPASS, "#address-cells", 2);
+	if (pac != 1 && pac != 2)
+		return (EINVAL);
+	stride = 3 + pac + 2;
+
+	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, rcdip, DDI_PROP_DONTPASS,
+	    "ranges", &cells, &ncells) != DDI_PROP_SUCCESS) {
+		return (ENOENT);
 	}
 
-	*rcdipp = rc.sdr_dip;
-	return (B_TRUE);
+	*nwinp = 0;
+	for (uint_t i = 0; err == 0 && ncells - i >= stride; i += stride) {
+		const uint32_t *c = (const uint32_t *)&cells[i];
+		uint64_t base = (uint64_t)c[1] << 32 | c[2];
+		uint64_t len = (uint64_t)c[stride - 2] << 32 | c[stride - 1];
+		uint64_t end;
+
+		if ((c[0] & PCI_REG_ADDR_M) != PCI_ADDR_MEM32 &&
+		    (c[0] & PCI_REG_ADDR_M) != PCI_ADDR_MEM64) {
+			continue;
+		}
+		if (len == 0 || len > UINT64_MAX - SMMU_PT_PAGESIZE - base) {
+			err = EINVAL;
+			break;
+		}
+
+		end = P2ROUNDUP(base + len, SMMU_PT_PAGESIZE);
+		base = P2ALIGN(base, SMMU_PT_PAGESIZE);
+		if ((err = smmu_dom_reserve(dom, base, end - base)) == 0)
+			(*nwinp)++;
+	}
+	ddi_prop_free(cells);
+
+	return (err);
 }
 
 /*
@@ -380,15 +442,29 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	const acpidev_iort_stream_t *st;
 	smmu_domain_t *dom;
 	smmu_attach_t *sa;
-	dev_info_t *rcdip = NULL;
+	dev_info_t *rcdip;
 	uint16_t atscap = 0;
-	uint_t nrmr = 0;
+	uint_t nrmr = 0, nwin = 0;
 	boolean_t ats;
 	int err;
+
+	if ((rcdip = smmu_dev_rc(segment)) == NULL) {
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: its root complex "
+		    "did not attach", sid);
+		return (ENXIO);
+	}
 
 	if ((err = smmu_dom_create(sc, SMMU_DEV_IOVA_BASE,
 	    SMMU_DEV_IOVA_END - SMMU_DEV_IOVA_BASE, &dom)) != 0) {
 		return (err);
+	}
+
+	if ((err = smmu_dom_add_span(dom, SMMU_DEV_IOVA_HI_BASE,
+	    SMMU_DEV_IOVA_HI_END - SMMU_DEV_IOVA_HI_BASE)) != 0 ||
+	    (err = smmu_dev_windows(dom, rcdip, &nwin)) != 0) {
+		dev_err(sc->smmu_dip, CE_WARN, "stream 0x%x: cannot set up "
+		    "its I/O addresses: error %d", sid, err);
+		goto fail;
 	}
 
 	for (st = sc->smmu_iort->aiu_streams; st != NULL; st = st->ais_next) {
@@ -422,7 +498,7 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	}
 
 	/* Once there is an attachment the domain is the stream's for good. */
-	ats = smmu_dev_ats_wanted(sc, segment, bdf, sid, &rcdip, &atscap);
+	ats = smmu_dev_ats_wanted(sc, segment, bdf, sid, rcdip, &atscap);
 	if ((err = smmu_stream_attach(sc, sid, dom, ats, &sa)) != 0) {
 		if (sa == NULL)
 			goto fail;
@@ -430,10 +506,13 @@ smmu_dev_stage1(smmu_t *sc, uint32_t segment, uint16_t bdf, uint32_t sid)
 	}
 
 	dev_err(sc->smmu_dip, CE_NOTE, "stream 0x%x: ASID %u, I/O addresses "
-	    "0x%" PRIx64 "-0x%" PRIx64 ", %u reserved memory ranges and %u "
-	    "MSI doorbells mapped 1:1", sid, dom->sd_asid,
+	    "0x%" PRIx64 "-0x%" PRIx64 " and 0x%" PRIx64 "-0x%" PRIx64
+	    " less %u bridge windows, %u reserved memory ranges and %u MSI "
+	    "doorbells mapped 1:1", sid, dom->sd_asid,
 	    (uint64_t)SMMU_DEV_IOVA_BASE, (uint64_t)SMMU_DEV_IOVA_END - 1,
-	    nrmr, walk.sdw_ndoorbells);
+	    (uint64_t)SMMU_DEV_IOVA_HI_BASE,
+	    (uint64_t)SMMU_DEV_IOVA_HI_END - 1, nwin, nrmr,
+	    walk.sdw_ndoorbells);
 	smmu_dev_kstat(dom, sid);
 
 	/*

@@ -155,10 +155,13 @@ typedef struct smmu_pt {
 	uint_t			spt_nspare;
 } smmu_pt_t;
 
-/* Limits on one domain, unless changed before its first mapping. */
-#define	SMMU_DOM_MAXBYTES	(1ULL << 32)
-#define	SMMU_DOM_MAXMAPS	65536
+/* The most that one mapping can cover. */
+#define	SMMU_DOM_MAXBIND	(1ULL << 32)
+/* The least that the limits on a domain's mappings and tables can be. */
+#define	SMMU_DOM_MINMAPS	65536
 #define	SMMU_DOM_MAXTABLES	4096
+/* Ranges of I/O addresses that one domain can allocate from. */
+#define	SMMU_DOM_MAXSPANS	2
 /* Streams with ATS on that one domain can have. */
 #define	SMMU_DOM_MAXATS		8
 
@@ -169,8 +172,14 @@ typedef struct smmu_map {
 	uint64_t		sm_len;		/* in whole pages */
 	uint64_t		sm_off;		/* as the caller mapped it */
 	uint64_t		sm_reqlen;
+	uint64_t		sm_guard;	/* unmapped, after sm_len */
 	boolean_t		sm_unmapped;
 } smmu_map_t;
+
+typedef struct smmu_span {
+	uint64_t		ss_base;
+	uint64_t		ss_len;
+} smmu_span_t;
 
 /*
  * Constraints on an I/O address, as a DMA attribute structure has them.
@@ -193,8 +202,8 @@ typedef struct smmu_domain {
 	smmu_dma_t		sd_cd;
 	smmu_pt_t		sd_pt;
 	vmem_t			*sd_arena;
-	uint64_t		sd_base;
-	uint64_t		sd_len;
+	smmu_span_t		sd_span[SMMU_DOM_MAXSPANS];
+	uint_t			sd_nspans;
 	avl_tree_t		sd_maps;
 	list_t			sd_resv;
 	uint_t			sd_nstreams;
@@ -355,6 +364,7 @@ extern boolean_t smmu_pt_lookup(smmu_pt_t *, uint64_t, uint64_t *,
     smmu_prot_t *);
 
 extern int smmu_dom_create(smmu_t *, uint64_t, uint64_t, smmu_domain_t **);
+extern int smmu_dom_add_span(smmu_domain_t *, uint64_t, uint64_t);
 extern int smmu_dom_destroy(smmu_domain_t *);
 extern int smmu_dom_reserve(smmu_domain_t *, uint64_t, uint64_t);
 extern int smmu_dom_map_identity(smmu_domain_t *, uint64_t, uint64_t,
