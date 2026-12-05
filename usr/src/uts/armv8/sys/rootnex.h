@@ -280,6 +280,9 @@ typedef struct rootnex_dma_s {
 	/* set by a bind that succeeds, cleared by the unbind */
 	boolean_t		dp_bound;
 
+	/* the firmware says the device's DMA snoops the CPU caches */
+	boolean_t		dp_coherent;
+
 	/*
 	 * Once dp_iommu_resolved is set, dp_iommu is what the IOMMU's probe
 	 * returned for the device: NULL if its DMA is not translated.

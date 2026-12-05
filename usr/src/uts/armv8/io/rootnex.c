@@ -1232,6 +1232,21 @@ rootnex_intr_ops(dev_info_t *pdip, dev_info_t *rdip, ddi_intr_op_t intr_op,
  * ******************
  */
 
+static boolean_t
+rootnex_dma_coherent(dev_info_t *rdip)
+{
+	dev_info_t *d;
+
+	for (d = rdip; d != NULL; d = ddi_get_parent(d)) {
+		if (ddi_prop_exists(DDI_DEV_T_ANY, d, DDI_PROP_DONTPASS,
+		    "dma-coherent") != 0) {
+			return (B_TRUE);
+		}
+	}
+
+	return (B_FALSE);
+}
+
 /*ARGSUSED*/
 static int
 rootnex_coredma_allochdl(dev_info_t *dip, dev_info_t *rdip,
@@ -1277,6 +1292,7 @@ rootnex_coredma_allochdl(dev_info_t *dip, dev_info_t *rdip,
 	hp->dmai_error.err_fep = NULL;
 	hp->dmai_error.err_cf = NULL;
 	dma->dp_dip = rdip;
+	dma->dp_coherent = rootnex_dma_coherent(rdip);
 	dma->dp_sglinfo.si_flags = attr->dma_attr_flags;
 	dma->dp_sglinfo.si_min_addr = attr->dma_attr_addr_lo;
 
@@ -1628,8 +1644,8 @@ rootnex_coredma_bindhdl(dev_info_t *dip, dev_info_t *rdip,
 
 	/* if we don't need a copy buffer, we don't need to sync */
 	if (sinfo->si_copybuf_req == 0 &&
-	    sinfo->si_cache_attr == HAT_STRICTORDER) {
-			hp->dmai_rflags |= DMP_NOSYNC;
+	    (dma->dp_coherent || sinfo->si_cache_attr == HAT_STRICTORDER)) {
+		hp->dmai_rflags |= DMP_NOSYNC;
 	}
 
 	/*
