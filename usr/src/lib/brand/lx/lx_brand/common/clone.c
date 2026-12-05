@@ -23,6 +23,7 @@
  * Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <assert.h>
@@ -39,7 +40,9 @@
 #include <sys/inttypes.h>
 #include <sys/param.h>
 #include <sys/types.h>
+#if defined(__x86)
 #include <sys/segments.h>
+#endif
 #include <signal.h>
 #include <sys/lx_misc.h>
 #include <sys/lx_types.h>
@@ -242,7 +245,11 @@ clone_start(void *arg)
 	/*
 	 * Return 0 to the child:
 	 */
+#if defined(__aarch64__)
+	LX_REG(&cs->c_uc, REG_X0) = (uintptr_t)0;
+#else
 	LX_REG(&cs->c_uc, REG_R0) = (uintptr_t)0;
+#endif
 
 	/*
 	 * Fire the ptrace(2) event stop in the new thread:
@@ -279,7 +286,8 @@ ptrace_clone_event(int flags)
 /*
  * See glibc sysdeps/unix/sysv/linux/x86_64/clone.S code for x64 argument order
  * and the Linux kernel/fork.c code for the various ways arguments can be passed
- * to the clone syscall (CONFIG_CLONE_BACKWARDS, et al).
+ * to the clone syscall (CONFIG_CLONE_BACKWARDS, et al).  arm64 uses the
+ * CONFIG_CLONE_BACKWARDS order, with tls before the child tid pointer.
  */
 long
 lx_clone(uintptr_t p1, uintptr_t p2, uintptr_t p3, uintptr_t p4, uintptr_t p5)
@@ -288,7 +296,10 @@ lx_clone(uintptr_t p1, uintptr_t p2, uintptr_t p3, uintptr_t p4, uintptr_t p5)
 	int flags = (int)p1;
 	void *cldstk = (void *)p2;
 	void *ptidp = (void *)p3;
-#if defined(_LP64)
+#if defined(__aarch64__)
+	struct lx_desc *ldtinfo = (void *)p4;
+	void *ctidp = (void *)p5;
+#elif defined(_LP64)
 	void *ctidp = (void *)p4;
 	struct lx_desc *ldtinfo = (void *)p5;
 #else /* is 32bit */

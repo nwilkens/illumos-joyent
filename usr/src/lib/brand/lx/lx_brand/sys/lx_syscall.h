@@ -26,6 +26,7 @@
 
 /*
  * Copyright 2018 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_LX_SYSCALL_H
@@ -180,7 +181,9 @@ extern long lx_utimes(const char *, const struct timeval [2]);
 #endif	/* !defined(_ASM) */
 
 
-#if defined(_LP64)
+#if defined(__aarch64__)
+#define	LX_SYS_clone		220
+#elif defined(_LP64)
 #define	LX_SYS_clone		56
 #define	LX_SYS_vfork		58
 #else

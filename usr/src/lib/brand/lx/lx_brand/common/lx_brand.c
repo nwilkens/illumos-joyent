@@ -26,6 +26,7 @@
 
 /*
  * Copyright 2019 Joyent, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -70,6 +71,7 @@
 #include <sys/lx_types.h>
 #include <sys/lx_statfs.h>
 #include <sys/lx_signal.h>
+#include <sys/lx_sigstack.h>
 #include <sys/lx_syscall.h>
 #include <sys/lx_thread.h>
 #include <lx_auxv.h>
@@ -124,7 +126,7 @@ static lx_syscall_handler_t lx_handlers[LX_NSYSCALLS + 1];
 
 static uintptr_t stack_size;
 
-#if defined(_LP64)
+#if defined(__amd64)
 long lx_fsb;
 long lx_fs;
 #endif
@@ -457,7 +459,7 @@ lx_init_tsd(lx_tsd_t *lxtsd)
 	 */
 	LX_REG(&lxtsd->lxtsd_exit_context, REG_FP) = 0;
 	LX_REG(&lxtsd->lxtsd_exit_context, REG_SP) &= ~(STACK_ALIGN - 1UL);
-#if defined(_LP64)
+#if defined(__amd64)
 #if (STACK_ENTRY_ALIGN != 8) && (STACK_ALIGN != 16)
 #error "lx_init_tsd: unexpected STACK_[ENTRY_]ALIGN values"
 #endif
@@ -530,7 +532,10 @@ lx_start(uintptr_t sp, uintptr_t entry)
 	 * i386 programs as well.  As a precaution, all of the registers are
 	 * zeroed prior to initial execution.
 	 */
-#if defined(_LP64)
+#if defined(__aarch64__)
+	for (int r = REG_X0; r <= REG_X30; r++)
+		LX_REG(&jump_uc, r) = 0;
+#elif defined(_LP64)
 	LX_REG(&jump_uc, REG_RAX) = 0;
 	LX_REG(&jump_uc, REG_RCX) = 0;
 	LX_REG(&jump_uc, REG_RDX) = 0;
@@ -619,6 +624,9 @@ int
 lx_init(int argc, char *argv[], char *envp[])
 {
 	auxv_t		*ap, *oap;
+#if defined(__aarch64__)
+	uintptr_t	vdso = 0;
+#endif
 	long		*p;
 	int		err;
 	lx_elf_data_t	edp;
@@ -763,6 +771,10 @@ lx_init(int argc, char *argv[], char *envp[])
 	 * Translate auxv entries to Linux equivalents.
 	 */
 	for (; ap->a_type != AT_NULL; ap++) {
+#if defined(__aarch64__)
+		if (ap->a_type == AT_SUN_BRAND_LX_SYSINFO_EHDR)
+			vdso = ap->a_un.a_val;
+#endif
 		if (lx_auxv_stol(ap, oap, &edp) == 0) {
 			/*
 			 * Copy only auxv entries which Linux programs will
@@ -776,6 +788,10 @@ lx_init(int argc, char *argv[], char *envp[])
 	if (oap < ap) {
 		bzero(oap, (uintptr_t)ap - (uintptr_t)oap);
 	}
+
+#if defined(__aarch64__)
+	lx_sigframe_init(vdso);
+#endif
 
 	/* Setup signal handler information. */
 	if (lx_siginit()) {
@@ -1011,7 +1027,68 @@ lx_fd_to_path(int fd, char *buf, int buf_size)
 	return (buf);
 }
 
-#if defined(_LP64)
+#if defined(__aarch64__)
+/*
+ * The arm64 table only lists the calls that the kernel sends to user space.
+ */
+static lx_syscall_handler_t lx_handlers[] = {
+	[26] = lx_inotify_init1,
+	[27] = lx_inotify_add_watch,
+	[28] = lx_inotify_rm_watch,
+	[33] = lx_mknodat,
+	[43] = lx_statfs,
+	[44] = lx_fstatfs,
+	[45] = lx_truncate,
+	[46] = lx_ftruncate,
+	[71] = lx_sendfile64,
+	[74] = lx_signalfd4,
+	[82] = lx_fsync,
+	[83] = lx_fdatasync,
+	[85] = lx_timerfd_create,
+	[86] = lx_timerfd_settime,
+	[87] = lx_timerfd_gettime,
+	[88] = lx_utimensat,
+	[90] = lx_capget,
+	[91] = lx_capset,
+	[93] = lx_exit,
+	[94] = lx_group_exit,
+	[103] = lx_setitimer,
+	[108] = lx_timer_gettime,
+	[109] = lx_timer_getoverrun,
+	[110] = lx_timer_settime,
+	[111] = lx_timer_delete,
+	[115] = lx_clock_nanosleep,
+	[132] = lx_sigaltstack,
+	[133] = lx_rt_sigsuspend,
+	[134] = lx_rt_sigaction,
+	[135] = lx_rt_sigprocmask,
+	[136] = lx_rt_sigpending,
+	[137] = lx_rt_sigtimedwait,
+	[138] = lx_rt_sigqueueinfo,
+	[139] = lx_rt_sigreturn,
+	[158] = lx_getgroups,
+	[159] = lx_setgroups,
+	[170] = lx_settimeofday,
+	[171] = lx_adjtimex,
+	[186] = lx_msgget,
+	[187] = lx_msgctl,
+	[188] = lx_msgrcv,
+	[189] = lx_msgsnd,
+	[190] = lx_semget,
+	[191] = lx_semctl,
+	[192] = lx_semtimedop,
+	[193] = lx_semop,
+	[194] = lx_shmget,
+	[195] = lx_shmctl,
+	[196] = lx_shmat,
+	[197] = lx_shmdt,
+	[220] = lx_clone,
+	[221] = lx_execve,
+	[240] = lx_rt_tgsigqueueinfo,
+	[LX_NSYSCALLS] = NULL
+};
+
+#elif defined(_LP64)
 /* The following is the 64-bit syscall table */
 
 static lx_syscall_handler_t lx_handlers[] = {

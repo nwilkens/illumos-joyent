@@ -22,9 +22,14 @@
 # Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
 # Copyright 2020 Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 LX_CMN  =	$(SRC)/common/brand/lx
+
+# arm64 Linux has no fork or vfork system call; clone does both.
+FORKOBJ =	fork.o
+$(AARCH64_BLD)FORKOBJ =
 
 LIBRARY =	lx_brand.a
 VERS	=	.1
@@ -34,7 +39,7 @@ COBJS	=	capabilities.o		\
 		debug.o			\
 		dir.o			\
 		file.o			\
-		fork.o			\
+		$(FORKOBJ)		\
 		lx_brand.o		\
 		misc.o			\
 		module.o		\
@@ -54,7 +59,7 @@ CMNOBJS =	lx_auxv.o	\
 		lx_errno.o	\
 		lx_signum.o
 ASOBJS	=	lx_handler.o lx_crt.o
-OBJECTS	=	$(CMNOBJS) $(COBJS) $(ASOBJS)
+OBJECTS	=	$(CMNOBJS) $(COBJS) $(ISAOBJS) $(ASOBJS)
 
 USDT_PROVIDERS =	lx_provider.d
 
@@ -96,6 +101,10 @@ include ../../../../Makefile.usdt
 pics/%.o: $(ISASRCDIR)/%.S
 	$(COMPILE.s) -o $@ $<
 	$(POST_PROCESS_S_O)
+
+pics/%.o: $(ISASRCDIR)/%.c
+	$(COMPILE.c) -o $@ $<
+	$(POST_PROCESS_O)
 
 pics/%.o: $(LX_CMN)/%.c
 	$(COMPILE.c) -o $@ $<
