@@ -37,6 +37,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -1145,6 +1146,37 @@ kernel_fpu_no_swtch(void)
 		panic("curthread swtch-ing while the kernel is using "
 		    "the FPU");
 	}
+}
+
+/*
+ * Load a guest's FP state for one world switch.  Interrupts stay masked from
+ * here until fpu_guest_stop(), so neither a context switch nor kernel FP use
+ * can see the guest state.  Live state of the current lwp is saved to its pcb
+ * first; it returns through fp_fenflt() or fprestore_ctxt() as usual.
+ */
+void
+fpu_guest_start(kfpu_t *guest)
+{
+	klwp_t *lwp = curthread->t_lwp;
+
+	ASSERT(interrupts_disabled());
+	ASSERT0(curthread->t_flag & T_KFPU);
+
+	fpu_enable();
+	if (lwp != NULL && lwp->lwp_pcb.pcb_fpu.fpu_flags == FPU_EN) {
+		fp_save_hw(&lwp->lwp_pcb.pcb_fpu.fpu_regs);
+		lwp->lwp_pcb.pcb_fpu.fpu_flags = FPU_EN | FPU_VALID;
+	}
+	fp_restore_hw(guest);
+}
+
+void
+fpu_guest_stop(kfpu_t *guest)
+{
+	ASSERT(interrupts_disabled());
+
+	fp_save_hw(guest);
+	fpu_disable();
 }
 
 kfpu_state_t *

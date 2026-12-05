@@ -21,6 +21,7 @@
 
 /*
  * Copyright 2017 Hayashi Naoyuki
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_FP_H
@@ -197,6 +198,8 @@ extern void fp_save(fpu_ctx_t *);
 extern void fp_restore(fpu_ctx_t *);
 extern void fp_exec(void);
 extern int fp_fenflt(void);
+extern void fpu_guest_start(kfpu_t *);
+extern void fpu_guest_stop(kfpu_t *);
 #endif	/* _ASM */
 
 #ifdef __cplusplus
