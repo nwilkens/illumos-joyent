@@ -79,9 +79,13 @@ typedef enum {
  */
 static uint32_t
 vgic_bits(vgic_t *vg, vgic_cpu_t *vc, uint_t first, vgic_bit_t kind,
-    bool write, bool set, uint32_t wval, uint64_t *notify)
+    bool write, bool set, uint32_t wval, vcpuset_t *notify)
 {
 	uint32_t rval = 0;
+	bool frozen = false;
+
+	if (!write && kind != VB_ENABLE)
+		frozen = vgic_settle(vg, vc, first);
 
 	for (uint_t i = 0; i < 32; i++) {
 		const uint_t intid = first + i;
@@ -121,17 +125,14 @@ vgic_bits(vgic_t *vg, vgic_cpu_t *vc, uint_t first, vgic_bit_t kind,
 			vgic_set_latch(irq, set);
 			break;
 		case VB_ACTIVE:
-			if (set) {
-				irq->vi_flags |= VI_ACTIVE;
-				irq->vi_flags &= ~VI_SYNC_CLRACT;
-			} else {
-				irq->vi_flags &= ~VI_ACTIVE;
-				if ((irq->vi_flags & VI_INLR) != 0)
-					irq->vi_flags |= VI_SYNC_CLRACT;
-			}
+			vgic_set_active(irq, set);
 			break;
 		}
 		vgic_irq_changed(vg, intid, irq, was, notify);
+	}
+	if (frozen) {
+		VERIFY3U(vg->vg_freeze, >, 0);
+		vg->vg_freeze--;
 	}
 	return (rval);
 }
@@ -142,7 +143,7 @@ vgic_bits(vgic_t *vg, vgic_cpu_t *vc, uint_t first, vgic_bit_t kind,
  */
 static bool
 vgic_bitregs(vgic_t *vg, vgic_cpu_t *vc, uint_t off, bool write,
-    uint64_t *val, uint64_t *notify)
+    uint64_t *val, vcpuset_t *notify)
 {
 	static const struct {
 		uint_t		base;
@@ -171,7 +172,7 @@ vgic_bitregs(vgic_t *vg, vgic_cpu_t *vc, uint_t off, bool write,
 /* IPRIORITYR bytes for INTIDs first to first + size - 1 */
 static void
 vgic_prio(vgic_t *vg, vgic_cpu_t *vc, uint_t first, uint_t size, bool write,
-    uint64_t *val, uint64_t *notify)
+    uint64_t *val, vcpuset_t *notify)
 {
 	uint64_t rval = 0;
 
@@ -192,7 +193,7 @@ vgic_prio(vgic_t *vg, vgic_cpu_t *vc, uint_t first, uint_t size, bool write,
 }
 
 static void
-vgic_dist_ctlr(vgic_t *vg, bool write, uint64_t *val, uint64_t *notify)
+vgic_dist_ctlr(vgic_t *vg, bool write, uint64_t *val, vcpuset_t *notify)
 {
 	uint32_t ctlr;
 
@@ -209,7 +210,7 @@ vgic_dist_ctlr(vgic_t *vg, bool write, uint64_t *val, uint64_t *notify)
 
 static void
 vgic_irouter(vgic_t *vg, uint_t off, uint_t size, bool write, uint64_t *val,
-    uint64_t *notify)
+    vcpuset_t *notify)
 {
 	const uint_t intid = (off - GICD_IROUTER) / 8;
 	const uint_t shift = (off & 4) * 8;
@@ -232,7 +233,7 @@ vgic_irouter(vgic_t *vg, uint_t off, uint_t size, bool write, uint64_t *val,
 }
 
 static void
-vgic_setspi(vgic_t *vg, uint64_t v, bool set, uint64_t *notify)
+vgic_setspi(vgic_t *vg, uint64_t v, bool set, vcpuset_t *notify)
 {
 	const uint_t intid = (uint_t)(v & 0x3ff);
 	vgic_irq_t *irq;
@@ -248,7 +249,7 @@ vgic_setspi(vgic_t *vg, uint64_t v, bool set, uint64_t *notify)
 
 static void
 vgic_dist(vgic_t *vg, vgic_cpu_t *vc, uint_t off, uint_t size, bool write,
-    uint64_t *val, uint64_t *notify)
+    uint64_t *val, vcpuset_t *notify)
 {
 	if (off >= GICD_IROUTER && off < GICD_IROUTER_END &&
 	    (size == 4 || (size == 8 && IS_P2ALIGNED(off, 8)))) {
@@ -331,7 +332,7 @@ vgic_dist(vgic_t *vg, vgic_cpu_t *vc, uint_t off, uint_t size, bool write,
 /* The RD_base and SGI_base frames of redistributor rd. */
 static void
 vgic_redist(vgic_t *vg, uint_t rd, uint_t off, uint_t size, bool write,
-    uint64_t *val, uint64_t *notify)
+    uint64_t *val, vcpuset_t *notify)
 {
 	vgic_cpu_t *vc = vg->vg_cpus[rd];
 	uint64_t typer;
@@ -400,7 +401,7 @@ vmm_vgic_mmio(vgic_cpu_t *vc, uint64_t gpa, uint_t size, bool write,
     uint64_t *val)
 {
 	vgic_t *vg = vc->vc_vgic;
-	uint64_t notify = 0;
+	vcpuset_t notify;
 	uint64_t wval = 0;
 	bool dist;
 
@@ -424,6 +425,7 @@ vmm_vgic_mmio(vgic_cpu_t *vc, uint64_t gpa, uint_t size, bool write,
 	if (!IS_P2ALIGNED(gpa, size))
 		return (true);
 
+	vcpuset_zero(&notify);
 	mutex_enter(&vg->vg_lock);
 	if (dist) {
 		vgic_dist(vg, vc, (uint_t)(gpa - vg->vg_dist_base), size,
@@ -436,6 +438,6 @@ vmm_vgic_mmio(vgic_cpu_t *vc, uint64_t gpa, uint_t size, bool write,
 		    write ? &wval : val, &notify);
 	}
 	mutex_exit(&vg->vg_lock);
-	vgic_notify(vg, notify);
+	vgic_notify(vg, &notify);
 	return (true);
 }

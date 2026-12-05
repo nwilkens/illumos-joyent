@@ -101,9 +101,22 @@ enum vm_reg_name {
 #define	VM_MAX_NAMELEN		128
 #define	VM_MAX_SEG_NAMELEN	128
 
-#ifdef _KERNEL
-#define	VM_MAXCPU		64
-#endif
+/*
+ * vCPU n has MPIDR_EL1 affinity Aff1 = n / 16, Aff0 = n % 16, so that every
+ * vCPU can be named in the target list of an SGI with RS = 0.
+ */
+#define	VM_MAXCPU		254
+
+/*
+ * Power state of a vCPU.  vCPU 0 starts in VRS_RUN and the others in
+ * VRS_HALT; a PSCI CPU_ON from the guest moves a halted vCPU to VRS_PEND_ON
+ * until its thread resets it and starts it.
+ */
+enum vcpu_run_state {
+	VRS_HALT	= 0,
+	VRS_RUN		= (1 << 1),
+	VRS_PEND_ON	= (1 << 14),
+};
 
 enum vm_exitcode {
 	VM_EXITCODE_BOGUS = 0,

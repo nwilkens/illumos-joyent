@@ -108,6 +108,29 @@ vmm_reset_vcpu(hypctx_t *hc, int vcpuid, uint64_t cntvoff)
 	hc->hc_oslsr_el1 = OSLSR_RESET;
 	hc->hc_cntvoff = cntvoff;
 	hc->hc_vpidr = VMM_GUEST_MIDR;
-	hc->hc_vmpidr = MPIDR_RES1 | (((uint64_t)vcpuid >> 4) << 8) |
-	    ((uint64_t)vcpuid & 0xf);
+	hc->hc_vmpidr = MPIDR_RES1 | vmm_vcpu_affinity((uint_t)vcpuid);
+}
+
+/* The affinity fields of the MPIDR_EL1 of vCPU id (see VM_MAXCPU). */
+uint64_t
+vmm_vcpu_affinity(uint_t id)
+{
+	return (((uint64_t)(id / VMM_AFF0_CPUS) << 8) | (id % VMM_AFF0_CPUS));
+}
+
+/*
+ * The vCPU below ncpus whose MPIDR_EL1 has the affinity aff, in the MPIDR
+ * layout with nothing else set, or -1.
+ */
+int
+vmm_affinity_vcpu(uint64_t aff, uint_t ncpus)
+{
+	const uint64_t aff0 = aff & 0xff;
+	const uint64_t aff1 = (aff >> 8) & 0xff;
+	uint64_t id;
+
+	if ((aff & ~0xffffUL) != 0 || aff0 >= VMM_AFF0_CPUS)
+		return (-1);
+	id = aff1 * VMM_AFF0_CPUS + aff0;
+	return (id < ncpus ? (int)id : -1);
 }

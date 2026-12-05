@@ -42,6 +42,7 @@ extern "C" {
 
 struct vm;
 struct vcpu;
+struct vm_mem;
 struct vm_vgic_descr;
 
 enum vm_irq_op {
@@ -82,6 +83,9 @@ void vm_vcpu_alloc_unblock(struct vm *);
 struct vm *vcpu_vm(struct vcpu *);
 int vcpu_vcpuid(struct vcpu *);
 
+struct vm_mem *vm_mem_alloc(struct vmspace *, bool);
+void vm_mem_free(struct vm_mem *);
+struct vm_mem *vm_get_mem(struct vm *);
 int vm_alloc_memseg(struct vm *, int, size_t, bool);
 void vm_free_memseg(struct vm *, int);
 int vm_get_memseg(struct vm *, int, size_t *, bool *, vm_object_t **);
@@ -96,6 +100,11 @@ int vm_set_register(struct vcpu *, int, uint64_t);
 int vm_run(struct vcpu *, const struct vm_entry *);
 int vm_suspend(struct vm *, enum vm_suspend_how, int);
 int vm_activate_cpu(struct vcpu *);
+int vm_vcpu_power_on(struct vm *, int, uint64_t, uint64_t);
+int vm_vcpu_power_state(struct vm *, int, uint32_t *);
+void vm_vcpu_power_off(struct vcpu *);
+uint32_t vm_get_run_state(struct vcpu *);
+int vm_set_run_state(struct vcpu *, uint32_t);
 uint_t vm_get_stats(struct vcpu *, uint64_t *, uint_t);
 const char *vm_get_stat_name(uint_t);
 struct vm_exit *vm_exitinfo(struct vcpu *);
@@ -122,6 +131,7 @@ void *vmm_arm64_vminit(struct vm *);
 void vmm_arm64_vmcleanup(void *);
 void *vmm_arm64_vcpu_init(void *, struct vcpu *, int);
 void vmm_arm64_vcpu_cleanup(void *);
+void vmm_arm64_power_on(void *, uint64_t, uint64_t);
 int vmm_arm64_run(void *, uint64_t);
 int vmm_arm64_getreg(void *, int, uint64_t *);
 int vmm_arm64_setreg(void *, int, uint64_t);

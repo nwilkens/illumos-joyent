@@ -31,9 +31,9 @@
  * cannot make the host decode its instructions: other accesses outside guest
  * RAM get a synchronous external abort.  Trapped instructions the vmm does
  * not emulate get an undefined instruction exception, so the only guest
- * actions that reach userspace are MMIO, HVC and SMC calls outside the
- * SMCCC architecture range, WFI with no timer armed and no vGIC, and faults
- * the host cannot resolve.
+ * actions that reach userspace are MMIO, HVC and SMC calls that are neither
+ * SMCCC architecture calls nor PSCI calls through HVC, WFI with no timer armed
+ * and no vGIC, and faults the host cannot resolve.
  */
 
 #include <sys/types.h>
@@ -90,6 +90,7 @@ typedef enum vmm_arm64_stat {
 	VS_HVC,
 	VS_SMC,
 	VS_SMCCC,
+	VS_PSCI,
 	VS_SYSREG,
 	VS_MMIO,
 	VS_PAGING,
@@ -114,6 +115,7 @@ static const char *vmm_arm64_stat_names[VS_MAX] = {
 	[VS_HVC] = "HVC traps",
 	[VS_SMC] = "SMC traps",
 	[VS_SMCCC] = "SMCCC calls handled in the kernel",
+	[VS_PSCI] = "PSCI calls",
 	[VS_SYSREG] = "system register traps emulated",
 	[VS_MMIO] = "MMIO exits",
 	[VS_PAGING] = "stage-2 faults on guest RAM",
@@ -245,7 +247,27 @@ vmm_arm64_vcpu_init(void *vmi, struct vcpu *vcpu, int vcpuid)
 	vmm_reset_vcpu(&ac->ac_hc, vcpuid, av->av_cntvoff);
 	ac->ac_vgic = vmm_vgic_cpu_create(av->av_vgic, vcpu, &ac->ac_hc,
 	    (uint16_t)vcpuid);
+	vmm_vgic_cpu_reset(ac->ac_vgic, &ac->ac_hc);
 	return (ac);
+}
+
+/*
+ * PSCI CPU_ON, on the vCPU's own thread: the state of a cold reset, with
+ * execution starting at pc and ctxid in x0.  The vCPU holds no list registers
+ * outside its run loop.
+ */
+void
+vmm_arm64_power_on(void *arg, uint64_t pc, uint64_t ctxid)
+{
+	vmm_arm64_vcpu_t *ac = arg;
+	hypctx_t *hc = &ac->ac_hc;
+
+	ASSERT0(hc->hc_ich_nlr);
+	vmm_reset_vcpu(hc, ac->ac_vcpuid, ac->ac_vm->av_cntvoff);
+	vmm_vgic_cpu_reset(ac->ac_vgic, hc);
+	bzero(&ac->ac_mmio, sizeof (ac->ac_mmio));
+	hc->hc_pc = pc;
+	hc->hc_x[0] = ctxid;
 }
 
 void
@@ -609,6 +631,20 @@ vmm_arm64_sync(vmm_arm64_vcpu_t *ac, struct vm_exit *vme)
 		if (vmm_smccc_call(hc)) {
 			VS_INC(ac, VS_SMCCC);
 			return (false);
+		}
+		switch (vmm_psci_call(hc, ac->ac_vcpu)) {
+		case VPSCI_DONE:
+			VS_INC(ac, VS_PSCI);
+			return (false);
+		case VPSCI_OFF:
+			/* vm_run() waits for the next CPU_ON. */
+			VS_INC(ac, VS_PSCI);
+			vme->exitcode = VM_EXITCODE_BOGUS;
+			vme->pc = hc->hc_pc;
+			vme->inst_length = 0;
+			return (true);
+		default:
+			break;
 		}
 		vmm_arm64_hyp_exit(hc, vme, VM_EXITCODE_HVC, hc->hc_pc - 4, 4);
 		return (true);

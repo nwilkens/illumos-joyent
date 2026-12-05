@@ -76,6 +76,20 @@ struct vm_activate_cpu {
 	int		vcpuid;
 };
 
+struct vm_run_state {
+	int		vcpuid;
+	uint32_t	state;		/* enum vcpu_run_state */
+	uint8_t		_pad[4];
+};
+
+/* Only maxcpus has a meaning on arm64; the guest sees one socket. */
+struct vm_cpu_topology {
+	uint16_t	sockets;
+	uint16_t	cores;
+	uint16_t	threads;
+	uint16_t	maxcpus;
+};
+
 #define	MAX_VM_STATS	64
 
 struct vm_stats {
@@ -132,7 +146,7 @@ struct vmm_resv_target {
 	size_t	vrt_result_sz;
 };
 
-#define	VMM_CURRENT_INTERFACE_VERSION	20
+#define	VMM_CURRENT_INTERFACE_VERSION	21
 
 #define	VMMCTL_IOC_BASE		(('V' << 16) | ('M' << 8))
 #define	VMM_IOC_BASE		(('v' << 16) | ('m' << 8))
@@ -153,6 +167,8 @@ struct vmm_resv_target {
 #define	VM_SET_REGISTER		(VMM_CPU_IOC_BASE | 0x02)
 #define	VM_GET_REGISTER		(VMM_CPU_IOC_BASE | 0x03)
 #define	VM_ACTIVATE_CPU		(VMM_CPU_IOC_BASE | 0x10)
+#define	VM_GET_RUN_STATE	(VMM_CPU_IOC_BASE | 0x17)
+#define	VM_SET_RUN_STATE	(VMM_CPU_IOC_BASE | 0x18)
 
 /* Operations requiring write-locking the VM */
 #define	VM_ALLOC_MEMSEG		(VMM_LOCK_IOC_BASE | 0x05)
@@ -166,6 +182,7 @@ struct vmm_resv_target {
 #define	VM_SUSPEND		(VMM_IOC_BASE | 0x12)
 #define	VM_STATS_IOC		(VMM_IOC_BASE | 0x16)
 #define	VM_STAT_DESC		(VMM_IOC_BASE | 0x17)
+#define	VM_GET_TOPOLOGY		(VMM_IOC_BASE | 0x1b)
 #define	VM_DESTROY_SELF		(VMM_IOC_BASE | 0x25)
 #define	VM_DESTROY_PENDING	(VMM_IOC_BASE | 0x26)
 #define	VM_ASSERT_IRQ		(VMM_IOC_BASE | 0x40)

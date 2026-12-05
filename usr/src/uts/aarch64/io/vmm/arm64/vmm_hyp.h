@@ -396,7 +396,11 @@ extern void vmm_vmid_release(uint64_t);
 extern bool vmm_vmid_16bit(void);
 
 /* vmm_reset.c */
+#define	VMM_AFF0_CPUS		16
+
 extern void vmm_reset_vcpu(hypctx_t *, int, uint64_t);
+extern uint64_t vmm_vcpu_affinity(uint_t);
+extern int vmm_affinity_vcpu(uint64_t, uint_t);
 
 /* vmm_sysreg.c */
 typedef enum vmm_sysreg_res {
@@ -421,6 +425,16 @@ extern uint_t vmm_vtimer_lines(const hypctx_t *);
 /* vmm_smccc.c */
 extern int vmm_smccc_init(void);
 extern bool vmm_smccc_call(hypctx_t *);
+
+/* vmm_psci.c */
+typedef enum vmm_psci_res {
+	VPSCI_NONE,	/* not a PSCI call */
+	VPSCI_DONE,	/* answered in x0; resume the guest */
+	VPSCI_OFF,	/* CPU_OFF: the vCPU stops */
+} vmm_psci_res_t;
+
+struct vcpu;
+extern vmm_psci_res_t vmm_psci_call(hypctx_t *, struct vcpu *);
 
 #ifdef __cplusplus
 }

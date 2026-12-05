@@ -32,10 +32,19 @@
  * pending if the latch is set or it is level-triggered and its input is high,
  * and deliverable if it is pending, enabled, and GICD_CTLR enables Group 1.
  *
+ * vCPUs.  The interrupt state of a vCPU (vgic_cpu_t) is allocated when the
+ * vCPU is created or, for each redistributor frame, when the vGIC is
+ * attached, and lives as long as the VM.  vCPU n has frame n and the MPIDR
+ * affinity vmm_vcpu_affinity(n).  GICD_IROUTER and SGIs can name only vCPUs
+ * that have a frame; anything else names no vCPU.
+ *
  * Queues.  Each vCPU has a bitmap of the interrupts routed to it that are
  * pending or active: its own SGIs and PPIs, and the SPIs whose GICD_IROUTER
  * names it.  vgic_irq_changed() keeps an interrupt's queue (vi_qcpu) in step
- * after every change.  An SPI routed to no vCPU is in no queue.
+ * after every change.  An SPI routed to no vCPU is in no queue.  An active
+ * interrupt stays in the queue of the vCPU that holds it until it is
+ * deactivated, even if GICD_IROUTER changes, since only that vCPU's guest can
+ * deactivate it.
  *
  * List registers.  Before entering the guest the vCPU thread flushes its
  * queue into the LRs: active interrupts first, then deliverable ones by
@@ -66,6 +75,11 @@
  * switch disables both EL1 timers and clears ICH_HCR_EL2 on every exit, so
  * none of the three can fire into the host after that exit.
  *
+ * SGIs.  A write to ICC_SGI1R_EL1 latches the SGI in each target vCPU that
+ * exists and notifies it.  An SGI already latched and not yet loaded changes
+ * nothing, so a vCPU that sends SGIs in a loop pokes each target at most once
+ * per SGI the target takes.
+ *
  * Delivery.  An injector (an ioctl, MMIO from any vCPU, an SGI) changes the
  * state under vg_lock and sets vc_dirty of the vCPU whose queue changed, then
  * drops the lock and notifies that vCPU: a running one is poked, which makes
@@ -75,6 +89,17 @@
  * vCPU that is already VCPU_RUNNING, so the poke is pending at entry and the
  * guest exits at once.  A vCPU in WFI checks for a deliverable interrupt under
  * its vCPU lock before it sleeps, and notification takes the same lock.
+ *
+ * Reads of the pending and active bits.  The state of an interrupt in an LR
+ * of a running vCPU is in the hardware, not in vi_flags.  A read of
+ * ISPENDR, ICPENDR, ISACTIVER or ICACTIVER that covers such an interrupt
+ * (vgic_settle()) raises vg_freeze, notifies the vCPUs that hold one, and
+ * waits, polling with vg_lock dropped, until they have folded their LRs back.
+ * While vg_freeze is raised a flush loads no LRs and leaves vc_dirty set, so
+ * the vCPU does not enter the guest.  A vCPU holds LRs only between a flush
+ * and the next sync, on its own thread with preemption disabled, so the wait
+ * is short; it is bounded by VGIC_SETTLE_NS all the same, after which the
+ * read reports the state saved at the holder's last sync.
  *
  * Locking.  vg_lock (adaptive) protects the interrupt state of the whole VM,
  * the queues and GICD_CTLR.  It is never held with DAIF masked: the flush and
@@ -91,19 +116,10 @@
 #include <sys/sysmacros.h>
 #include <sys/errno.h>
 #include <sys/kmem.h>
-#include <sys/cmn_err.h>
 #include <sys/cpuvar.h>
-#include <sys/x_call.h>
-#include <sys/avintr.h>
-#include <sys/sunddi.h>
-#include <sys/sunndi.h>
-#include <sys/hyp_caps.h>
+#include <sys/time.h>
 #include <sys/hypregs.h>
-#include <sys/gic.h>
-#include <sys/syspic.h>
-#include <sys/syspic_impl.h>
 #include <asm/hypregs.h>
-#include <asm/controlregs.h>
 
 #include <sys/vmm.h>
 #include <sys/vmm_dev.h>
@@ -112,11 +128,8 @@
 #include "vmm_hyp.h"
 #include "vmm_vgic.h"
 
-CTASSERT(VM_MAXCPU <= 64);
 CTASSERT(VGIC_NIRQS <= VGIC_NWORDS * 64);
 
-#define	VGIC_HOST_IPL		12
-#define	VGIC_MAINT_DEFAULT	25
 #define	VGIC_SETSPI_NSR		0x40
 
 /* ICC_SGI1R_EL1 fields */
@@ -128,155 +141,8 @@ CTASSERT(VGIC_NIRQS <= VGIC_NWORDS * 64);
 #define	SGI1R_RS(v)		(((v) >> 44) & 0xf)
 #define	SGI1R_AFF3(v)		(((v) >> 48) & 0xff)
 
-uint_t vgic_nlr;
-uint8_t vgic_primask;
-static uint_t vgic_prebits;
-static uint_t vgic_naprs;
-
-static kmutex_t vgic_setup_lock;
-static int vgic_setup_state;	/* 0 not tried, 1 ready, -1 failed */
-static int vgic_host_ppis[3];
-static uint_t vgic_nhost_ppis;
-
-static uint_t
-vgic_host_intr(caddr_t arg1 __unused, caddr_t arg2 __unused)
-{
-	return (DDI_INTR_CLAIMED);
-}
-
-int
-vmm_vgic_init(void)
-{
-	const uint_t pri = hyp_ich_pri_bits();
-	const uint_t pre = hyp_ich_pre_bits();
-
-	mutex_init(&vgic_setup_lock, NULL, MUTEX_DEFAULT, NULL);
-	vgic_setup_state = 0;
-	vgic_nhost_ppis = 0;
-	vgic_nlr = 0;
-	if (pri >= 5 && pri <= 8 && pre >= 5 && pre <= 7 && pre <= pri) {
-		vgic_nlr = MIN(hyp_ich_lrs(), ICH_LR_MAX);
-		vgic_primask = (uint8_t)(0xffU << (8 - pri));
-		vgic_prebits = pre;
-		vgic_naprs = 1U << (pre - 5);
-	}
-	return (0);
-}
-
-void
-vmm_vgic_fini(void)
-{
-	for (uint_t i = 0; i < vgic_nhost_ppis; i++) {
-		rem_avintr(NULL, VGIC_HOST_IPL, vgic_host_intr,
-		    vgic_host_ppis[i]);
-	}
-	vgic_nhost_ppis = 0;
-	mutex_destroy(&vgic_setup_lock);
-}
-
-static int
-vgic_find_maint(dev_info_t *dip, void *arg)
-{
-	int *intidp = arg;
-	int v;
-
-	v = ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-	    GIC_PROP_VGIC_MAINT_INTID, -1);
-	if (v < 0)
-		return (DDI_WALK_CONTINUE);
-	*intidp = v;
-	return (DDI_WALK_TERMINATE);
-}
-
-/* Leave nothing on a CPU that could raise a vGIC or guest timer PPI. */
-static int
-vgic_quiesce_cpu(xc_arg_t arg1 __unused, xc_arg_t arg2 __unused,
-    xc_arg_t arg3 __unused)
-{
-	write_ich_hcr_el2(0);
-	for (uint_t i = 0; i < vgic_nlr; i++)
-		write_ich_lr_el2(i, 0);
-	write_cntv_ctl_el02(0);
-	write_cntp_ctl_el02(0);
-	isb();
-	return (0);
-}
-
-static bool
-vgic_add_host_ppi(int intid)
-{
-	syspic_intr_state_t *state;
-	int ok;
-
-	state = syspic_get_state(intid);
-	state->si_edge_triggered = B_FALSE;
-	state->si_prio = VGIC_HOST_IPL;
-	if (syspic_config_irq(intid, B_FALSE) != DDI_SUCCESS) {
-		syspic_remove_state(intid);
-		mutex_exit(&syspic_intrs_lock);
-		return (false);
-	}
-	ok = add_avintr(NULL, VGIC_HOST_IPL, vgic_host_intr, "vmm_vgic",
-	    intid, NULL, NULL, NULL, NULL);
-	if (ok == 0)
-		syspic_remove_state(intid);
-	mutex_exit(&syspic_intrs_lock);
-	if (ok == 0)
-		return (false);
-	vgic_host_ppis[vgic_nhost_ppis++] = intid;
-	return (true);
-}
-
-/*
- * Register the host handlers on first use, from an ioctl, where walking the
- * device tree for the maintenance INTID cannot deadlock against attach.
- */
-static int
-vgic_host_setup(void)
-{
-	int maint = VGIC_MAINT_DEFAULT;
-	dev_info_t *root;
-	int err;
-
-	mutex_enter(&vgic_setup_lock);
-	if (vgic_setup_state != 0)
-		goto out;
-	vgic_setup_state = -1;
-	if (vgic_nlr == 0)
-		goto out;
-
-	root = ddi_root_node();
-	ndi_devi_enter(root);
-	ddi_walk_devs(ddi_get_child(root), vgic_find_maint, &maint);
-	ndi_devi_exit(root);
-	if (maint < 16 || maint > 31 || maint == VGIC_PPI_VTIMER ||
-	    maint == VGIC_PPI_PTIMER) {
-		cmn_err(CE_WARN, "vmm: vGIC maintenance interrupt %d is not "
-		    "usable", maint);
-		goto out;
-	}
-
-	kpreempt_disable();
-	xc_call(0, 0, 0, CPUSET2BV(cpu_ready_set), vgic_quiesce_cpu);
-	kpreempt_enable();
-
-	if (!vgic_add_host_ppi(maint) ||
-	    !vgic_add_host_ppi(VGIC_PPI_VTIMER) ||
-	    !vgic_add_host_ppi(VGIC_PPI_PTIMER)) {
-		cmn_err(CE_WARN, "vmm: cannot take vGIC host interrupts");
-		for (uint_t i = 0; i < vgic_nhost_ppis; i++) {
-			rem_avintr(NULL, VGIC_HOST_IPL, vgic_host_intr,
-			    vgic_host_ppis[i]);
-		}
-		vgic_nhost_ppis = 0;
-		goto out;
-	}
-	vgic_setup_state = 1;
-out:
-	err = (vgic_setup_state == 1) ? 0 : ENOTSUP;
-	mutex_exit(&vgic_setup_lock);
-	return (err);
-}
+/* How long a register read waits for other vCPUs to fold their LRs back */
+#define	VGIC_SETTLE_NS		(NANOSEC / 1000)
 
 bool
 vgic_pending(const vgic_irq_t *irq)
@@ -302,18 +168,13 @@ vgic_irq_lookup(vgic_t *vg, vgic_cpu_t *vc, uint_t intid)
 	return (NULL);
 }
 
-/* The vCPU number of the affinity in GICD_IROUTER or an SGI target. */
+/* The vCPU that an affinity in GICD_IROUTER or an SGI target names. */
 uint16_t
 vgic_route(const vgic_t *vg, uint64_t aff)
 {
-	const uint64_t aff0 = aff & 0xff;
-	const uint64_t aff1 = (aff >> 8) & 0xff;
-	uint64_t id;
+	const int id = vmm_affinity_vcpu(aff, vg->vg_nframes);
 
-	if ((aff & 0xff00ff0000UL) != 0 || aff0 >= 16)
-		return (VGIC_NOCPU);
-	id = aff1 * 16 + aff0;
-	return (id < vg->vg_maxcpus ? (uint16_t)id : VGIC_NOCPU);
+	return (id < 0 ? VGIC_NOCPU : (uint16_t)id);
 }
 
 static void
@@ -343,7 +204,7 @@ vgic_queue_set(vgic_cpu_t *vc, uint_t intid, bool on)
  */
 void
 vgic_irq_changed(vgic_t *vg, uint_t intid, vgic_irq_t *irq, bool was,
-    uint64_t *notify)
+    vcpuset_t *notify)
 {
 	uint16_t want = VGIC_NOCPU;
 
@@ -351,12 +212,16 @@ vgic_irq_changed(vgic_t *vg, uint_t intid, vgic_irq_t *irq, bool was,
 
 	if ((irq->vi_flags & VI_INLR) != 0) {
 		vg->vg_cpus[irq->vi_qcpu]->vc_dirty = 1;
-		*notify |= 1UL << irq->vi_qcpu;
+		vcpuset_add(notify, irq->vi_qcpu);
 		return;
 	}
-	if ((vgic_pending(irq) || (irq->vi_flags & VI_ACTIVE) != 0) &&
-	    irq->vi_target < vg->vg_maxcpus)
+	if ((irq->vi_flags & VI_ACTIVE) != 0 && irq->vi_qcpu != VGIC_NOCPU) {
+		want = irq->vi_qcpu;
+	} else if ((vgic_pending(irq) || (irq->vi_flags & VI_ACTIVE) != 0) &&
+	    irq->vi_target != VGIC_NOCPU &&
+	    vg->vg_cpus[irq->vi_target] != NULL) {
 		want = irq->vi_target;
+	}
 	if (want != irq->vi_qcpu) {
 		if (irq->vi_qcpu != VGIC_NOCPU)
 			vgic_queue_set(vg->vg_cpus[irq->vi_qcpu], intid, false);
@@ -368,7 +233,7 @@ vgic_irq_changed(vgic_t *vg, uint_t intid, vgic_irq_t *irq, bool was,
 		return;
 	vg->vg_cpus[want]->vc_dirty = 1;
 	if (!was && vgic_deliverable(vg, irq))
-		*notify |= 1UL << want;
+		vcpuset_add(notify, want);
 }
 
 void
@@ -387,35 +252,139 @@ vgic_set_latch(vgic_irq_t *irq, bool set)
 	}
 }
 
+void
+vgic_set_active(vgic_irq_t *irq, bool set)
+{
+	if (set) {
+		irq->vi_flags |= VI_ACTIVE;
+		irq->vi_flags &= ~VI_SYNC_CLRACT;
+		if ((irq->vi_flags & VI_INLR) != 0)
+			irq->vi_flags |= VI_SYNC_SETACT;
+	} else {
+		irq->vi_flags &= ~(VI_ACTIVE | VI_SYNC_SETACT);
+		if ((irq->vi_flags & VI_INLR) != 0)
+			irq->vi_flags |= VI_SYNC_CLRACT;
+	}
+}
+
 /* Every vCPU with queued interrupts flushes again. */
 void
-vgic_kick_all(vgic_t *vg, uint64_t *notify)
+vgic_kick_all(vgic_t *vg, vcpuset_t *notify)
 {
 	ASSERT(MUTEX_HELD(&vg->vg_lock));
 
 	for (uint_t i = 0; i < vg->vg_maxcpus; i++) {
 		vgic_cpu_t *vc = vg->vg_cpus[i];
 
-		if (vc->vc_nqueued != 0) {
+		if (vc != NULL && vc->vc_nqueued != 0) {
 			vc->vc_dirty = 1;
-			*notify |= 1UL << i;
+			vcpuset_add(notify, i);
 		}
 	}
 }
 
 void
-vgic_notify(vgic_t *vg, uint64_t notify)
+vgic_notify(vgic_t *vg, const vcpuset_t *notify)
 {
 	ASSERT(!MUTEX_HELD(&vg->vg_lock));
 
-	while (notify != 0) {
-		const uint_t i = lowbit(notify) - 1;
-		struct vcpu *vcpu = vg->vg_cpus[i]->vc_vcpu;
+	for (int i = vcpuset_find(notify, 0); i != -1;
+	    i = vcpuset_find(notify, i + 1)) {
+		const vgic_cpu_t *vc = vg->vg_cpus[i];
 
-		notify &= notify - 1;
-		if (vcpu != NULL)
-			vcpu_notify_event(vcpu);
+		if (vc != NULL && vc->vc_vcpu != NULL)
+			vcpu_notify_event(vc->vc_vcpu);
 	}
+}
+
+/*
+ * vCPUs other than the caller's that hold one of the 32 interrupts from first
+ * (in vc's private range or the SPIs) in a list register.
+ */
+static bool
+vgic_holders(vgic_t *vg, vgic_cpu_t *vc, uint_t first, vcpuset_t *holders)
+{
+	bool any = false;
+
+	vcpuset_zero(holders);
+	for (uint_t i = 0; i < 32; i++) {
+		const vgic_irq_t *irq = vgic_irq_lookup(vg, vc, first + i);
+
+		if (irq == NULL)
+			break;
+		if ((irq->vi_flags & VI_INLR) != 0) {
+			vcpuset_add(holders, irq->vi_qcpu);
+			any = true;
+		}
+	}
+	return (any);
+}
+
+/*
+ * Before a read of the pending or active bits of the 32 interrupts from
+ * first, have the vCPUs that hold any of them in an LR fold the LRs back; see
+ * the theory statement.  Called with vg_lock held, which it drops and takes
+ * again.  Returns true if it raised vg_freeze, which the caller lowers once
+ * it has read the state.
+ */
+bool
+vgic_settle(vgic_t *vg, vgic_cpu_t *vc, uint_t first)
+{
+	vcpuset_t holders;
+	hrtime_t deadline;
+
+	ASSERT(MUTEX_HELD(&vg->vg_lock));
+
+	if (!vgic_holders(vg, vc, first, &holders))
+		return (false);
+
+	vg->vg_freeze++;
+	for (int i = vcpuset_find(&holders, 0); i != -1;
+	    i = vcpuset_find(&holders, i + 1))
+		vg->vg_cpus[i]->vc_dirty = 1;
+	mutex_exit(&vg->vg_lock);
+	vgic_notify(vg, &holders);
+
+	deadline = gethrtime() + VGIC_SETTLE_NS;
+	for (;;) {
+		SMT_PAUSE();
+		mutex_enter(&vg->vg_lock);
+		if (!vgic_holders(vg, vc, first, &holders) ||
+		    gethrtime() >= deadline)
+			break;
+		mutex_exit(&vg->vg_lock);
+	}
+	return (true);
+}
+
+static vgic_cpu_t *
+vgic_cpu_alloc(vgic_t *vg, uint16_t id)
+{
+	vgic_cpu_t *vc, *cur;
+
+	vc = kmem_zalloc(sizeof (*vc), KM_SLEEP);
+	vc->vc_vgic = vg;
+	vc->vc_id = id;
+	vc->vc_sleep = true;
+	for (uint_t i = 0; i < VGIC_NPRIV; i++) {
+		vgic_irq_t *irq = &vc->vc_priv[i];
+
+		irq->vi_target = id;
+		irq->vi_qcpu = VGIC_NOCPU;
+		if (i < VGIC_NSGI)
+			irq->vi_flags = VI_ENABLED | VI_EDGE;
+	}
+
+	mutex_enter(&vg->vg_lock);
+	if ((cur = vg->vg_cpus[id]) == NULL) {
+		vg->vg_cpus[id] = vc;
+		cur = vc;
+		vc = NULL;
+	}
+	mutex_exit(&vg->vg_lock);
+	if (vc != NULL)
+		kmem_free(vc, sizeof (*vc));
+	return (cur);
 }
 
 vgic_t *
@@ -435,48 +404,44 @@ vmm_vgic_create(uint16_t maxcpus)
 		vg->vg_spi[i].vi_target = 0;
 		vg->vg_spi[i].vi_qcpu = VGIC_NOCPU;
 	}
-
-	for (uint16_t id = 0; id < maxcpus; id++) {
-		vgic_cpu_t *vc = kmem_zalloc(sizeof (*vc), KM_SLEEP);
-
-		vc->vc_vgic = vg;
-		vc->vc_id = id;
-		vc->vc_sleep = true;
-		for (uint_t i = 0; i < VGIC_NPRIV; i++) {
-			vgic_irq_t *irq = &vc->vc_priv[i];
-
-			irq->vi_target = id;
-			irq->vi_qcpu = VGIC_NOCPU;
-			if (i < VGIC_NSGI)
-				irq->vi_flags = VI_ENABLED | VI_EDGE;
-		}
-		vg->vg_cpus[id] = vc;
-	}
 	return (vg);
 }
 
 void
 vmm_vgic_destroy(vgic_t *vg)
 {
-	for (uint_t i = 0; i < vg->vg_maxcpus; i++)
-		kmem_free(vg->vg_cpus[i], sizeof (vgic_cpu_t));
+	for (uint_t i = 0; i < vg->vg_maxcpus; i++) {
+		if (vg->vg_cpus[i] != NULL)
+			kmem_free(vg->vg_cpus[i], sizeof (vgic_cpu_t));
+	}
 	mutex_destroy(&vg->vg_lock);
 	kmem_free(vg, sizeof (*vg));
 }
 
-/*
- * Bind a vCPU, when it is created, to its interrupt state.  The CPU interface
- * starts as the architecture resets it: priority mask 0 and groups disabled,
- * with the smallest binary points the hardware has.
- */
+/* Bind a vCPU, when it is created, to its interrupt state. */
 vgic_cpu_t *
 vmm_vgic_cpu_create(vgic_t *vg, struct vcpu *vcpu, hypctx_t *hc, uint16_t id)
 {
 	vgic_cpu_t *vc;
 
 	VERIFY3U(id, <, vg->vg_maxcpus);
-	vc = vg->vg_cpus[id];
+	vc = vgic_cpu_alloc(vg, id);
 
+	mutex_enter(&vg->vg_lock);
+	vc->vc_hc = hc;
+	vc->vc_vcpu = vcpu;
+	mutex_exit(&vg->vg_lock);
+	return (vc);
+}
+
+/*
+ * The CPU interface as the architecture resets it: priority mask 0 and groups
+ * disabled, with the smallest binary points the hardware has.
+ */
+void
+vmm_vgic_cpu_reset(vgic_cpu_t *vc, hypctx_t *hc)
+{
+	hc->hc_ich_vmcr = 0;
 	if (vgic_prebits != 0) {
 		const uint64_t bpr0 = 7 - vgic_prebits;
 
@@ -484,12 +449,6 @@ vmm_vgic_cpu_create(vgic_t *vg, struct vcpu *vcpu, hypctx_t *hc, uint16_t id)
 		    ((bpr0 + 1) << ICH_VMCR_VBPR1_SHIFT) | ICH_VMCR_VFIQEn;
 	}
 	hc->hc_vgic = vc;
-
-	mutex_enter(&vg->vg_lock);
-	vc->vc_hc = hc;
-	vc->vc_vcpu = vcpu;
-	mutex_exit(&vg->vg_lock);
-	return (vc);
 }
 
 void
@@ -509,6 +468,7 @@ vmm_vgic_attach(vgic_t *vg, const struct vm_vgic_descr *d)
 	const uint64_t ds = d->vgd_dist_start;
 	const uint64_t rs = d->vgd_redist_start;
 	const uint64_t rlen = d->vgd_redist_size;
+	uint_t nframes;
 	int err;
 
 	if (d->vgd_version != VM_VGIC_V3)
@@ -530,10 +490,14 @@ vmm_vgic_attach(vgic_t *vg, const struct vm_vgic_descr *d)
 	if (ds < rs + rlen && rs < ds + VGIC_DIST_SIZE)
 		return (EINVAL);
 
+	nframes = (uint_t)(rlen / VGIC_FRAME_SIZE);
+	for (uint_t id = 0; id < nframes; id++)
+		(void) vgic_cpu_alloc(vg, (uint16_t)id);
+
 	mutex_enter(&vg->vg_lock);
 	vg->vg_dist_base = ds;
 	vg->vg_redist_base = rs;
-	vg->vg_nframes = (uint_t)(rlen / VGIC_FRAME_SIZE);
+	vg->vg_nframes = nframes;
 	vg->vg_attached = true;
 	mutex_exit(&vg->vg_lock);
 	return (0);
@@ -543,7 +507,7 @@ vmm_vgic_attach(vgic_t *vg, const struct vm_vgic_descr *d)
 int
 vmm_vgic_line(vgic_t *vg, uint32_t intid, enum vm_irq_op op)
 {
-	uint64_t notify = 0;
+	vcpuset_t notify;
 	vgic_irq_t *irq;
 	bool was;
 
@@ -552,6 +516,7 @@ vmm_vgic_line(vgic_t *vg, uint32_t intid, enum vm_irq_op op)
 	if (intid < VGIC_NPRIV || intid >= VGIC_NIRQS)
 		return (EINVAL);
 
+	vcpuset_zero(&notify);
 	mutex_enter(&vg->vg_lock);
 	irq = &vg->vg_spi[intid - VGIC_NPRIV];
 	was = vgic_deliverable(vg, irq);
@@ -575,7 +540,7 @@ vmm_vgic_line(vgic_t *vg, uint32_t intid, enum vm_irq_op op)
 	}
 	vgic_irq_changed(vg, intid, irq, was, &notify);
 	mutex_exit(&vg->vg_lock);
-	vgic_notify(vg, notify);
+	vgic_notify(vg, &notify);
 	return (0);
 }
 
@@ -601,9 +566,10 @@ vgic_apply_lines(vgic_t *vg, vgic_cpu_t *vc, uint_t lines)
 		{ VT_LINE_VTIMER, VGIC_PPI_VTIMER },
 		{ VT_LINE_PTIMER, VGIC_PPI_PTIMER },
 	};
-	uint64_t notify = 0;
+	vcpuset_t notify;
 
 	ASSERT(MUTEX_HELD(&vg->vg_lock));
+	vcpuset_zero(&notify);
 
 	for (uint_t i = 0; i < ARRAY_SIZE(map); i++) {
 		vgic_irq_t *irq = &vc->vc_priv[map[i].intid];
@@ -666,6 +632,13 @@ vmm_vgic_flush(vgic_cpu_t *vc, uint_t lines)
 	mutex_enter(&vg->vg_lock);
 	if (lines != vc->vc_lines)
 		vgic_apply_lines(vg, vc, lines);
+	if (vg->vg_freeze != 0) {
+		/* vmm_vgic_stale() holds the vCPU back until the thaw. */
+		vc->vc_dirty = 1;
+		hc->hc_ich_hcr = hcr;
+		mutex_exit(&vg->vg_lock);
+		return;
+	}
 	vc->vc_dirty = 0;
 
 	for (uint_t w = 0; w < VGIC_NWORDS; w++) {
@@ -736,7 +709,7 @@ vmm_vgic_stale(const vgic_cpu_t *vc)
  * highest priority.
  */
 static void
-vgic_eoi_unlisted(vgic_t *vg, vgic_cpu_t *vc, uint64_t *notify)
+vgic_eoi_unlisted(vgic_t *vg, vgic_cpu_t *vc, vcpuset_t *notify)
 {
 	vgic_irq_t *found = NULL;
 	uint32_t fkey = UINT32_MAX;
@@ -775,11 +748,12 @@ vmm_vgic_sync(vgic_cpu_t *vc)
 	hypctx_t *hc = vc->vc_hc;
 	uint_t neoi = (uint_t)((hc->hc_ich_hcr & ICH_HCR_EOICOUNT_MASK) >>
 	    ICH_HCR_EOICOUNT_SHIFT);
-	uint64_t notify = 0;
+	vcpuset_t notify;
 
 	if (hc->hc_ich_nlr == 0 && neoi == 0)
 		return;
 
+	vcpuset_zero(&notify);
 	mutex_enter(&vg->vg_lock);
 	for (; neoi > 0; neoi--)
 		vgic_eoi_unlisted(vg, vc, &notify);
@@ -808,8 +782,10 @@ vmm_vgic_sync(vgic_cpu_t *vc)
 			f &= ~VI_LATCH;
 		if ((f & VI_SYNC_CLRACT) != 0)
 			f &= ~VI_ACTIVE;
+		if ((f & VI_SYNC_SETACT) != 0)
+			f |= VI_ACTIVE;
 		f &= ~(VI_INLR | VI_LATCH_NEW | VI_SYNC_CLRPEND |
-		    VI_SYNC_CLRACT);
+		    VI_SYNC_CLRACT | VI_SYNC_SETACT);
 		irq->vi_flags = f;
 		vgic_irq_changed(vg, intid, irq, irq->vi_target == vc->vc_id,
 		    &notify);
@@ -818,7 +794,7 @@ vmm_vgic_sync(vgic_cpu_t *vc)
 	hc->hc_ich_hcr = 0;
 	vc->vc_lr_pend = 0;
 	mutex_exit(&vg->vg_lock);
-	vgic_notify(vg, notify);
+	vgic_notify(vg, &notify);
 }
 
 /*
@@ -886,48 +862,54 @@ vmm_vgic_wake(vgic_cpu_t *vc, uint_t lines)
 
 /*
  * A guest write to ICC_SGI1R_EL1.  Range selectors other than 0 address no
- * vCPU, as GICD_TYPER.RSS is clear.
+ * vCPU, as GICD_TYPER.RSS is clear, and neither do affinities of vCPUs
+ * without a redistributor frame.
  */
 void
 vmm_vgic_sgi(vgic_cpu_t *vc, uint64_t val)
 {
 	vgic_t *vg = vc->vc_vgic;
 	const uint_t intid = SGI1R_INTID(val);
-	uint64_t targets = 0, notify = 0;
+	vcpuset_t targets, notify;
 
 	if (!vg->vg_attached)
 		return;
 
+	vcpuset_zero(&targets);
+	vcpuset_zero(&notify);
 	if ((val & SGI1R_IRM) != 0) {
-		for (uint_t i = 0; i < vg->vg_maxcpus; i++) {
+		for (uint_t i = 0; i < vg->vg_nframes; i++) {
 			if (i != vc->vc_id)
-				targets |= 1UL << i;
+				vcpuset_add(&targets, i);
 		}
 	} else if (SGI1R_RS(val) == 0 && SGI1R_AFF2(val) == 0 &&
 	    SGI1R_AFF3(val) == 0) {
 		const uint64_t aff1 = SGI1R_AFF1(val) << 8;
 
-		for (uint_t b = 0; b < 16; b++) {
+		for (uint_t b = 0; b < VMM_AFF0_CPUS; b++) {
 			uint16_t id;
 
 			if ((SGI1R_TARGETS(val) & (1U << b)) == 0)
 				continue;
 			id = vgic_route(vg, aff1 | b);
 			if (id != VGIC_NOCPU)
-				targets |= 1UL << id;
+				vcpuset_add(&targets, id);
 		}
 	}
 
 	mutex_enter(&vg->vg_lock);
-	while (targets != 0) {
-		const uint_t id = lowbit(targets) - 1;
+	for (int id = vcpuset_find(&targets, 0); id != -1;
+	    id = vcpuset_find(&targets, id + 1)) {
 		vgic_irq_t *irq = &vg->vg_cpus[id]->vc_priv[intid];
-		const bool was = vgic_deliverable(vg, irq);
+		bool was;
 
-		targets &= targets - 1;
+		/* Already latched: the target has been told. */
+		if ((irq->vi_flags & VI_LATCH) != 0)
+			continue;
+		was = vgic_deliverable(vg, irq);
 		vgic_set_latch(irq, true);
 		vgic_irq_changed(vg, intid, irq, was, &notify);
 	}
 	mutex_exit(&vg->vg_lock);
-	vgic_notify(vg, notify);
+	vgic_notify(vg, &notify);
 }

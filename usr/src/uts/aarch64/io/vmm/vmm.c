@@ -18,6 +18,15 @@
  * vmm.c (vCPU states, suspend, memory segments and maps, the VM_RUN loop) for
  * the subset of the interface arm64 implements so far.  Architecture work is
  * done by the backend in arm64/.
+ *
+ * Every vCPU has a thread in VM_RUN from the start, as on x86.  A vCPU whose
+ * run_state is not VRS_RUN sleeps in vm_handle_run_state() until a PSCI
+ * CPU_ON from another vCPU (vm_vcpu_power_on()) makes it VRS_PEND_ON; its own
+ * thread then resets it and enters the guest.  run_state is protected by the
+ * vCPU lock.  Only the vCPU's own thread (PSCI CPU_OFF) or an ioctl that holds
+ * the vCPU frozen moves it away from VRS_RUN, so the thread may test for
+ * VRS_RUN without the lock.  Lock order: a vCPU thread takes another vCPU's
+ * lock only while holding no vCPU lock of its own.
  */
 
 #include <sys/types.h>
@@ -56,6 +65,9 @@ struct vcpu {
 	struct vm_exit	exitinfo;
 	uint64_t	nextpc;
 	vm_client_t	*vmclient;
+	uint32_t	run_state;	/* enum vcpu_run_state */
+	uint64_t	on_pc;		/* entry point for VRS_PEND_ON */
+	uint64_t	on_ctxid;	/* x0 for VRS_PEND_ON */
 
 	enum vcpu_ustate ustate;
 	hrtime_t	ustate_when;
@@ -66,23 +78,6 @@ struct vcpu {
 #define	vcpu_unlock(v)		mutex_exit(&((v)->lock))
 #define	vcpu_assert_locked(v)	ASSERT(MUTEX_HELD(&((v)->lock)))
 
-struct mem_seg {
-	size_t		len;
-	bool		sysmem;
-	vm_object_t	*object;
-};
-#define	VM_MAX_MEMSEGS	5
-
-struct mem_map {
-	uint64_t	gpa;
-	size_t		len;
-	uintptr_t	segoff;
-	int		segid;
-	int		prot;
-	int		flags;
-};
-#define	VM_MAX_MEMMAPS	8
-
 struct vm {
 	void		*cookie;		/* backend data */
 	vcpuset_t	active_cpus;
@@ -91,23 +86,18 @@ struct vm {
 	int		suspend_source;
 	hrtime_t	suspend_when;
 	hrtime_t	boot_hrtime;
-	struct mem_map	mem_maps[VM_MAX_MEMMAPS];
-	struct mem_seg	mem_segs[VM_MAX_MEMSEGS];
+	struct vm_mem	*mem;
 	struct vmspace	*vmspace;
 	kmutex_t	vcpu_alloc_lock;
 	struct vcpu	**vcpu;
 	uint16_t	maxcpus;
-	bool		mem_transient;
 };
 
-/* Stage 1 supports a single vCPU per VM. */
-#define	VMM_MAXCPUS_LIMIT	1
-uint_t vmm_maxcpus = VMM_MAXCPUS_LIMIT;
+uint_t vmm_maxcpus = VM_MAXCPU;
 
 static int vmm_initialized;
 
 static void vcpu_notify_event_locked(struct vcpu *);
-static void vm_free_memmap(struct vm *, int);
 
 int
 vmm_mod_load(void)
@@ -163,6 +153,7 @@ vcpu_alloc(struct vm *vm, int vcpuid)
 	vcpu->vmclient = vmspace_client_alloc(vm->vmspace);
 	vcpu->ustate = VU_INIT;
 	vcpu->ustate_when = gethrtime();
+	vcpu->run_state = (vcpuid == 0) ? VRS_RUN : VRS_HALT;
 	vcpu->cookie = vmm_arm64_vcpu_init(vm->cookie, vcpu, vcpuid);
 	return (vcpu);
 }
@@ -267,8 +258,8 @@ vm_create(uint64_t flags, struct vm **retvm)
 
 	vm = kmem_zalloc(sizeof (*vm), KM_SLEEP);
 	vm->vmspace = vmspace;
-	vm->mem_transient = (flags & VCF_RESERVOIR_MEM) == 0;
-	vm->maxcpus = MIN(MAX(vmm_maxcpus, 1), VMM_MAXCPUS_LIMIT);
+	vm->mem = vm_mem_alloc(vmspace, (flags & VCF_RESERVOIR_MEM) == 0);
+	vm->maxcpus = MIN(MAX(vmm_maxcpus, 1), VM_MAXCPU);
 	mutex_init(&vm->vcpu_alloc_lock, NULL, MUTEX_DEFAULT, NULL);
 	vm->vcpu = kmem_zalloc(sizeof (struct vcpu *) * vm->maxcpus,
 	    KM_SLEEP);
@@ -293,205 +284,11 @@ vm_destroy(struct vm *vm)
 	vmm_arm64_vmcleanup(vm->cookie);
 	vm->cookie = NULL;
 
-	for (uint_t i = 0; i < VM_MAX_MEMMAPS; i++)
-		vm_free_memmap(vm, i);
-	for (uint_t i = 0; i < VM_MAX_MEMSEGS; i++)
-		vm_free_memseg(vm, i);
-
+	vm_mem_free(vm->mem);
 	vmspace_destroy(vm->vmspace);
 	kmem_free(vm->vcpu, sizeof (struct vcpu *) * vm->maxcpus);
 	mutex_destroy(&vm->vcpu_alloc_lock);
 	kmem_free(vm, sizeof (*vm));
-}
-
-/*
- * Return true if 'gpa' is backed by a memory segment mapped into the guest.
- */
-bool
-vm_mem_allocated(struct vcpu *vcpu, uint64_t gpa)
-{
-	struct vm *vm = vcpu->vm;
-
-	for (uint_t i = 0; i < VM_MAX_MEMMAPS; i++) {
-		const struct mem_map *mm = &vm->mem_maps[i];
-
-		if (mm->len != 0 && gpa >= mm->gpa && gpa < mm->gpa + mm->len)
-			return (true);
-	}
-	return (false);
-}
-
-int
-vm_alloc_memseg(struct vm *vm, int ident, size_t len, bool sysmem)
-{
-	struct mem_seg *seg;
-	vm_object_t *obj;
-
-	if (ident < 0 || ident >= VM_MAX_MEMSEGS)
-		return (EINVAL);
-	if (len == 0 || (len & PAGEOFFSET) != 0)
-		return (EINVAL);
-
-	seg = &vm->mem_segs[ident];
-	if (seg->object != NULL) {
-		if (seg->len == len && seg->sysmem == sysmem)
-			return (EEXIST);
-		return (EINVAL);
-	}
-
-	obj = vm_object_mem_allocate(len, vm->mem_transient);
-	if (obj == NULL)
-		return (ENOMEM);
-
-	seg->len = len;
-	seg->object = obj;
-	seg->sysmem = sysmem;
-	return (0);
-}
-
-int
-vm_get_memseg(struct vm *vm, int ident, size_t *len, bool *sysmem,
-    vm_object_t **objptr)
-{
-	struct mem_seg *seg;
-
-	if (ident < 0 || ident >= VM_MAX_MEMSEGS)
-		return (EINVAL);
-
-	seg = &vm->mem_segs[ident];
-	if (len != NULL)
-		*len = seg->len;
-	if (sysmem != NULL)
-		*sysmem = seg->sysmem;
-	if (objptr != NULL)
-		*objptr = seg->object;
-	return (0);
-}
-
-void
-vm_free_memseg(struct vm *vm, int ident)
-{
-	struct mem_seg *seg;
-
-	VERIFY(ident >= 0 && ident < VM_MAX_MEMSEGS);
-
-	seg = &vm->mem_segs[ident];
-	if (seg->object != NULL) {
-		vm_object_release(seg->object);
-		bzero(seg, sizeof (*seg));
-	}
-}
-
-int
-vm_mmap_memseg(struct vm *vm, uint64_t gpa, int segid, uintptr_t off,
-    size_t len, int prot, int flags)
-{
-	struct mem_map *map = NULL;
-	const struct mem_seg *seg;
-	const uintptr_t end = off + len;
-	int error;
-
-	if (prot == 0 || (prot & ~(PROT_ALL)) != 0)
-		return (EINVAL);
-	if ((flags & ~VM_MEMMAP_F_WIRED) != 0)
-		return (EINVAL);
-	if (segid < 0 || segid >= VM_MAX_MEMSEGS)
-		return (EINVAL);
-	seg = &vm->mem_segs[segid];
-	if (seg->object == NULL)
-		return (EINVAL);
-	if (((gpa | off | end) & PAGEOFFSET) != 0)
-		return (EINVAL);
-	if (end <= off || end > seg->len)
-		return (EINVAL);
-	if (gpa >= VMM_IPA_SIZE || len > VMM_IPA_SIZE - gpa)
-		return (EINVAL);
-
-	for (uint_t i = 0; i < VM_MAX_MEMMAPS; i++) {
-		if (vm->mem_maps[i].len == 0) {
-			map = &vm->mem_maps[i];
-			break;
-		}
-	}
-	if (map == NULL)
-		return (ENOSPC);
-
-	error = vmspace_map(vm->vmspace, seg->object, off, gpa, len, prot);
-	if (error != 0)
-		return (EFAULT);
-	vm_object_reference(seg->object);
-
-	if ((flags & VM_MEMMAP_F_WIRED) != 0) {
-		error = vmspace_populate(vm->vmspace, gpa, len);
-		if (error != 0) {
-			VERIFY0(vmspace_unmap(vm->vmspace, gpa, len));
-			return (EFAULT);
-		}
-	}
-
-	map->gpa = gpa;
-	map->len = len;
-	map->segoff = off;
-	map->segid = segid;
-	map->prot = prot;
-	map->flags = flags;
-	return (0);
-}
-
-int
-vm_munmap_memseg(struct vm *vm, uint64_t gpa, size_t len)
-{
-	for (uint_t i = 0; i < VM_MAX_MEMMAPS; i++) {
-		const struct mem_map *m = &vm->mem_maps[i];
-
-		if (m->len != 0 && m->gpa == gpa && m->len == len) {
-			vm_free_memmap(vm, i);
-			return (0);
-		}
-	}
-	return (EINVAL);
-}
-
-int
-vm_mmap_getnext(struct vm *vm, uint64_t *gpa, int *segid, uintptr_t *segoff,
-    size_t *len, int *prot, int *flags)
-{
-	const struct mem_map *mmnext = NULL;
-
-	for (uint_t i = 0; i < VM_MAX_MEMMAPS; i++) {
-		const struct mem_map *mm = &vm->mem_maps[i];
-
-		if (mm->len == 0 || mm->gpa < *gpa)
-			continue;
-		if (mmnext == NULL || mm->gpa < mmnext->gpa)
-			mmnext = mm;
-	}
-	if (mmnext == NULL)
-		return (ENOENT);
-
-	*gpa = mmnext->gpa;
-	if (segid != NULL)
-		*segid = mmnext->segid;
-	if (segoff != NULL)
-		*segoff = mmnext->segoff;
-	if (len != NULL)
-		*len = mmnext->len;
-	if (prot != NULL)
-		*prot = mmnext->prot;
-	if (flags != NULL)
-		*flags = mmnext->flags;
-	return (0);
-}
-
-static void
-vm_free_memmap(struct vm *vm, int ident)
-{
-	struct mem_map *mm = &vm->mem_maps[ident];
-
-	if (mm->len != 0) {
-		VERIFY0(vmspace_unmap(vm->vmspace, mm->gpa, mm->len));
-		bzero(mm, sizeof (*mm));
-	}
 }
 
 int
@@ -720,6 +517,100 @@ vm_activate_cpu(struct vcpu *vcpu)
 	return (0);
 }
 
+/*
+ * The vCPU that a PSCI call from the guest names, if userspace has activated
+ * it.
+ */
+static struct vcpu *
+vm_power_target(struct vm *vm, int vcpuid)
+{
+	struct vcpu *vcpu = vm_vcpu(vm, vcpuid);
+
+	if (vcpu == NULL || !vcpuset_isset(&vm->active_cpus, vcpuid))
+		return (NULL);
+	return (vcpu);
+}
+
+/*
+ * PSCI CPU_ON: start a halted vCPU at pc with x0 set to ctxid.  Returns
+ * ENOENT for a vCPU that does not exist, EALREADY if it is running and
+ * EINPROGRESS if an earlier CPU_ON has not taken effect yet.
+ */
+int
+vm_vcpu_power_on(struct vm *vm, int vcpuid, uint64_t pc, uint64_t ctxid)
+{
+	struct vcpu *vcpu = vm_power_target(vm, vcpuid);
+	int err = 0;
+
+	if (vcpu == NULL)
+		return (ENOENT);
+
+	vcpu_lock(vcpu);
+	switch (vcpu->run_state) {
+	case VRS_RUN:
+		err = EALREADY;
+		break;
+	case VRS_PEND_ON:
+		err = EINPROGRESS;
+		break;
+	default:
+		vcpu->on_pc = pc;
+		vcpu->on_ctxid = ctxid;
+		vcpu->run_state = VRS_PEND_ON;
+		vcpu_notify_event_locked(vcpu);
+		break;
+	}
+	vcpu_unlock(vcpu);
+	return (err);
+}
+
+/* PSCI AFFINITY_INFO: the run state of a vCPU, or ENOENT. */
+int
+vm_vcpu_power_state(struct vm *vm, int vcpuid, uint32_t *statep)
+{
+	struct vcpu *vcpu = vm_power_target(vm, vcpuid);
+
+	if (vcpu == NULL)
+		return (ENOENT);
+	vcpu_lock(vcpu);
+	*statep = vcpu->run_state;
+	vcpu_unlock(vcpu);
+	return (0);
+}
+
+/* PSCI CPU_OFF, from the vCPU's own thread. */
+void
+vm_vcpu_power_off(struct vcpu *vcpu)
+{
+	vcpu_lock(vcpu);
+	vcpu->run_state = VRS_HALT;
+	vcpu_unlock(vcpu);
+}
+
+/* VM_GET_RUN_STATE and VM_SET_RUN_STATE, with the vCPU frozen. */
+uint32_t
+vm_get_run_state(struct vcpu *vcpu)
+{
+	uint32_t state;
+
+	vcpu_lock(vcpu);
+	state = vcpu->run_state;
+	vcpu_unlock(vcpu);
+	return (state);
+}
+
+int
+vm_set_run_state(struct vcpu *vcpu, uint32_t state)
+{
+	if (state != VRS_HALT && state != VRS_RUN)
+		return (EINVAL);
+
+	vcpu_lock(vcpu);
+	vcpu->run_state = state;
+	vcpu_unlock(vcpu);
+	return (0);
+}
+
 static bool
 vcpu_bailout_checks(struct vcpu *vcpu)
 {
@@ -817,6 +708,43 @@ vm_handle_paging(struct vcpu *vcpu)
 }
 
 /*
+ * Wait until the vCPU is powered on.  A pending CPU_ON resets the vCPU here,
+ * on its own thread, which owns its register state.  Returns -1, with the
+ * exit filled in, if the vCPU must leave for userspace first.
+ */
+static int
+vm_handle_run_state(struct vcpu *vcpu)
+{
+	struct vm_exit *vme = &vcpu->exitinfo;
+	int err = 0;
+
+	vcpu_lock(vcpu);
+	for (;;) {
+		if (vcpu->run_state == VRS_PEND_ON) {
+			vmm_arm64_power_on(vcpu->cookie, vcpu->on_pc,
+			    vcpu->on_ctxid);
+			vcpu->nextpc = vcpu->on_pc;
+			vcpu->run_state = VRS_RUN;
+		}
+		if (vcpu->run_state == VRS_RUN)
+			break;
+		if (vcpu_bailout_checks(vcpu)) {
+			vme->pc = vcpu->nextpc;
+			vme->inst_length = 0;
+			err = -1;
+			break;
+		}
+		vcpu_ustate_change(vcpu, VU_IDLE);
+		vcpu_require_state_locked(vcpu, VCPU_SLEEPING);
+		(void) cv_wait_sig(&vcpu->vcpu_cv, &vcpu->lock);
+		vcpu_require_state_locked(vcpu, VCPU_FROZEN);
+		vcpu_ustate_change(vcpu, VU_EMU_KERN);
+	}
+	vcpu_unlock(vcpu);
+	return (err);
+}
+
+/*
  * Reasons for a vCPU in WFI to stop sleeping, other than its timer.  WFI may
  * complete early, so the guest is simply resumed or the exit is reported by
  * the next entry's bailout checks.
@@ -890,6 +818,11 @@ vm_run(struct vcpu *vcpu, const struct vm_entry *entry)
 		goto exit;
 
 	for (;;) {
+		if (vcpu->run_state != VRS_RUN) {
+			error = vm_handle_run_state(vcpu);
+			if (error != 0)
+				break;
+		}
 		if (vmm_arm64_mmio_pending(vcpu->cookie, vme)) {
 			error = -1;
 			break;
@@ -911,6 +844,10 @@ vm_run(struct vcpu *vcpu, const struct vm_entry *entry)
 			break;
 		case VM_EXITCODE_WFI:
 			error = vm_handle_wfi(vcpu);
+			break;
+		case VM_EXITCODE_BOGUS:
+			/* After PSCI CPU_OFF, wait in vm_handle_run_state(). */
+			error = (vcpu->run_state == VRS_RUN) ? -1 : 0;
 			break;
 		default:
 			error = -1;
@@ -959,6 +896,12 @@ struct vmspace *
 vm_get_vmspace(struct vm *vm)
 {
 	return (vm->vmspace);
+}
+
+struct vm_mem *
+vm_get_mem(struct vm *vm)
+{
+	return (vm->mem);
 }
 
 struct vm_client *

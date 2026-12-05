@@ -28,6 +28,7 @@
 #include <sys/hypregs.h>
 #include <sys/vmm.h>
 #include <sys/vmm_kernel.h>
+#include <sys/vmm_vcpuset.h>
 
 #include "vmm_hyp.h"
 
@@ -72,6 +73,7 @@ struct vm_vgic_descr;
 #define	VI_LATCH_NEW		0x0040	/* latch set while VI_INLR */
 #define	VI_SYNC_CLRPEND		0x0080	/* pending cleared while VI_INLR */
 #define	VI_SYNC_CLRACT		0x0100	/* active cleared while VI_INLR */
+#define	VI_SYNC_SETACT		0x0200	/* active set while VI_INLR */
 
 typedef struct vgic_irq {
 	uint8_t		vi_prio;
@@ -103,6 +105,7 @@ struct vgic {
 	bool		vg_attached;
 	uint16_t	vg_maxcpus;
 	uint_t		vg_nframes;
+	uint_t		vg_freeze;	/* see vgic_settle() */
 	uint32_t	vg_ctlr;
 	uint64_t	vg_dist_base;
 	uint64_t	vg_redist_base;
@@ -114,14 +117,20 @@ struct vgic {
 /* Hardware properties, set by vmm_vgic_init() */
 extern uint_t vgic_nlr;
 extern uint8_t vgic_primask;
+extern uint_t vgic_prebits;
+extern uint_t vgic_naprs;
 
-/* vmm_vgic.c */
+/* vmm_vgic_host.c */
 extern int vmm_vgic_init(void);
 extern void vmm_vgic_fini(void);
+extern int vgic_host_setup(void);
+
+/* vmm_vgic.c */
 extern vgic_t *vmm_vgic_create(uint16_t);
 extern void vmm_vgic_destroy(vgic_t *);
 extern vgic_cpu_t *vmm_vgic_cpu_create(vgic_t *, struct vcpu *, hypctx_t *,
     uint16_t);
+extern void vmm_vgic_cpu_reset(vgic_cpu_t *, hypctx_t *);
 extern void vmm_vgic_cpu_destroy(vgic_cpu_t *);
 extern int vmm_vgic_attach(vgic_t *, const struct vm_vgic_descr *);
 extern int vmm_vgic_line(vgic_t *, uint32_t, enum vm_irq_op);
@@ -137,12 +146,14 @@ extern vgic_irq_t *vgic_irq_lookup(vgic_t *, vgic_cpu_t *, uint_t);
 extern bool vgic_pending(const vgic_irq_t *);
 extern bool vgic_deliverable(const vgic_t *, const vgic_irq_t *);
 extern void vgic_irq_changed(vgic_t *, uint_t, vgic_irq_t *, bool,
-    uint64_t *);
+    vcpuset_t *);
 extern void vgic_set_latch(vgic_irq_t *, bool);
-extern void vgic_kick_all(vgic_t *, uint64_t *);
+extern void vgic_set_active(vgic_irq_t *, bool);
+extern void vgic_kick_all(vgic_t *, vcpuset_t *);
 extern uint16_t vgic_route(const vgic_t *, uint64_t);
+extern bool vgic_settle(vgic_t *, vgic_cpu_t *, uint_t);
 /* vg_lock not held */
-extern void vgic_notify(vgic_t *, uint64_t);
+extern void vgic_notify(vgic_t *, const vcpuset_t *);
 
 /* vmm_vgic_mmio.c */
 extern bool vmm_vgic_mmio(vgic_cpu_t *, uint64_t, uint_t, bool, uint64_t *);

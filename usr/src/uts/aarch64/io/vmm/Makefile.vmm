@@ -24,15 +24,19 @@ LDFLAGS		+= -M $(MAPFILE)
 
 VMM_OBJS = \
 	vmm.o \
+	vmm_mem.o \
 	vmm_sol_dev.o \
+	vmm_sol_ioctl.o \
 	vmm_arm64.o \
 	vmm_hyp.o \
 	vmm_hyp_exception.o \
 	vmm_reset.o \
 	vmm_s2pt.o \
+	vmm_psci.o \
 	vmm_smccc.o \
 	vmm_sysreg.o \
 	vmm_vgic.o \
+	vmm_vgic_host.o \
 	vmm_vgic_mmio.o \
 	vmm_vmid.o \
 	vmm_vtimer.o \
