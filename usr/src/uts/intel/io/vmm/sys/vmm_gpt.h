@@ -13,12 +13,14 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _VMM_GPT_H
 #define	_VMM_GPT_H
 
 #include <sys/types.h>
+#include <sys/stdbool.h>
 
 /*
  * Constants for the nodes in the GPT radix tree.  Note

@@ -12,6 +12,7 @@
 
 /*
  * Copyright 2023 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -89,15 +90,21 @@
 #include <sys/null.h>
 #include <sys/errno.h>
 #include <sys/systm.h>
+#include <sys/sysmacros.h>
 #include <sys/sunddi.h>
 #include <sys/policy.h>
 #include <vm/seg_kmem.h>
+#if defined(__x86)
 #include <vm/hat_i86.h>
+#else
+#include <vm/hat_aarch64.h>
+#endif
 #include <sys/kstat.h>
 
 #include <sys/vmm_reservoir.h>
 #include <sys/vmm_dev.h>
 #include <sys/vmm_impl.h>
+#include <sys/vmm_kernel.h>
 
 #define	VMMR_TARGET_INACTIVE	SIZE_MAX
 
@@ -437,7 +444,15 @@ vmmr_init()
 
 	/* Grab a chunk of VA for the reservoir */
 	vmmr_va_sz = physmem * PAGESIZE;
+#if defined(__x86)
 	vmmr_va = (uintptr_t)vmem_alloc(kvmm_arena, vmmr_va_sz, VM_SLEEP);
+#else
+	/*
+	 * There is no kvmm arena outside x86.  Only page_create_va() sees this
+	 * VA, as a placement hint, so the reservoir offset alone serves.
+	 */
+	vmmr_va = 0;
+#endif
 
 	kstat_install(vmmr_kstat);
 
@@ -465,7 +480,9 @@ vmmr_fini()
 	list_destroy(&vmmr_alloc_regions);
 
 	/* Release reservoir VA chunk */
+#if defined(__x86)
 	vmem_free(kvmm_arena, (void *)vmmr_va, vmmr_va_sz);
+#endif
 	vmmr_va = 0;
 	vmmr_va_sz = 0;
 	vmmr_total_limit = 0;

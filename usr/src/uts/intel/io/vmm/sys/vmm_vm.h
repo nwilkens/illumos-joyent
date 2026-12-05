@@ -13,12 +13,14 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_VMM_VM_H
 #define	_VMM_VM_H
 
 #include <sys/types.h>
+#include <sys/stdbool.h>
 
 typedef struct vmspace vmspace_t;
 typedef struct vm_client vm_client_t;
@@ -106,9 +108,11 @@ int vm_segmap_obj(struct vm *, int, off_t, off_t, struct as *, caddr_t *,
 int vm_segmap_space(struct vm *, off_t, struct as *, caddr_t *, off_t, uint_t,
     uint_t, uint_t);
 
+#if defined(__x86)
 /* Glue functions */
 vm_paddr_t vtophys(void *);
 void invalidate_cache_all(void);
+#endif
 
 /*
  * The VM_MAXUSER_ADDRESS determines the upper size limit of a vmspace.

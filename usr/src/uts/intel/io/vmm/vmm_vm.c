@@ -24,12 +24,15 @@
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <sys/ddi.h>
+#include <sys/cmn_err.h>
 #include <sys/sysmacros.h>
 #include <sys/machsystm.h>
 #include <sys/vmsystm.h>
-#include <sys/x86_archext.h>
 #include <vm/as.h>
+#if defined(__x86)
+#include <sys/x86_archext.h>
 #include <vm/hat_i86.h>
+#endif
 #include <vm/seg_vn.h>
 #include <vm/seg_kmem.h>
 
@@ -38,7 +41,9 @@
 #include <sys/vmm_kernel.h>
 #include <sys/vmm_reservoir.h>
 #include <sys/vmm_gpt.h>
+#if defined(__x86)
 #include "vmm_util.h"
+#endif
 
 
 /*
@@ -228,6 +233,10 @@ static vm_client_t *vmc_space_orphan(vm_client_t *, vmspace_t *);
 bool
 vmm_vm_init(void)
 {
+#if defined(__aarch64__)
+	extern struct vmm_pte_impl s2_pte_impl;
+	return (vmm_gpt_init(&s2_pte_impl));
+#else
 	if (vmm_is_intel()) {
 		extern struct vmm_pte_impl ept_pte_impl;
 		return (vmm_gpt_init(&ept_pte_impl));
@@ -238,6 +247,7 @@ vmm_vm_init(void)
 		/* Caller should have already rejected other vendors */
 		panic("Unexpected hypervisor hardware vendor");
 	}
+#endif
 }
 
 void

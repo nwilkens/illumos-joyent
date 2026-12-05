@@ -13,12 +13,14 @@
 
 /*
  * Copyright 2023 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_VMM_RESERVOIR_H
 #define	_SYS_VMM_RESERVOIR_H
 
 #include <sys/types.h>
+#include <sys/stdbool.h>
 #include <sys/cred.h>
 
 struct vmmr_region;

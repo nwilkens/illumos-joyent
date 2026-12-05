@@ -13,6 +13,7 @@
 /*
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -23,7 +24,11 @@
 #include <sys/panic.h>
 #include <vm/hat.h>
 #include <vm/as.h>
+#if defined(__x86)
 #include <vm/hat_i86.h>
+#else
+#include <vm/hat_aarch64.h>
+#endif
 
 #include <sys/vmm_gpt.h>
 #include <sys/vmm_gpt_impl.h>
@@ -120,6 +125,17 @@ struct vmm_gpt {
 	vmm_gpt_node_t	*vgpt_pending_free;
 };
 
+/*
+ * The arm64 stage-2 table starts at level 1 for its 39-bit IPA space, so its
+ * root is a LEVEL3 node.
+ */
+#if defined(__x86)
+#define	VMM_GPT_ROOT_LEVEL	LEVEL4
+#else
+#define	VMM_GPT_ROOT_LEVEL	LEVEL3
+#endif
+
+#if defined(__x86)
 void
 vmm_gpt_impl_panic(void)
 {
@@ -129,6 +145,7 @@ vmm_gpt_impl_panic(void)
 	 */
 	panic("Indirect function not hot-patched");
 }
+#endif
 
 /*
  * Function indirection stubs
@@ -141,6 +158,7 @@ uint64_t vmm_gpti_map_table(uint64_t);
 uint64_t vmm_gpti_map_page(uint64_t, uint_t, uint8_t);
 bool vmm_gpti_parse(uint64_t, pfn_t *, uint_t *);
 
+#if defined(__x86)
 const struct vmm_pte_impl vmm_pte_uninit_impl = {
 	.vpi_map_table		= (void *)vmm_gpt_impl_panic,
 	.vpi_map_page		= (void *)vmm_gpt_impl_panic,
@@ -325,6 +343,23 @@ vmm_gpt_fini(void)
 	VERIFY(vmm_gpt_patch_indirection(vmm_pte_impl, &vmm_pte_uninit_impl));
 	vmm_pte_impl = &vmm_pte_uninit_impl;
 }
+#else
+static const struct vmm_pte_impl *vmm_pte_impl;
+
+bool
+vmm_gpt_init(const struct vmm_pte_impl *target_impl)
+{
+	VERIFY3P(vmm_pte_impl, ==, NULL);
+	vmm_pte_impl = target_impl;
+	return (true);
+}
+
+void
+vmm_gpt_fini(void)
+{
+	vmm_pte_impl = NULL;
+}
+#endif
 
 /*
  * Allocates a vmm_gpt_node_t structure with corresponding page of memory to
@@ -356,6 +391,7 @@ vmm_gpt_alloc(void)
 {
 	vmm_gpt_t *gpt = kmem_zalloc(sizeof (vmm_gpt_t), KM_SLEEP);
 	gpt->vgpt_root = vmm_gpt_node_alloc();
+	gpt->vgpt_root->vgn_level = VMM_GPT_ROOT_LEVEL;
 
 	return (gpt);
 }
@@ -466,7 +502,7 @@ vmm_gpt_ptep_index(const vmm_gpt_entry_t *ptep)
 static inline uint64_t
 vmm_gpt_node_end(vmm_gpt_node_t *node)
 {
-	ASSERT(node->vgn_level > LEVEL4);
+	ASSERT(node->vgn_level > VMM_GPT_ROOT_LEVEL);
 	return (node->vgn_gpa + vmm_gpt_lvl_len(node->vgn_level - 1));
 }
 
@@ -511,7 +547,7 @@ static vmm_gpt_node_t *
 vmm_gpt_node_next(vmm_gpt_node_t *node, bool only_seq)
 {
 	ASSERT3P(node->vgn_parent, !=, NULL);
-	ASSERT3U(node->vgn_level, >, LEVEL4);
+	ASSERT3U(node->vgn_level, >, VMM_GPT_ROOT_LEVEL);
 
 	/*
 	 * Next node sequentially would be the one at the address starting at
@@ -538,7 +574,8 @@ vmm_gpt_node_next(vmm_gpt_node_t *node, bool only_seq)
 		 * child of our parent's next sibling (if the parent is not the
 		 * root of the GPT itself).
 		 */
-		if (node->vgn_parent != NULL && node->vgn_level > LEVEL3) {
+		if (node->vgn_parent != NULL &&
+		    node->vgn_level > VMM_GPT_ROOT_LEVEL + 1) {
 			vmm_gpt_node_t *psibling =
 			    vmm_gpt_node_next(node->vgn_parent, true);
 			if (psibling != NULL) {
@@ -696,7 +733,7 @@ vmm_gpt_walk(vmm_gpt_t *gpt, uint64_t gpa, vmm_gpt_entry_t **entries,
 
 	vmm_gpt_entry_t *current_entries = gpt->vgpt_root->vgn_entries;
 	uint64_t mask = 0;
-	for (uint_t lvl = LEVEL4; lvl <= depth; lvl++) {
+	for (uint_t lvl = VMM_GPT_ROOT_LEVEL; lvl <= depth; lvl++) {
 		if (current_entries == NULL) {
 			entries[lvl] = NULL;
 			continue;
@@ -740,7 +777,7 @@ vmm_gpt_walk_advance(vmm_gpt_t *gpt, uint64_t gpa, vmm_gpt_entry_t **entries,
 	 * given point.
 	 */
 	int lvl;
-	for (lvl = depth; lvl >= LEVEL4; lvl--) {
+	for (lvl = depth; lvl >= VMM_GPT_ROOT_LEVEL; lvl--) {
 		vmm_gpt_entry_t *ptep = entries[lvl];
 
 		if (ptep == NULL) {
@@ -758,7 +795,7 @@ vmm_gpt_walk_advance(vmm_gpt_t *gpt, uint64_t gpa, vmm_gpt_entry_t **entries,
 		break;
 	}
 
-	if (lvl < LEVEL4) {
+	if (lvl < VMM_GPT_ROOT_LEVEL) {
 		/* Advanced off the end of the tables */
 		return (UINT64_MAX);
 	}
@@ -929,7 +966,7 @@ vmm_gpt_populate_region(vmm_gpt_t *gpt, uint64_t addr, uint64_t len)
 	 * requested region exist at each level.
 	 */
 	vmm_gpt_node_t *node = gpt->vgpt_root;
-	for (uint_t lvl = LEVEL4; lvl < LEVEL1; lvl++) {
+	for (uint_t lvl = VMM_GPT_ROOT_LEVEL; lvl < LEVEL1; lvl++) {
 		ASSERT3U(node->vgn_level, ==, lvl);
 
 		node = vmm_gpt_populate_region_lvl(gpt, addr, len, node);
@@ -1013,10 +1050,11 @@ vmm_gpt_vacate_region(vmm_gpt_t *gpt, uint64_t addr, uint64_t len)
 	const uint64_t end = addr + len;
 	size_t nodes_vacated = 0;
 	vmm_gpt_node_t *node, *starts[MAX_GPT_LEVEL] = {
-		[LEVEL4] = gpt->vgpt_root,
+		[VMM_GPT_ROOT_LEVEL] = gpt->vgpt_root,
 	};
 
-	for (vmm_gpt_node_level_t lvl = LEVEL4; lvl < LEVEL1; lvl++) {
+	for (vmm_gpt_node_level_t lvl = VMM_GPT_ROOT_LEVEL; lvl < LEVEL1;
+	    lvl++) {
 		node = vmm_gpt_node_find_child(starts[lvl], addr);
 		if (node == NULL) {
 			break;
@@ -1048,10 +1086,11 @@ vmm_gpt_vacate_region(vmm_gpt_t *gpt, uint64_t addr, uint64_t len)
 	 * With the page PTE references eliminated, work up from the bottom of
 	 * the table, removing nodes which have no remaining references.
 	 *
-	 * This stops short of LEVEL4, which is the root table of the GPT.  It
+	 * This stops short of the root table of the GPT.  It
 	 * is left standing to be cleaned up when the vmm_gpt_t is destroyed.
 	 */
-	for (vmm_gpt_node_level_t lvl = LEVEL1; lvl > LEVEL4; lvl--) {
+	for (vmm_gpt_node_level_t lvl = LEVEL1; lvl > VMM_GPT_ROOT_LEVEL;
+	    lvl--) {
 		gpa = addr;
 		node = starts[lvl];
 

@@ -12,6 +12,7 @@
 /*
  * Copyright 2018 Joyent, Inc.
  * Copyright 2021 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -34,6 +35,7 @@
 #include <sys/kmem.h>
 #include <sys/lgrp.h>
 #include <sys/mman.h>
+#include <sys/sysmacros.h>
 
 #include <vm/hat.h>
 #include <vm/hat_pte.h>

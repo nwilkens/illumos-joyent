@@ -12,15 +12,18 @@
 
 /*
  * Copyright 2025 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _VMM_GPT_IMPL_H
 #define	_VMM_GPT_IMPL_H
 
 #include <sys/types.h>
-#include <sys/mach_mmu.h>
 #include <sys/mman.h>
+#if defined(__x86)
+#include <sys/mach_mmu.h>
 #include <sys/x86_archext.h>
+#endif
 #include <vm/hat_pte.h>
 
 /*
