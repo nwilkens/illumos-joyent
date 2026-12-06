@@ -16,9 +16,9 @@
 /*
  * The arm64 machine for the bhyve brand.  bhyve's arm64 machine has no LPC
  * bus, SMBIOS, ACPI tables, framebuffer, AHCI, NVMe or PCI passthrough: its
- * firmware is a bootrom (U-Boot) and its console the one pl011 UART.  A zone
- * configuration that asks for any of those is refused here rather than handed
- * to bhyve.
+ * firmware is a bootrom (edk2 or U-Boot) and its console the one pl011 UART,
+ * which edk2 needs.  A zone configuration that asks for any of those is
+ * refused here rather than handed to bhyve.
  */
 
 #include <stdio.h>
@@ -30,7 +30,8 @@
 
 #include "boot.h"
 
-#define	DEFAULT_BOOTROM		"/usr/share/bhyve/uboot-rom.bin"
+#define	UEFI_BOOTROM		"/usr/share/bhyve/uefi-rom.bin"
+#define	UBOOT_BOOTROM		"/usr/share/bhyve/uboot-rom.bin"
 
 /*
  * Values bhyve parses as a comma-separated option list must not carry a comma
@@ -170,8 +171,9 @@ add_opt(int *argc, char **argv, const char *var, const char *val)
 }
 
 /*
- * The UUID, the bootrom and the console.  "uefi" names U-Boot, whose EFI
- * loader starts the EFI programs (GRUB, Linux) a UEFI guest disk holds.
+ * The UUID, the bootrom and the console.  "uefi", the default, names edk2;
+ * "uboot" names U-Boot, whose EFI loader also starts the EFI programs a UEFI
+ * guest disk holds.
  */
 int
 arm64_add_machine(int *argc, char **argv)
@@ -185,10 +187,12 @@ arm64_add_machine(int *argc, char **argv)
 		return (-1);
 
 	if (rom == NULL || strcmp(rom, "uefi") == 0) {
-		rom = DEFAULT_BOOTROM;
+		rom = UEFI_BOOTROM;
+	} else if (strcmp(rom, "uboot") == 0) {
+		rom = UBOOT_BOOTROM;
 	} else if (rom[0] != '/') {
-		(void) printf("Error: attr bootrom: '%s' is neither 'uefi' nor "
-		    "an absolute path\n", rom);
+		(void) printf("Error: attr bootrom: '%s' is not 'uefi', "
+		    "'uboot' or an absolute path\n", rom);
 		return (-1);
 	}
 	/* The zone's /usr is the global zone's, so a missing ROM shows here. */
