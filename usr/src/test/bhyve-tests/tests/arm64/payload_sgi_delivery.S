@@ -22,9 +22,10 @@
  *
  *	1	vCPU 1 masks IRQs
  *	2	vCPU 1 unmasks IRQs
- *	3	vCPU 1 masks IRQs and acknowledges SGI 6, leaving it active
- *	4	vCPU 1 deactivates SGI 6 and unmasks IRQs
- *	5	vCPU 3 sends SGI 5 to all but itself
+ *	3	vCPU 1 masks IRQs
+ *	4	vCPU 1 acknowledges SGI 6, leaving it active
+ *	5	vCPU 1 deactivates SGI 6 and unmasks IRQs
+ *	6	vCPU 3 sends SGI 5 to all but itself
  */
 #include "payload_common.h"
 #include "payload_vgic.h"
@@ -124,8 +125,10 @@ start:
 
 	/* An SGI that vCPU 1 has acknowledged reads as active. */
 	set_phase 3
-	sgi	((6 << 24) | (1 << 1))
 	wait_eq	x24, (SL_ACK * 8), 3, 3
+	sgi	((6 << 24) | (1 << 1))
+	set_phase 4
+	wait_eq	x24, (SL_ACK * 8), 4, 3
 	mov	x21, #100
 3:	ldr	w0, [x23, #ISACTIVER0]
 	and	x0, x0, #(1 << 6)
@@ -135,8 +138,8 @@ start:
 	ldr	w0, [x23, #ISPENDR0]
 	and	x0, x0, #(1 << 6)
 	expect	0, 45
-	set_phase 4
-	wait_eq	x24, (SL_ACK * 8), 4, 3
+	set_phase 5
+	wait_eq	x24, (SL_ACK * 8), 5, 3
 	smp_deadline x22, 10
 4:	ldr	w0, [x23, #ISACTIVER0]
 	tst	x0, #(1 << 6)
@@ -163,8 +166,8 @@ start:
 	smp_delay_ms 20
 
 	/* From another vCPU */
-	set_phase 5
-	wait_eq	x26, (SL_ACK * 8), 5, 3
+	set_phase 6
+	wait_eq	x26, (SL_ACK * 8), 6, 3
 	wait_eq	x28, ((SL_SGI + 5) * 8), 1, 50
 	wait_eq	x24, ((SL_SGI + 5) * 8), 1, 50
 	wait_eq	x25, ((SL_SGI + 5) * 8), 1, 50
@@ -202,16 +205,19 @@ loop:
 2:	cmp	x21, #3
 	b.ne	3f
 	msr	daifset, #2
-	smp_deadline x22, 10
-21:	mrs	x0, ICC_IAR1_EL1
+	b	ack
+3:	cmp	x21, #4
+	b.ne	4f
+	smp_deadline x22, 5
+31:	mrs	x0, ICC_IAR1_EL1
 	cmp	x0, #6
 	b.eq	ack
 	cmp	x0, #1023
-	b.eq	22f
+	b.eq	32f
 	smp_fail 60, x0
-22:	smp_expired x22, timeout61
-	b	21b
-3:	cmp	x21, #4
+32:	smp_expired x22, timeout61
+	b	31b
+4:	cmp	x21, #5
 	b.ne	ack
 	mov	x0, #6
 	msr	ICC_EOIR1_EL1, x0
@@ -221,7 +227,7 @@ loop:
 not1:
 	cmp	x19, #3
 	b.ne	ack
-	cmp	x21, #5
+	cmp	x21, #6
 	b.ne	ack
 	sgi	((5 << 24) | SGI1R_IRM)
 ack:
