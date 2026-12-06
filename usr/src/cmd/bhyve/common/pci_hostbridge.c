@@ -4,6 +4,7 @@
  * Copyright (c) 2011 NetApp, Inc.
  * Copyright (c) 2018 Joyent, Inc.
  * Copyright 2021 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -124,6 +125,7 @@ pci_hostbridge_init(struct pci_devinst *pi, nvlist_t *nvl)
 	 * If this emulation is expanded in the future to truly support PAM
 	 * behavior, this hack can be removed.
 	 */
+#ifdef __amd64__
 	if (vendor == 0x8086 && (device == 0x1237 || device == 0x29b0)) {
 		const uintptr_t start = 0xf0000;
 		const size_t len = 0x10000;
@@ -132,6 +134,7 @@ pci_hostbridge_init(struct pci_devinst *pi, nvlist_t *nvl)
 		assert(system_bios_region != NULL);
 		bzero(system_bios_region, len);
 	}
+#endif
 #endif /* !__FreeBSD__ */
 
 	/* config space */
