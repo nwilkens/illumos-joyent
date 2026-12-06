@@ -31,7 +31,7 @@
 # Copyright 2019 Peter Tribble
 # Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2024 MNX Cloud, Inc.
-# Copyright 2025 Edgecast Cloud LLC.
+# Copyright 2026 Edgecast Cloud LLC.
 # Copyright 2026 Oxide Computer Company
 #
 
@@ -514,7 +514,8 @@ aarch64_SUBDIRS=	\
 	ahciem		\
 	bhyve		\
 	ficl		\
-	xhci
+	xhci		\
+	zhyve
 
 i386_SUBDIRS=		\
 	acpi		\

@@ -35,14 +35,18 @@
 #include <unistd.h>
 #include <zone.h>
 
+#include "boot.h"
+
 /* These two paths must be relative to the zone root. */
 #define	BHYVE_DIR		"var/run/bhyve"
 #define	BHYVE_ARGS_FILE		BHYVE_DIR "/" "zhyve.cmd"
 
 #define	ZH_MAXARGS		100
 
+#if defined(__x86)
 #define	DEFAULT_BOOTROM		"/usr/share/bhyve/uefi-rom.bin"
 #define	DEFAULT_BOOTROM_CSM	"/usr/share/bhyve/uefi-csm-rom.bin"
+#endif
 
 typedef enum {
 	PCI_SLOT_HOSTBRIDGE = 0,
@@ -60,7 +64,7 @@ static const char *zonepath;
 
 #define	dprintf(x) if (debug) (void)printf x
 
-static char *
+char *
 get_zcfg_var(const char *rsrc, const char *inst, const char *prop)
 {
 	char envvar[MAXNAMELEN];
@@ -85,7 +89,7 @@ get_zcfg_var(const char *rsrc, const char *inst, const char *prop)
 	return (ret);
 }
 
-static boolean_t
+boolean_t
 is_env_true(const char *rsrc, const char *inst, const char *prop)
 {
 	char *val = get_zcfg_var(rsrc, inst, prop);
@@ -93,7 +97,7 @@ is_env_true(const char *rsrc, const char *inst, const char *prop)
 	return (val != NULL && strcmp(val, "true") == 0);
 }
 
-static boolean_t
+boolean_t
 is_env_string(const char *rsrc, const char *inst, const char *prop,
     const char *val)
 {
@@ -102,7 +106,7 @@ is_env_string(const char *rsrc, const char *inst, const char *prop,
 	return (pval != NULL && strcmp(pval, val) == 0);
 }
 
-static int
+int
 add_arg(int *argc, char **argv, const char *val)
 {
 	if (*argc >= ZH_MAXARGS) {
@@ -116,6 +120,7 @@ add_arg(int *argc, char **argv, const char *val)
 	return (0);
 }
 
+#if defined(__x86)
 static int
 add_smbios(int *argc, char **argv)
 {
@@ -154,6 +159,8 @@ add_smbios(int *argc, char **argv)
 
 	return (0);
 }
+
+#endif
 
 static int
 add_cpu(int *argc, char **argv)
@@ -487,6 +494,7 @@ add_nets(int *argc, char **argv)
 	return (0);
 }
 
+#if defined(__x86)
 static int
 add_lpc(int *argc, char **argv)
 {
@@ -539,6 +547,8 @@ add_lpc(int *argc, char **argv)
 	return (0);
 }
 
+#endif
+
 static int
 add_hostbridge(int *argc, char **argv)
 {
@@ -562,13 +572,20 @@ add_hostbridge(int *argc, char **argv)
 		}
 	}
 
+#if defined(__x86)
 	/* Default to Natoma if nothing else is specified */
 	if (model == NULL) {
 		model = "i440fx";
 	}
+#endif
 
-	(void) snprintf(conf, sizeof (conf), "%d,hostbridge,%s%s",
-	    PCI_SLOT_HOSTBRIDGE, raw_config ? "" : "model=", model);
+	if (model == NULL) {
+		(void) snprintf(conf, sizeof (conf), "%d,hostbridge",
+		    PCI_SLOT_HOSTBRIDGE);
+	} else {
+		(void) snprintf(conf, sizeof (conf), "%d,hostbridge,%s%s",
+		    PCI_SLOT_HOSTBRIDGE, raw_config ? "" : "model=", model);
+	}
 	if (add_arg(argc, argv, "-s") != 0 ||
 	    add_arg(argc, argv, conf) != 0) {
 		return (-1);
@@ -641,6 +658,7 @@ add_virtio_opts(int *argc, char **argv)
 	return (0);
 }
 
+#if defined(__x86)
 #define	INVALID_CHAR	(char)(255)
 
 static char
@@ -785,6 +803,8 @@ fail:
 	return (-1);
 }
 
+#endif
+
 /* Must be called last */
 static int
 add_vmname(int *argc, char **argv)
@@ -868,11 +888,18 @@ int
 main(int argc, char **argv)
 {
 	int fd, err;
+#if defined(__aarch64__)
+	char *zhargv[ZH_MAXARGS] = {
+		"bhyve",	/* Squats on argv[0] */
+		NULL };
+	int zhargc = 1;
+#else
 	char *zhargv[ZH_MAXARGS] = {
 		"bhyve",	/* Squats on argv[0] */
 		"-H",		/* vmexit on halt isns */
 		NULL };
 	int zhargc = 2;
+#endif
 	nvlist_t *nvl;
 	char *nvbuf = NULL;
 	size_t nvbuflen = 0;
@@ -892,19 +919,30 @@ main(int argc, char **argv)
 	if (setup_reboot() < 0)
 		return (1);
 
+#if defined(__aarch64__)
+	if (arm64_check_config() != 0 ||
+	    arm64_add_machine(&zhargc, (char **)&zhargv) != 0)
+		return (1);
+#else
 	if (add_smbios(&zhargc, (char **)&zhargv) != 0 ||
-	    add_lpc(&zhargc, (char **)&zhargv) != 0 ||
-	    add_hostbridge(&zhargc, (char **)&zhargv) != 0 ||
+	    add_lpc(&zhargc, (char **)&zhargv) != 0)
+		return (1);
+#endif
+	if (add_hostbridge(&zhargc, (char **)&zhargv) != 0 ||
 	    add_cpu(&zhargc, (char **)&zhargv) != 0 ||
 	    add_ram(&zhargc, (char **)&zhargv) != 0 ||
 	    add_devices(&zhargc, (char **)&zhargv) != 0 ||
 	    add_nets(&zhargc, (char **)&zhargv) != 0 ||
 	    add_virtio_opts(&zhargc, (char **)&zhargv) != 0 ||
-	    add_bhyve_extra_opts(&zhargc, (char **)&zhargv) != 0 ||
-	    add_fbuf(&zhargc, (char **)&zhargv) != 0 ||
-	    add_vmname(&zhargc, (char **)&zhargv) != 0) {
+	    add_bhyve_extra_opts(&zhargc, (char **)&zhargv) != 0) {
 		return (1);
 	}
+#if defined(__x86)
+	if (add_fbuf(&zhargc, (char **)&zhargv) != 0)
+		return (1);
+#endif
+	if (add_vmname(&zhargc, (char **)&zhargv) != 0)
+		return (1);
 
 	/*
 	 * This and other dynamically allocated resources are intentionally

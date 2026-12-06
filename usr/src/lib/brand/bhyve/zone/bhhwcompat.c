@@ -12,6 +12,7 @@
 /*
  * Copyright 2018, Joyent, Inc.
  * Copyright 2022 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -30,7 +31,9 @@
 #include <sys/vmm.h>
 
 #include <sys/param.h>
+#if defined(__x86)
 #include <sys/cpuset.h>
+#endif
 #include <sys/vmm.h>
 #include <sys/vmm_dev.h>
 
@@ -66,7 +69,9 @@ main(int argc, char *argv[])
  * Uggh, recent changes to sys/vmm.h exclude this from userland. Keep in synch.
  * See illumos#14691 for the correct answer to this problem.
  */
+#ifndef VM_MAXCPU
 #define	VM_MAXCPU 64
+#endif
 	if (max_cpu) {
 		(void) printf("%d\n", VM_MAXCPU);
 	}
