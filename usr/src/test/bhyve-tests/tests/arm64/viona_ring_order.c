@@ -86,6 +86,8 @@ CTASSERT(TX_BUF_OFF + QSZ * BUF_SZ <= MEM_SIZE);
 
 #define	NFRAMES		20000
 #define	TIMEOUT_NS	(30 * NANOSEC)
+/* TX frames the DLPI peer may be behind, so that it does not drop any. */
+#define	TX_WINDOW	4
 
 typedef struct vq {
 	virtio_vq_desc_t	*vq_desc;
@@ -105,9 +107,30 @@ static uint8_t link_mac[ETHERADDRL];
 static uint8_t peer_mac[ETHERADDRL];
 static dlpi_handle_t peer_dh;
 
-static volatile bool rx_stop;
-static uint_t peer_good, peer_bad;
+static bool rx_stop;
+static uint32_t peer_good, peer_bad, peer_sent;
 static uint32_t rx_consumed;
+static uint8_t rx_seen[NFRAMES];
+
+static bool
+stopping(void)
+{
+	return (__atomic_load_n(&rx_stop, __ATOMIC_ACQUIRE));
+}
+
+static void
+set_stop(bool v)
+{
+	__atomic_store_n(&rx_stop, v, __ATOMIC_RELEASE);
+}
+
+/* TX frames the peer has received, intact or not. */
+static uint32_t
+peer_seen(void)
+{
+	return (__atomic_load_n(&peer_good, __ATOMIC_RELAXED) +
+	    __atomic_load_n(&peer_bad, __ATOMIC_RELAXED));
+}
 
 static void __NORETURN
 fail(const char *fmt, ...)
@@ -286,7 +309,7 @@ peer_rx_thread(void *arg __unused)
 {
 	uint8_t buf[2048];
 
-	while (!rx_stop) {
+	while (!stopping()) {
 		size_t len = sizeof (buf);
 		bool ours;
 		uint32_t seq;
@@ -299,9 +322,9 @@ peer_rx_thread(void *arg __unused)
 		if (err != DLPI_SUCCESS)
 			fail("dlpi_recv: %s", dlpi_strerror(err));
 		if (!check_frame(buf, len, link_mac, &ours, &seq))
-			peer_bad++;
+			__atomic_fetch_add(&peer_bad, 1, __ATOMIC_RELAXED);
 		else if (ours)
-			peer_good++;
+			__atomic_fetch_add(&peer_good, 1, __ATOMIC_RELAXED);
 	}
 	return (NULL);
 }
@@ -311,10 +334,12 @@ test_tx(int vfd)
 {
 	vq_t vq;
 	pthread_t tid;
-	uint32_t seq = 0, inflight = 0;
-	const hrtime_t end = deadline();
+	uint16_t freeids[TX_SLOTS];
+	uint32_t seq = 0, inflight = 0, nfree = 0;
+	hrtime_t end = deadline();
 
 	vq_map(&vq, TX_RING_OFF, TX_BUF_OFF);
+	set_stop(false);
 	if (pthread_create(&tid, NULL, peer_rx_thread, NULL) != 0)
 		fail("pthread_create");
 
@@ -329,6 +354,7 @@ test_tx(int vfd)
 		d[1].vqd_addr = gpa + 64;
 		d[1].vqd_len = FRAME_SZ;
 		d[1].vqd_flags = 0;
+		freeids[nfree++] = s * 2;
 	}
 
 	while (seq < NFRAMES || inflight > 0) {
@@ -342,54 +368,48 @@ test_tx(int vfd)
 
 			if (id >= QSZ || (id & 1) != 0)
 				fail("TX used ring returned id %u", id);
-			if (inflight == 0)
+			if (inflight == 0 || nfree == TX_SLOTS)
 				fail("TX used ring returned more than posted");
 			vq.vq_last_used++;
 			inflight--;
-
-			/* Reuse the buffer at once, for the next frame. */
-			if (seq < NFRAMES) {
-				uint8_t *b = vq.vq_bufs +
-				    (size_t)(id / 2) * BUF_SZ;
-
-				bzero(b, VNET_HDR_SZ);
-				build_frame(b + 64, peer_mac, link_mac, seq++);
-				vq_post(&vq, id);
-				inflight++;
-				posted = true;
-			}
+			freeids[nfree++] = id;
 		}
-		/* Prime the ring with every slot once. */
-		while (seq < TX_SLOTS && seq < NFRAMES) {
-			uint8_t *b = vq.vq_bufs + (size_t)seq * BUF_SZ;
+		/* Reuse each buffer as soon as the peer has room. */
+		while (nfree > 0 && seq < NFRAMES &&
+		    seq - peer_seen() < TX_WINDOW) {
+			const uint16_t id = freeids[--nfree];
+			uint8_t *b = vq.vq_bufs + (size_t)(id / 2) * BUF_SZ;
 
 			bzero(b, VNET_HDR_SZ);
-			build_frame(b + 64, peer_mac, link_mac, seq);
-			vq_post(&vq, seq * 2);
-			seq++;
+			build_frame(b + 64, peer_mac, link_mac, seq++);
+			vq_post(&vq, id);
 			inflight++;
 			posted = true;
 		}
 		if (posted && ioctl(vfd, VNA_IOC_RING_KICK, TX_Q) != 0)
 			fail("VNA_IOC_RING_KICK: %s", strerror(errno));
-		if (!posted)
-			(void) usleep(50);
+		if (posted)
+			end = deadline();
+		else
+			(void) usleep(20);
 		if (gethrtime() > end) {
-			fail("TX stalled: %u sent, %u in flight", seq,
-			    inflight);
+			fail("TX stalled: %u sent, %u in flight, peer saw %u",
+			    seq, inflight, peer_seen());
 		}
 	}
 
 	/* Let the peer drain. */
-	(void) sleep(1);
-	rx_stop = true;
+	end = gethrtime() + 2 * NANOSEC;
+	while (peer_seen() < NFRAMES && gethrtime() < end)
+		(void) usleep(1000);
+	set_stop(true);
 	(void) pthread_join(tid, NULL);
 
 	(void) printf("TX: %u frames, peer got %u intact, %u damaged\n",
 	    NFRAMES, peer_good, peer_bad);
 	if (peer_bad != 0)
 		fail("TX: %u damaged frames", peer_bad);
-	if (peer_good < NFRAMES / 2)
+	if (peer_good < NFRAMES - TX_WINDOW)
 		fail("TX: only %u of %u frames arrived", peer_good, NFRAMES);
 }
 
@@ -401,14 +421,15 @@ peer_tx_thread(void *arg __unused)
 	for (uint32_t seq = 0; seq < NFRAMES; seq++) {
 		/* Stay within the ring so most frames have a buffer. */
 		while (seq - __atomic_load_n(&rx_consumed, __ATOMIC_RELAXED) >
-		    QSZ * 3 / 4 && !rx_stop)
+		    QSZ * 3 / 4 && !stopping())
 			(void) usleep(20);
-		if (rx_stop)
+		if (stopping())
 			break;
 		build_frame(f, link_mac, peer_mac, seq);
 		if (dlpi_send(peer_dh, NULL, 0, f, sizeof (f), NULL) !=
 		    DLPI_SUCCESS)
 			fail("dlpi_send");
+		__atomic_store_n(&peer_sent, seq + 1, __ATOMIC_RELAXED);
 	}
 	return (NULL);
 }
@@ -429,22 +450,21 @@ test_rx(void)
 		vq_post(&vq, i);
 	}
 
-	rx_stop = false;
+	set_stop(false);
 	if (pthread_create(&tid, NULL, peer_tx_thread, NULL) != 0)
 		fail("pthread_create");
 
 	for (;;) {
 		const uint16_t used = idx_acquire(vq.vq_used_idx);
 
+		if (idle == 0)
+			idle = gethrtime();
+		if (gethrtime() - idle > 2 * NANOSEC)
+			break;
 		if (vq.vq_last_used == used) {
-			if (idle == 0)
-				idle = gethrtime();
-			if (gethrtime() - idle > 2 * NANOSEC)
-				break;
 			(void) usleep(20);
 			continue;
 		}
-		idle = 0;
 		while (vq.vq_last_used != used) {
 			const virtio_vq_elem_t *e =
 			    &vq.vq_used->vqde_ring[vq.vq_last_used % QSZ];
@@ -458,7 +478,8 @@ test_rx(void)
 				fail("RX used entry id %u len %u", id, len);
 			b = vq.vq_bufs + (size_t)id * BUF_SZ;
 			if (!check_frame(b + VNET_HDR_SZ, len - VNET_HDR_SZ,
-			    peer_mac, &ours, &seq))
+			    peer_mac, &ours, &seq) ||
+			    (ours && rx_seen[seq]++ != 0))
 				bad++;
 			else if (ours)
 				good++;
@@ -466,16 +487,28 @@ test_rx(void)
 			bzero(b, len);
 			vq.vq_last_used++;
 			vq_post(&vq, id);
-			__atomic_fetch_add(&rx_consumed, 1, __ATOMIC_RELAXED);
+			/*
+			 * Other traffic on the link, such as LAN broadcasts
+			 * on a VNIC, neither paces the peer nor keeps the
+			 * test running.
+			 */
+			if (ours) {
+				__atomic_fetch_add(&rx_consumed, 1,
+				    __ATOMIC_RELAXED);
+				idle = 0;
+			}
 		}
 	}
-	rx_stop = true;
+	set_stop(true);
 	(void) pthread_join(tid, NULL);
 
-	(void) printf("RX: %u frames, ring got %u intact, %u damaged\n",
-	    NFRAMES, good, bad);
+	(void) printf("RX: %u of %u frames sent, ring got %u intact, "
+	    "%u damaged or repeated\n", peer_sent, NFRAMES, good, bad);
 	if (bad != 0)
 		fail("RX: %u damaged frames", bad);
+	if (peer_sent != NFRAMES)
+		fail("RX: the peer sent only %u of %u frames", peer_sent,
+		    NFRAMES);
 	if (good < NFRAMES / 2)
 		fail("RX: only %u of %u frames arrived", good, NFRAMES);
 }
@@ -514,6 +547,7 @@ main(int argc, char *argv[])
 	uint64_t features = 0;
 	int vfd, err;
 
+	(void) setvbuf(stdout, NULL, _IOLBF, 0);
 	link_info(link, &linkid, link_mac);
 	link_info(peer, &peerid, peer_mac);
 

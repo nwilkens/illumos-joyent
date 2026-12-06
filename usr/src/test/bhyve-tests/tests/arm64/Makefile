@@ -88,6 +88,7 @@ smp_isolation :=	LDLIBS += -lpthread
 smp_teardown :=	LDLIBS += -lpthread
 $(NOPAYLOAD) :=	LDLIBS += -lvmmapi -ldladm
 viona_ring_order :=	LDLIBS += -ldlpi -lpthread -lsocket
+viona_zone :=	LDLIBS += -lcontract
 
 all: $(PROG) $(BHYVE_PROG) $(NOPAYLOAD)
 
