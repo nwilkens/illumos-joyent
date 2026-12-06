@@ -44,7 +44,8 @@ PROG =	mmio_hvc \
 	smp_teardown
 
 # Tests that run bhyve itself, with the payload as its bootrom.
-BHYVE_PROG =	bar_relocate
+BHYVE_PROG =	bar_relocate \
+		bootrom_fdt
 
 PAYLOADS = $(PROG) $(BHYVE_PROG)
 
@@ -136,6 +137,10 @@ pobj_%.o: pobj_%.s
 
 bar_relocate: bar_relocate.c pobj_bar_relocate.o
 	$(LINK.c) -o $@ bar_relocate.c pobj_bar_relocate.o $(LDLIBS)
+	$(POST_PROCESS)
+
+bootrom_fdt: bootrom_fdt.c pobj_bootrom_fdt.o
+	$(LINK.c) -o $@ bootrom_fdt.c pobj_bootrom_fdt.o $(LDLIBS)
 	$(POST_PROCESS)
 
 viona_ring_order: viona_ring_order.c
