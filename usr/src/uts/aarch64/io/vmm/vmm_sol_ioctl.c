@@ -183,7 +183,8 @@ vmm_read_unlock(vmm_softc_t *sc)
 	rw_exit(&sc->vmm_rwlock);
 }
 
-static void
+/* The write lock also revokes vmm_drv leases, which hold the read lock. */
+void
 vmm_write_lock(vmm_softc_t *sc)
 {
 	struct vm *vm = sc->vmm_vm;
@@ -196,16 +197,18 @@ vmm_write_lock(vmm_softc_t *sc)
 		if (vcpu != NULL)
 			vcpu_lock_one(vcpu);
 	}
+	vmm_lease_block(sc);
 	rw_enter(&sc->vmm_rwlock, RW_WRITER);
 }
 
-static void
+void
 vmm_write_unlock(vmm_softc_t *sc)
 {
 	struct vm *vm = sc->vmm_vm;
 	const int maxcpus = vm_get_maxcpus(vm);
 
 	VERIFY(rw_write_held(&sc->vmm_rwlock));
+	vmm_lease_unblock(sc);
 	rw_exit(&sc->vmm_rwlock);
 	for (int vcpuid = 0; vcpuid < maxcpus; vcpuid++) {
 		struct vcpu *vcpu = vm_vcpu(vm, vcpuid);

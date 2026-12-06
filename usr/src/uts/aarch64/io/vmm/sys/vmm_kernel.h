@@ -45,6 +45,9 @@ struct vcpu;
 struct vm_mem;
 struct vm_vgic_descr;
 
+/* As vmm_drv_mmio_cb_t: (arg, write, gpa, bytes, value). */
+typedef int (*mmio_handler_t)(void *, bool, uint64_t, int, uint64_t *);
+
 enum vm_irq_op {
 	VM_IRQ_ASSERT,
 	VM_IRQ_DEASSERT,
@@ -94,6 +97,10 @@ int vm_munmap_memseg(struct vm *, uint64_t, size_t);
 int vm_mmap_getnext(struct vm *, uint64_t *, int *, uintptr_t *, size_t *,
     int *, int *);
 bool vm_mem_allocated(struct vcpu *, uint64_t);
+int vm_mmio_hook(struct vm *, uint64_t, uint32_t, mmio_handler_t, void *,
+    void **);
+int vm_mmio_unhook(struct vm *, void **);
+int vm_mmio_hook_service(struct vm *, uint64_t, bool, int, uint64_t *);
 
 int vm_get_register(struct vcpu *, int, uint64_t *);
 int vm_set_register(struct vcpu *, int, uint64_t);

@@ -16,8 +16,8 @@
 /*
  * /dev/vmmctl and /dev/vmm/<name> for arm64 guests.  The instance life cycle,
  * zone handling, devmem offsets and VM locking follow the x86 vmm_sol_dev.c;
- * the ioctl set is the subset arm64 implements, in vmm_sol_ioctl.c.  There
- * is no vmm_drv interface and no HMA registration yet.
+ * the ioctl set is the subset arm64 implements, in vmm_sol_ioctl.c, and the
+ * vmm_drv interface is in vmm_drv.c.  There is no HMA registration yet.
  */
 
 #include <sys/types.h>
@@ -130,6 +130,7 @@ vmmdev_do_vm_create(const struct vm_create_req *req, cred_t *cr)
 	    offsetof(vmm_devmem_entry_t, vde_node));
 	cv_init(&sc->vmm_cv, NULL, CV_DEFAULT, NULL);
 	rw_init(&sc->vmm_rwlock, NULL, RW_DEFAULT, NULL);
+	vmm_drv_sc_init(sc);
 	sc->vmm_zone = crgetzone(cr);
 	zone_hold(sc->vmm_zone);
 	(void) vmm_zsd_add_vm(sc);
@@ -172,13 +173,15 @@ vmm_destroy_begin(vmm_softc_t *sc, vmm_destroy_opts_t opts)
 	if ((opts & VDO_NO_CLEAN_ZSD) == 0)
 		vmm_zsd_rem_vm(sc);
 	zone_rele(sc->vmm_zone);
+
+	vmm_drv_purge(sc);
 }
 
 static bool
 vmm_destroy_ready(vmm_softc_t *sc)
 {
 	ASSERT(MUTEX_HELD(&vmm_mtx));
-	return ((sc->vmm_flags & VMM_IS_OPEN) == 0);
+	return ((sc->vmm_flags & (VMM_HELD | VMM_IS_OPEN)) == 0);
 }
 
 static void
@@ -194,6 +197,7 @@ vmm_destroy_finish(vmm_softc_t *sc)
 	ddi_remove_minor_node(vmmdev_dip, sc->vmm_name);
 	(void) devfs_clean(ddi_get_parent(vmmdev_dip), NULL, DV_CLEAN_FORCE);
 	list_destroy(&sc->vmm_devmem_list);
+	vmm_drv_sc_fini(sc);
 	cv_destroy(&sc->vmm_cv);
 	rw_destroy(&sc->vmm_rwlock);
 	ddi_soft_state_free(vmm_statep, minor);
@@ -434,6 +438,73 @@ vmm_segmap(dev_t dev, off_t off, struct as *as, caddr_t *addrp, off_t len,
 	}
 	vmm_read_unlock(sc);
 	return (err);
+}
+
+/* Take a hold on the instance behind fp for a vmm_drv consumer. */
+int
+vmm_drv_hold(file_t *fp, cred_t *cr, vmm_hold_t **holdp)
+{
+	vnode_t *vp = fp->f_vnode;
+	vmm_softc_t *sc;
+	vmm_hold_t *hold;
+	int err = 0;
+
+	if (vp->v_type != VCHR)
+		return (ENXIO);
+	const major_t major = getmajor(vp->v_rdev);
+	const minor_t minor = getminor(vp->v_rdev);
+
+	mutex_enter(&vmmdev_mtx);
+	if (vmmdev_dip == NULL || major != ddi_driver_major(vmmdev_dip)) {
+		mutex_exit(&vmmdev_mtx);
+		return (ENOENT);
+	}
+	mutex_enter(&vmm_mtx);
+	mutex_exit(&vmmdev_mtx);
+
+	if (minor == VMM_CTL_MINOR ||
+	    (sc = ddi_get_soft_state(vmm_statep, minor)) == NULL) {
+		err = ENOENT;
+		goto out;
+	}
+	if ((sc->vmm_flags & VMM_DESTROY) != 0) {
+		err = EBUSY;
+		goto out;
+	}
+
+	hold = kmem_zalloc(sizeof (*hold), KM_SLEEP);
+	hold->vmh_sc = sc;
+	hold->vmh_release_req = B_FALSE;
+	list_insert_tail(&sc->vmm_holds, hold);
+	sc->vmm_flags |= VMM_HELD;
+	*holdp = hold;
+
+out:
+	mutex_exit(&vmm_mtx);
+	return (err);
+}
+
+void
+vmm_drv_rele(vmm_hold_t *hold)
+{
+	vmm_softc_t *sc;
+
+	ASSERT(hold != NULL);
+	ASSERT(hold->vmh_sc != NULL);
+	VERIFY0(hold->vmh_mmio_hook_cnt);
+
+	mutex_enter(&vmm_mtx);
+	sc = hold->vmh_sc;
+	list_remove(&sc->vmm_holds, hold);
+	kmem_free(hold, sizeof (*hold));
+
+	if (list_is_empty(&sc->vmm_holds)) {
+		sc->vmm_flags &= ~VMM_HELD;
+		/* A destruction already under way may finish now. */
+		if ((sc->vmm_flags & VMM_DESTROY) != 0)
+			VERIFY0(vmm_destroy_locked(sc, VDO_DEFAULT));
+	}
+	mutex_exit(&vmm_mtx);
 }
 
 static sdev_plugin_validate_t

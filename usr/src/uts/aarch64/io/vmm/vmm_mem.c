@@ -15,8 +15,9 @@
 
 /*
  * Guest memory of an arm64 VM: memory segments (vm_objects) and their
- * mappings into the guest physical space.  Callers serialize changes with the
- * VM write lock, which also freezes every vCPU.
+ * mappings into the guest physical space, and the MMIO ranges in-kernel
+ * drivers emulate.  Callers serialize changes with the VM write lock, which
+ * also freezes every vCPU, so a vCPU in vm_run() sees a stable map.
  */
 
 #include <sys/types.h>
@@ -49,9 +50,18 @@ struct mem_map {
 };
 #define	VM_MAX_MEMMAPS	8
 
+struct mmio_hook {
+	mmio_handler_t	mh_func;
+	void		*mh_arg;
+	uint64_t	mh_addr;
+	uint32_t	mh_size;
+};
+#define	VM_MAX_MMIOHOOKS	32
+
 struct vm_mem {
 	struct mem_map	mem_maps[VM_MAX_MEMMAPS];
 	struct mem_seg	mem_segs[VM_MAX_MEMSEGS];
+	struct mmio_hook mem_hooks[VM_MAX_MMIOHOOKS];
 	struct vmspace	*vmspace;
 	bool		transient;
 };
@@ -279,4 +289,81 @@ vm_free_memmap(struct vm_mem *mem, int ident)
 		VERIFY0(vmspace_unmap(mem->vmspace, mm->gpa, mm->len));
 		bzero(mm, sizeof (*mm));
 	}
+}
+
+/*
+ * Hook the guest physical range [addr, addr + size) for in-kernel emulation.
+ * Hooks may not overlap, so the address serves as the cookie.
+ */
+int
+vm_mmio_hook(struct vm *vm, uint64_t addr, uint32_t size, mmio_handler_t func,
+    void *arg, void **cookiep)
+{
+	struct vm_mem *mem = vm_get_mem(vm);
+	struct mmio_hook *free = NULL;
+
+	if (size == 0 || addr >= VMM_IPA_SIZE || size > VMM_IPA_SIZE - addr)
+		return (EINVAL);
+
+	for (uint_t i = 0; i < VM_MAX_MMIOHOOKS; i++) {
+		struct mmio_hook *mh = &mem->mem_hooks[i];
+
+		if (mh->mh_size == 0) {
+			if (free == NULL)
+				free = mh;
+			continue;
+		}
+		if (addr < mh->mh_addr + mh->mh_size &&
+		    mh->mh_addr < addr + size)
+			return (EEXIST);
+	}
+	if (free == NULL)
+		return (ENOSPC);
+
+	free->mh_func = func;
+	free->mh_arg = arg;
+	free->mh_addr = addr;
+	free->mh_size = size;
+	*cookiep = (void *)(uintptr_t)addr;
+	return (0);
+}
+
+int
+vm_mmio_unhook(struct vm *vm, void **cookiep)
+{
+	struct vm_mem *mem = vm_get_mem(vm);
+	const uint64_t addr = (uint64_t)(uintptr_t)*cookiep;
+
+	for (uint_t i = 0; i < VM_MAX_MMIOHOOKS; i++) {
+		struct mmio_hook *mh = &mem->mem_hooks[i];
+
+		if (mh->mh_size != 0 && mh->mh_addr == addr) {
+			bzero(mh, sizeof (*mh));
+			*cookiep = NULL;
+			return (0);
+		}
+	}
+	return (ENOENT);
+}
+
+/*
+ * Offer an MMIO access to the hook covering it.  Returns ESRCH if no hook
+ * covers it or the hook leaves it to userspace.
+ */
+int
+vm_mmio_hook_service(struct vm *vm, uint64_t gpa, bool write, int bytes,
+    uint64_t *valp)
+{
+	const struct vm_mem *mem = vm_get_mem(vm);
+
+	for (uint_t i = 0; i < VM_MAX_MMIOHOOKS; i++) {
+		const struct mmio_hook *mh = &mem->mem_hooks[i];
+
+		if (mh->mh_size != 0 && gpa >= mh->mh_addr &&
+		    gpa - mh->mh_addr < mh->mh_size) {
+			return (mh->mh_func(mh->mh_arg, write, gpa, bytes,
+			    valp));
+		}
+	}
+	return (ESRCH);
 }

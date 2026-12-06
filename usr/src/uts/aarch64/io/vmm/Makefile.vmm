@@ -18,12 +18,15 @@ MAPFILE		= $(UTSBASE)/aarch64/io/vmm/vmm.mapfile
 
 # The arm64 sys/vmm_kernel.h must be found before the x86 one.
 INC_PATH	+= -I$(UTSBASE)/aarch64/io/vmm -I$(UTSBASE)/intel/io/vmm
+# sys/vmm_drv.h is in uts/intel/sys; it is searched last.
+INC_PATH	+= -I$(UTSBASE)/intel
 
 LDFLAGS		+= -N fs/dev
 LDFLAGS		+= -M $(MAPFILE)
 
 VMM_OBJS = \
 	vmm.o \
+	vmm_drv.o \
 	vmm_mem.o \
 	vmm_sol_dev.o \
 	vmm_sol_ioctl.o \

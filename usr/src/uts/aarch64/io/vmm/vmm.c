@@ -708,6 +708,23 @@ vm_handle_paging(struct vcpu *vcpu)
 }
 
 /*
+ * Offer an MMIO exit to an in-kernel hook.  Returns -1 to send the exit to
+ * userspace instead.
+ */
+static int
+vm_handle_mmio_hook(struct vcpu *vcpu)
+{
+	struct vm_mmio mmio = vcpu->exitinfo.u.mmio;
+
+	if (vm_mmio_hook_service(vcpu->vm, mmio.gpa, mmio.read == 0,
+	    mmio.bytes, &mmio.data) != 0)
+		return (-1);
+	VERIFY0(vmm_arm64_mmio_fulfill(vcpu->cookie, &mmio));
+	vcpu->nextpc += 4;
+	return (0);
+}
+
+/*
  * Wait until the vCPU is powered on.  A pending CPU_ON resets the vCPU here,
  * on its own thread, which owns its register state.  Returns -1, with the
  * exit filled in, if the vCPU must leave for userspace first.
@@ -844,6 +861,9 @@ vm_run(struct vcpu *vcpu, const struct vm_entry *entry)
 			break;
 		case VM_EXITCODE_WFI:
 			error = vm_handle_wfi(vcpu);
+			break;
+		case VM_EXITCODE_MMIO:
+			error = vm_handle_mmio_hook(vcpu);
 			break;
 		case VM_EXITCODE_BOGUS:
 			/* After PSCI CPU_OFF, wait in vm_handle_run_state(). */

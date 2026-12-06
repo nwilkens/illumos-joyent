@@ -20,7 +20,9 @@
 
 #include <sys/types.h>
 #include <sys/ksynch.h>
+#include <sys/list.h>
 #include <sys/vmm_impl.h>
+#include <sys/vmm_drv.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,6 +40,14 @@ typedef enum vmm_destroy_opts {
 
 extern int vmm_destroy_locked(vmm_softc_t *, vmm_destroy_opts_t);
 
+/* A hold on an instance by a driver outside vmm (vmm_drv). */
+struct vmm_hold {
+	list_node_t	vmh_node;
+	vmm_softc_t	*vmh_sc;
+	boolean_t	vmh_release_req;
+	uint_t		vmh_mmio_hook_cnt;
+};
+
 /* Protects vmm_list and instance life cycle. */
 extern kmutex_t vmm_mtx;
 
@@ -48,6 +58,14 @@ extern void vcpu_lock_one(struct vcpu *);
 extern void vcpu_unlock_one(struct vcpu *);
 extern void vmm_read_lock(vmm_softc_t *);
 extern void vmm_read_unlock(vmm_softc_t *);
+extern void vmm_write_lock(vmm_softc_t *);
+extern void vmm_write_unlock(vmm_softc_t *);
+
+extern void vmm_drv_sc_init(vmm_softc_t *);
+extern void vmm_drv_sc_fini(vmm_softc_t *);
+extern void vmm_drv_purge(vmm_softc_t *);
+extern void vmm_lease_block(vmm_softc_t *);
+extern void vmm_lease_unblock(vmm_softc_t *);
 
 #ifdef __cplusplus
 }
