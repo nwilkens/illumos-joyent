@@ -58,6 +58,9 @@ int	read_mem(struct vcpu *vpu, uint64_t gpa, uint64_t *rval, int size);
 int	register_mem(struct mem_range *memp);
 int	register_mem_fallback(struct mem_range *memp);
 int	unregister_mem(struct mem_range *memp);
+#ifndef	__FreeBSD__
+void	mem_set_freed_callback(void (*)(void));
+#endif
 int	write_mem(struct vcpu *vcpu, uint64_t gpa, uint64_t wval, int size);
 
 #endif	/* _MEM_H_ */

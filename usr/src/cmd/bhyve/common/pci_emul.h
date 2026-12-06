@@ -112,6 +112,7 @@ struct pcibar {
 #ifndef	__FreeBSD__
 	bool			registered;	/* decoded by a handler */
 	bool			pending;	/* to decode, but overlapped */
+	uint64_t		reg_base;	/* addr when registered */
 #endif
 };
 

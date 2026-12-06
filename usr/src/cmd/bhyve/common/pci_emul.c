@@ -547,6 +547,11 @@ pci_emul_io_handler(struct vmctx *ctx __unused, int in, int port,
 	assert(port >= 0);
 
 	for (i = 0; i <= PCI_BARMAX; i++) {
+#ifndef	__FreeBSD__
+		/* A pending BAR's range belongs to another device. */
+		if (!pdi->pi_bar[i].registered)
+			continue;
+#endif
 		if (pdi->pi_bar[i].type == PCIBAR_IO &&
 		    (uint64_t)port >= pdi->pi_bar[i].addr &&
 		    (uint64_t)port + bytes <=
@@ -656,6 +661,73 @@ pci_emul_alloc_resource(uint64_t *baseptr, uint64_t limit, uint64_t size,
 		return (-1);
 }
 
+#ifndef	__FreeBSD__
+/*
+ * bar_mtx serializes BAR decoding: the guest's writes to BAR and command
+ * registers, and the registered, pending and reg_base fields of every BAR.  A
+ * registered BAR's addr equals its reg_base and changes only while the BAR is
+ * unregistered, so handlers may use addr.  Lock order: bar_mtx, then the
+ * MMIO and I/O port tables.
+ *
+ * The guest places BARs, and while it moves them one may lie over another
+ * range.  Such a BAR is pending: it is decoded once a range is freed (see
+ * bar_unlock()) or the BAR itself moves.
+ */
+static pthread_mutex_t bar_mtx = PTHREAD_MUTEX_INITIALIZER;
+static __thread bool bar_mtx_owned;
+static bool bar_rescan;
+static uint_t bar_npending;
+static uint_t bar_overlap_msgs;
+#define	BAR_OVERLAP_MSGS_MAX	16
+
+static void register_pending_bars(void);
+
+static void
+bar_set_pending(struct pcibar *bar, bool pending)
+{
+	if (bar->pending == pending)
+		return;
+	bar->pending = pending;
+	if (pending)
+		bar_npending++;
+	else
+		bar_npending--;
+}
+
+static void
+bar_lock(void)
+{
+	(void) pthread_mutex_lock(&bar_mtx);
+	bar_mtx_owned = true;
+}
+
+static void
+bar_unlock(void)
+{
+	assert(bar_mtx_owned);
+	while (bar_rescan) {
+		bar_rescan = false;
+		if (bar_npending != 0)
+			register_pending_bars();
+	}
+	bar_mtx_owned = false;
+	(void) pthread_mutex_unlock(&bar_mtx);
+}
+
+/* mem.c calls this when an MMIO range is removed. */
+static void
+pci_emul_mem_freed(void)
+{
+	if (bar_mtx_owned) {
+		bar_rescan = true;
+		return;
+	}
+	bar_lock();
+	bar_rescan = true;
+	bar_unlock();
+}
+#endif
+
 /*
  * Register (or unregister) the MMIO or I/O region associated with the BAR
  * register 'idx' of an emulated pci device.
@@ -669,26 +741,27 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 	struct inout_port iop;
 #endif
 	struct mem_range mr;
+	uint64_t base;
 
 	pe = pi->pi_d;
-#ifndef	__FreeBSD__
-	/*
-	 * The guest places BARs, and while it moves them one may lie over
-	 * another range.  Such a BAR is pending: it is decoded once that range
-	 * is unregistered (see unregister_bar()) or the BAR itself moves.
-	 */
+#ifdef	__FreeBSD__
+	base = pi->pi_bar[idx].addr;
+#else
+	assert(bar_mtx_owned);
 	if (registration == pi->pi_bar[idx].registered) {
 		if (!registration)
-			pi->pi_bar[idx].pending = false;
+			bar_set_pending(&pi->pi_bar[idx], false);
 		return;
 	}
+	/* Remove what was registered, wherever addr says the BAR is now. */
+	base = registration ? pi->pi_bar[idx].addr : pi->pi_bar[idx].reg_base;
 #endif
 	switch (pi->pi_bar[idx].type) {
 	case PCIBAR_IO:
 #ifdef	__amd64
 		bzero(&iop, sizeof(struct inout_port));
 		iop.name = pi->pi_name;
-		iop.port = pi->pi_bar[idx].addr;
+		iop.port = base;
 		iop.size = pi->pi_bar[idx].size;
 		if (registration) {
 			iop.flags = IOPORT_F_INOUT;
@@ -700,15 +773,15 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 #else
 		bzero(&mr, sizeof(struct mem_range));
 		mr.name = pi->pi_name;
-		mr.base = pi->pi_bar[idx].addr;
+		mr.base = base;
 		mr.size = pi->pi_bar[idx].size;
-		if (registration) {
-			mr.flags = MEM_F_RW;
-			mr.handler = pci_emul_iomem_handler;
-			mr.arg1 = pi;
-			mr.arg2 = idx;
+		mr.flags = MEM_F_RW;
+		mr.handler = pci_emul_iomem_handler;
+		mr.arg1 = pi;
+		mr.arg2 = idx;
+		if (registration)
 			error = register_mem(&mr);
-		} else
+		else
 			error = unregister_mem(&mr);
 #endif
 		break;
@@ -716,15 +789,15 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 	case PCIBAR_MEM64:
 		bzero(&mr, sizeof(struct mem_range));
 		mr.name = pi->pi_name;
-		mr.base = pi->pi_bar[idx].addr;
+		mr.base = base;
 		mr.size = pi->pi_bar[idx].size;
-		if (registration) {
-			mr.flags = MEM_F_RW;
-			mr.handler = pci_emul_mem_handler;
-			mr.arg1 = pi;
-			mr.arg2 = idx;
+		mr.flags = MEM_F_RW;
+		mr.handler = pci_emul_mem_handler;
+		mr.arg1 = pi;
+		mr.arg2 = idx;
+		if (registration)
 			error = register_mem(&mr);
-		} else
+		else
 			error = unregister_mem(&mr);
 		break;
 	case PCIBAR_ROM:
@@ -737,22 +810,35 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 #ifdef	__FreeBSD__
 	assert(error == 0);
 #else
-	if (error != 0) {
-		assert(registration);
-		pi->pi_bar[idx].pending = true;
+	if (error != 0 && registration) {
+		/* The guest can place BARs in a loop; keep the log short. */
+		if (!pi->pi_bar[idx].pending &&
+		    bar_overlap_msgs < BAR_OVERLAP_MSGS_MAX) {
+			EPRINTLN("%s: BAR %d at 0x%lx overlaps another range; "
+			    "not decoded%s", pi->pi_name, idx, base,
+			    ++bar_overlap_msgs == BAR_OVERLAP_MSGS_MAX ?
+			    " (no more such messages)" : "");
+		}
+		bar_set_pending(&pi->pi_bar[idx], true);
 		return;
 	}
+	if (error != 0) {
+		EPRINTLN("%s: BAR %d at 0x%lx was not registered", pi->pi_name,
+		    idx, base);
+	}
 	pi->pi_bar[idx].registered = registration != 0;
-	pi->pi_bar[idx].pending = false;
+	bar_set_pending(&pi->pi_bar[idx], false);
+	pi->pi_bar[idx].reg_base = registration ? base : 0;
+	/* A freed I/O port range may unblock a pending BAR. */
+	if (!registration && error == 0)
+		bar_rescan = true;
 #endif
 
 	if (pe->pe_baraddr != NULL)
-		(*pe->pe_baraddr)(pi, idx, registration, pi->pi_bar[idx].addr);
+		(*pe->pe_baraddr)(pi, idx, registration, base);
 }
 
 #ifndef	__FreeBSD__
-static pthread_mutex_t bar_mtx = PTHREAD_MUTEX_INITIALIZER;
-
 static void
 register_pending_bars(void)
 {
@@ -760,6 +846,7 @@ register_pending_bars(void)
 	struct pci_devinst *pi;
 	int bus, slot, func, idx;
 
+	assert(bar_mtx_owned);
 	for (bus = 0; bus < MAXBUSES; bus++) {
 		if ((bi = pci_businfo[bus]) == NULL)
 			continue;
@@ -780,19 +867,14 @@ register_pending_bars(void)
 }
 #endif
 
+#ifdef	__FreeBSD__
 static void
 unregister_bar(struct pci_devinst *pi, int idx)
 {
 
-#ifdef	__FreeBSD__
 	modify_bar_registration(pi, idx, 0);
-#else
-	(void) pthread_mutex_lock(&bar_mtx);
-	modify_bar_registration(pi, idx, 0);
-	register_pending_bars();
-	(void) pthread_mutex_unlock(&bar_mtx);
-#endif
 }
+#endif
 
 static void
 register_bar(struct pci_devinst *pi, int idx)
@@ -801,9 +883,9 @@ register_bar(struct pci_devinst *pi, int idx)
 #ifdef	__FreeBSD__
 	modify_bar_registration(pi, idx, 1);
 #else
-	(void) pthread_mutex_lock(&bar_mtx);
+	bar_lock();
 	modify_bar_registration(pi, idx, 1);
-	(void) pthread_mutex_unlock(&bar_mtx);
+	bar_unlock();
 #endif
 }
 
@@ -853,8 +935,13 @@ update_bar_address(struct pci_devinst *pi, uint64_t addr, int idx, int type)
 	else
 		decode = memen(pi);
 
+#ifdef	__FreeBSD__
 	if (decode)
 		unregister_bar(pi, idx);
+#else
+	/* The caller holds bar_mtx; see pci_cfgrw(). */
+	modify_bar_registration(pi, idx, 0);
+#endif
 
 	switch (type) {
 	case PCIBAR_IO:
@@ -873,8 +960,13 @@ update_bar_address(struct pci_devinst *pi, uint64_t addr, int idx, int type)
 		assert(0);
 	}
 
+#ifdef	__FreeBSD__
 	if (decode)
 		register_bar(pi, idx);
+#else
+	if (decode)
+		modify_bar_registration(pi, idx, 1);
+#endif
 }
 
 int
@@ -1656,6 +1748,9 @@ init_pci(struct vmctx *ctx)
 
 	pci_emul_iobase = PCI_EMUL_IOBASE;
 	pci_emul_membase32 = PCI_EMUL_MEMBASE32;
+#ifndef	__FreeBSD__
+	mem_set_freed_callback(pci_emul_mem_freed);
+#endif
 
 	pci_emul_membase64 = vm_get_highmem_base(ctx) +
 	    vm_get_highmem_size(ctx);
@@ -2315,6 +2410,58 @@ pci_emul_hdrtype_fixup(int bus, int slot, int off, int bytes, uint32_t *rv)
 	}
 }
 
+#ifndef	__FreeBSD__
+/*
+ * Make each BAR's registration match the command register as it is now.
+ * Comparing with the old value instead would let two vCPUs writing the
+ * register at once leave a BAR decoded with decoding off.
+ */
+static void
+pci_emul_cmd_changed_locked(struct pci_devinst *pi)
+{
+	uint16_t cmd = pci_get_cfgdata16(pi, PCIR_COMMAND);
+	bool decode;
+	int i;
+
+	assert(bar_mtx_owned);
+	for (i = 0; i <= PCI_BARMAX_WITH_ROM; i++) {
+		switch (pi->pi_bar[i].type) {
+		case PCIBAR_NONE:
+		case PCIBAR_MEMHI64:
+			continue;
+		case PCIBAR_IO:
+			decode = (cmd & PCIM_CMD_PORTEN) != 0;
+			break;
+		case PCIBAR_ROM:
+			decode = (cmd & PCIM_CMD_MEMEN) != 0 && romen(pi);
+			break;
+		case PCIBAR_MEM32:
+		case PCIBAR_MEM64:
+			decode = (cmd & PCIM_CMD_MEMEN) != 0;
+			break;
+		default:
+			assert(0);
+			decode = false;
+		}
+		/* Also retries a pending BAR, or forgets it if decode is off. */
+		modify_bar_registration(pi, i, decode);
+	}
+
+	/*
+	 * If INTx has been unmasked and is pending, assert the
+	 * interrupt.
+	 */
+	pci_lintr_update(pi);
+}
+
+void
+pci_emul_cmd_changed(struct pci_devinst *pi, uint16_t old __unused)
+{
+	bar_lock();
+	pci_emul_cmd_changed_locked(pi);
+	bar_unlock();
+}
+#else
 /*
  * Update device state in response to changes to the PCI command
  * register.
@@ -2373,13 +2520,18 @@ pci_emul_cmd_changed(struct pci_devinst *pi, uint16_t old)
 	pci_lintr_update(pi);
 }
 
+#endif
+
 static void
 pci_emul_cmdsts_write(struct pci_devinst *pi, int coff, uint32_t new, int bytes)
 {
 	int rshift;
-	uint32_t cmd, old, readonly;
+	uint32_t old, readonly;
+#ifdef	__FreeBSD__
+	uint32_t cmd;
 
 	cmd = pci_get_cfgdata16(pi, PCIR_COMMAND);	/* stash old value */
+#endif
 
 	/*
 	 * From PCI Local Bus Specification 3.0 sections 6.2.2 and 6.2.3.
@@ -2394,9 +2546,16 @@ pci_emul_cmdsts_write(struct pci_devinst *pi, int coff, uint32_t new, int bytes)
 	old = CFGREAD(pi, coff, bytes);
 	new &= ~readonly;
 	new |= (old & readonly);
+#ifdef	__FreeBSD__
 	CFGWRITE(pi, coff, new, bytes);			/* update config */
 
 	pci_emul_cmd_changed(pi, cmd);
+#else
+	bar_lock();
+	CFGWRITE(pi, coff, new, bytes);			/* update config */
+	pci_emul_cmd_changed_locked(pi);
+	bar_unlock();
+#endif
 }
 
 static void
@@ -2480,6 +2639,9 @@ pci_cfgrw(int in, int bus, int slot, int func, int coff, int bytes,
 			if (bytes != 4 || (coff & 0x3) != 0)
 				return;
 
+#ifndef	__FreeBSD__
+			bar_lock();
+#endif
 			if (is_pcir_bar(coff)) {
 				idx = (coff - PCIR_BAR(0)) / 4;
 			} else if (is_pcir_bios(coff)) {
@@ -2535,15 +2697,23 @@ pci_cfgrw(int in, int bus, int slot, int func, int coff, int bytes,
 				break;
 			case PCIBAR_ROM:
 				addr = bar = *valp & mask;
+#ifdef	__FreeBSD__
 				if (memen(pi) && romen(pi)) {
 					unregister_bar(pi, idx);
 				}
+#else
+				modify_bar_registration(pi, idx, 0);
+#endif
 				pi->pi_bar[idx].addr = addr;
 				pi->pi_bar[idx].lobits = *valp &
 				    PCIM_BIOS_ENABLE;
 				/* romen could have changed it value */
 				if (memen(pi) && romen(pi)) {
+#ifdef	__FreeBSD__
 					register_bar(pi, idx);
+#else
+					modify_bar_registration(pi, idx, 1);
+#endif
 				}
 				bar |= pi->pi_bar[idx].lobits;
 				break;
@@ -2551,6 +2721,9 @@ pci_cfgrw(int in, int bus, int slot, int func, int coff, int bytes,
 				assert(0);
 			}
 			pci_set_cfgdata32(pi, coff, bar);
+#ifndef	__FreeBSD__
+			bar_unlock();
+#endif
 
 		} else if (pci_emul_iscap(pi, coff)) {
 			pci_emul_capwrite(pi, coff, bytes, *valp, 0, 0);

@@ -349,6 +349,17 @@ register_mem_fallback(struct mem_range *memp)
 	return (register_mem_int(&mmio_rb_fallback, memp));
 }
 
+#ifndef	__FreeBSD__
+static void (*mem_freed_cb)(void);
+
+/* cb runs after unregister_mem() removes a range, without mmio_rwlock. */
+void
+mem_set_freed_callback(void (*cb)(void))
+{
+	mem_freed_cb = cb;
+}
+#endif
+
 int
 unregister_mem(struct mem_range *memp)
 {
@@ -358,6 +369,17 @@ unregister_mem(struct mem_range *memp)
 
 	pthread_rwlock_wrlock(&mmio_rwlock);
 	err = mmio_rb_lookup(&mmio_rb_root, memp->base, &entry);
+#ifndef	__FreeBSD__
+	/* Remove only the caller's own range, never one that covers base. */
+	if (err == 0) {
+		mr = &entry->mr_param;
+		if (mr->name != memp->name || mr->base != memp->base ||
+		    mr->size != memp->size) {
+			entry = NULL;
+			err = ENOENT;
+		}
+	}
+#endif
 	if (err == 0) {
 		mr = &entry->mr_param;
 		assert(mr->name == memp->name);
@@ -376,6 +398,10 @@ unregister_mem(struct mem_range *memp)
 
 	if (entry)
 		free(entry);
+#ifndef	__FreeBSD__
+	if (err == 0 && mem_freed_cb != NULL)
+		(*mem_freed_cb)();
+#endif
 
 	return (err);
 }

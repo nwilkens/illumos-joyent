@@ -43,7 +43,10 @@ PROG =	mmio_hvc \
 	smp_isolation \
 	smp_teardown
 
-PAYLOADS = $(PROG)
+# Tests that run bhyve itself, with the payload as its bootrom.
+BHYVE_PROG =	bar_relocate
+
+PAYLOADS = $(PROG) $(BHYVE_PROG)
 
 # Tests that run no guest code, so carry no payload.
 NOPAYLOAD =	viona_ring_order \
@@ -56,12 +59,13 @@ CLEANFILES =	$(COMMON_OBJS) payload_start.o \
 		$(PAYLOADS:%=payload_%.o) \
 		$(PAYLOADS:%=pobj_%.o) \
 		$(PAYLOADS:%=pobj_%.s)
-CLOBBERFILES =	$(PROG) $(NOPAYLOAD)
+CLOBBERFILES =	$(PROG) $(BHYVE_PROG) $(NOPAYLOAD)
 
 ROOTOPTPKG = $(ROOT)/opt/bhyve-tests
 TESTDIR = $(ROOTOPTPKG)/tests/arm64
 
-CMDS = $(PROG:%=$(TESTDIR)/%) $(NOPAYLOAD:%=$(TESTDIR)/%)
+CMDS = $(PROG:%=$(TESTDIR)/%) $(BHYVE_PROG:%=$(TESTDIR)/%) \
+	$(NOPAYLOAD:%=$(TESTDIR)/%)
 $(CMDS) := FILEMODE = 0555
 
 CSTD =		$(CSTD_GNU99)
@@ -73,6 +77,7 @@ ASFLAGS +=	-D_ASM
 ASFLAGS64 +=	-D_ASM
 
 $(PROG) :=	LDLIBS += -lvmmapi
+$(BHYVE_PROG) :=	LDLIBS += -lvmmapi
 suspend_spin :=	LDLIBS += -lpthread
 vgic_spi_kick :=	LDLIBS += -lpthread
 vgic_wfi_wake :=	LDLIBS += -lpthread
@@ -84,7 +89,7 @@ smp_teardown :=	LDLIBS += -lpthread
 $(NOPAYLOAD) :=	LDLIBS += -lvmmapi -ldladm
 viona_ring_order :=	LDLIBS += -ldlpi -lpthread -lsocket
 
-all: $(PROG) $(NOPAYLOAD)
+all: $(PROG) $(BHYVE_PROG) $(NOPAYLOAD)
 
 install: all $(CMDS)
 
@@ -94,7 +99,7 @@ clean:
 clobber: clean
 	-$(RM) $(CLOBBERFILES)
 
-$(CMDS): $(TESTDIR) $(PROG) $(NOPAYLOAD)
+$(CMDS): $(TESTDIR) $(PROG) $(BHYVE_PROG) $(NOPAYLOAD)
 
 $(TESTDIR):
 	$(INS.dir)
@@ -126,6 +131,10 @@ pobj_%.s: payload_%
 
 pobj_%.o: pobj_%.s
 	$(COMPILE.s) -o $@ $^
+	$(POST_PROCESS)
+
+bar_relocate: bar_relocate.c pobj_bar_relocate.o
+	$(LINK.c) -o $@ bar_relocate.c pobj_bar_relocate.o $(LDLIBS)
 	$(POST_PROCESS)
 
 viona_ring_order: viona_ring_order.c
