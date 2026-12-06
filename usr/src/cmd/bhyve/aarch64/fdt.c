@@ -61,6 +61,9 @@
 #define	GIC_FIRST_PPI		16
 #define	GIC_FIRST_SPI		32
 
+/* EDK2 matches only the 0.2 string. */
+#define	PSCI_COMPAT		"arm,psci-1.0\0arm,psci-0.2"
+
 /* Linux on arm64 truncates a longer command line (COMMAND_LINE_SIZE). */
 #define	FDT_BOOTARGS_MAX	2048
 
@@ -184,7 +187,7 @@ fdt_init(struct vmctx *ctx, int ncpu, vm_paddr_t fdtaddr, vm_size_t fdtsize)
 	add_cpus(fdt, ncpu);
 
 	fdt_begin_node(fdt, "psci");
-	fdt_property_string(fdt, "compatible", "arm,psci-1.0");
+	fdt_property(fdt, "compatible", PSCI_COMPAT, sizeof (PSCI_COMPAT));
 	fdt_property_string(fdt, "method", "hvc");
 	fdt_end_node(fdt);
 
