@@ -239,6 +239,7 @@ DRV_KMODS += acpipwrbtn
 DRV_KMODS += acpinex
 DRV_KMODS += smmu
 DRV_KMODS += vmm
+DRV_KMODS += viona
 
 #
 #	'Dacf' Modules (/kernel/dacf):

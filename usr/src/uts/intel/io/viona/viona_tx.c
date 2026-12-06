@@ -36,11 +36,14 @@
  * Copyright 2015 Pluribus Networks Inc.
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
 #include <sys/types.h>
+#if defined(__x86)
 #include <sys/smt.h>
+#endif
 #include <sys/strsubr.h>
 
 #include <sys/pattr.h>
@@ -985,13 +988,17 @@ viona_tx(viona_link_t *link, viona_vring_t *ring)
 	 * We're potentially going deep into the networking layer; make sure the
 	 * guest can't run concurrently.
 	 */
+#if defined(__x86)
 	smt_begin_unsafe();
+#endif
 	/*
 	 * Ignore, for now, any signal from MAC about whether the outgoing
 	 * packet was dropped or not.
 	 */
 	(void) mac_tx(link->l_mch, mp_head, 0, MAC_DROP_ON_NO_DESC, NULL);
+#if defined(__x86)
 	smt_end_unsafe();
+#endif
 	return (pkt_len);
 
 drop_fail:
