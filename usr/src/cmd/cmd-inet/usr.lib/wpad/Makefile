@@ -40,8 +40,7 @@ ROOTMANIFESTDIR = $(ROOTSVCNETWORK)
 CPPFLAGS +=	-DOPENSSL_API_COMPAT=10101
 
 LDLIBS +=	-ldladm -ldlpi
-ADJUNCT_LIBS +=	$(OPENSSL_ADJUNCT_LIBS)
-all install := LDLIBS += -l$(OPENSSL_LIBCRYPTO)
+all install := LDLIBS += -lsunw_crypto
 
 SMOFF += all_func_returns
 

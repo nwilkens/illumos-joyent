@@ -36,10 +36,8 @@ KMFINC=		-I../../../include -I../../../ber_der/inc
 BERLIB=		-lkmf -lkmfberder
 BERLIB64=	$(BERLIB)
 
-OPENSSLLIBS=	$(BERLIB) -l$(OPENSSL_LIBCRYPTO) -lcryptoutil -lc
-OPENSSLLIBS64=	$(BERLIB64) -l$(OPENSSL_LIBCRYPTO) -lcryptoutil -lc
-
-ADJUNCT_LIBS +=	$(OPENSSL_ADJUNCT_LIBS)
+OPENSSLLIBS=	$(BERLIB) -lsunw_crypto -lcryptoutil -lc
+OPENSSLLIBS64=	$(BERLIB64) -lsunw_crypto -lcryptoutil -lc
 
 SRCDIR=		../common
 INCDIR=		../../include
