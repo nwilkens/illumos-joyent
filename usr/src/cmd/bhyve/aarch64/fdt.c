@@ -68,10 +68,11 @@ static void *fdtroot;
 static uint32_t gic_phandle = 0;
 static uint32_t apb_pclk_phandle;
 
+static uint32_t next_phandle = 1;
+
 static uint32_t
 assign_phandle(void *fdt)
 {
-	static uint32_t next_phandle = 1;
 	uint32_t phandle;
 
 	phandle = next_phandle;
@@ -153,6 +154,13 @@ fdt_init(struct vmctx *ctx, int ncpu, vm_paddr_t fdtaddr, vm_size_t fdtsize)
 	fdt_property_u32(fdt, "#address-cells", 2);
 	fdt_property_u32(fdt, "#size-cells", 2);
 
+	/*
+	 * A node's properties must precede its subnodes, so the GIC's phandle
+	 * is chosen here, before the GIC node is written.
+	 */
+	gic_phandle = next_phandle++;
+	fdt_property_u32(fdt, "interrupt-parent", gic_phandle);
+
 	fdt_begin_node(fdt, "chosen");
 	fdt_property_string(fdt, "stdout-path", "serial0:115200n8");
 	bootargs = get_config_value("fdt.bootargs");
@@ -207,7 +215,7 @@ fdt_add_gic(uint64_t dist_base, uint64_t dist_size,
 	    (unsigned long)dist_base);
 	fdt_begin_node(fdt, node_name);
 
-	gic_phandle = assign_phandle(fdt);
+	fdt_property_u32(fdt, "phandle", gic_phandle);
 	fdt_property_string(fdt, "compatible", "arm,gic-v3");
 	fdt_property(fdt, "interrupt-controller", NULL, 0);
 	fdt_property(fdt, "msi-controller", NULL, 0);
@@ -228,8 +236,6 @@ fdt_add_gic(uint64_t dist_base, uint64_t dist_size,
 	SET_PROP_U32(prop, 1, 64);
 
 	fdt_end_node(fdt);
-
-	fdt_property_u32(fdt, "interrupt-parent", gic_phandle);
 }
 
 void
