@@ -54,9 +54,13 @@
 #include "rtc_pl031.h"
 #include "uart_emul.h"
 
-/* Start of mem + 1M */
-#define	FDT_BASE	0x100000
+/*
+ * The device tree goes at the first 1 MiB boundary at or past the end of the
+ * bootrom.  U-Boot looks for it at the start of memory + 1 MiB.
+ */
+#define	FDT_ALIGN	0x100000
 #define	FDT_SIZE	(64 * 1024)
+#define	BOOTROM_MAX	(16 * 1024 * 1024)
 
 /* Start of lowmem + 64K */
 #define	UART_MMIO_BASE	0x10000
@@ -185,9 +189,10 @@ bhyve_start_vcpu(struct vcpu *vcpu, bool bsp __unused, bool suspend)
 	fbsdrun_addcpu(vcpu_id(vcpu), suspend);
 }
 
+static vm_paddr_t fdt_offset;
+
 /*
- * Load the specified boot code at the beginning of high memory.  It must end
- * below the device tree, which the bootrom finds at FDT_BASE.
+ * Load the specified boot code at the beginning of high memory.
  */
 static void
 load_bootrom(struct vmctx *ctx, const char *path, uint64_t *elrp)
@@ -206,11 +211,15 @@ load_bootrom(struct vmctx *ctx, const char *path, uint64_t *elrp)
 		err(1, "fstat(%s)", path);
 	if (!S_ISREG(sb.st_mode))
 		errx(1, "%s is not a regular file", path);
-	if (sb.st_size <= 0 || sb.st_size > FDT_BASE)
-		errx(1, "%s is empty or larger than %d KiB", path,
-		    FDT_BASE / 1024);
+	if (sb.st_size <= 0 || sb.st_size > BOOTROM_MAX)
+		errx(1, "%s is empty or larger than %d MiB", path,
+		    BOOTROM_MAX / (1024 * 1024));
 
 	size = sb.st_size;
+	fdt_offset = roundup2(size, FDT_ALIGN);
+	if (fdt_offset + FDT_SIZE > vm_get_highmem_size(ctx))
+		errx(1, "%s needs more than %lu MiB of guest memory", path,
+		    (unsigned long)(fdt_offset / (1024 * 1024)));
 
 	loadaddr = vm_get_highmem_base(ctx);
 	gptr = vm_map_gpa(ctx, loadaddr, roundup2(size, PAGE_SIZE));
@@ -356,7 +365,8 @@ init_mmio_rtc(struct vmctx *ctx)
 static vm_paddr_t
 fdt_gpa(struct vmctx *ctx)
 {
-	return (vm_get_highmem_base(ctx) + FDT_BASE);
+	assert(fdt_offset != 0);
+	return (vm_get_highmem_base(ctx) + fdt_offset);
 }
 
 static int
