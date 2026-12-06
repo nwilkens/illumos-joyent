@@ -28,3 +28,7 @@ s usr/share/man/man9f/pcc_chan_txn_commit.9f=pcc_chan.9f
 s usr/share/man/man9f/pcc_chan_txn_end.9f=pcc_chan.9f
 s usr/share/man/man9f/pcc_chan_write32.9f=pcc_chan.9f
 s usr/share/man/man9f/pcc_chan_write64.9f=pcc_chan.9f
+f lib/libm.so.0 0755 root bin
+s lib/libm.so=libm.so.0
+s usr/lib/libm.so.0=../../lib/libm.so.0
+s usr/lib/libm.so=../../lib/libm.so.0
