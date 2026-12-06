@@ -53,6 +53,9 @@ PAYLOADS = $(PROG) $(BHYVE_PROG)
 NOPAYLOAD =	viona_ring_order \
 		viona_zone
 
+# Scripts, run with a bhyve zone in the ready state.
+SCRIPTS =	brand_bootrom
+
 COMMON_OBJS =	in_guest.o timer_common.o smp_common.o
 
 CLEANFILES =	$(COMMON_OBJS) payload_start.o \
@@ -66,7 +69,7 @@ ROOTOPTPKG = $(ROOT)/opt/bhyve-tests
 TESTDIR = $(ROOTOPTPKG)/tests/arm64
 
 CMDS = $(PROG:%=$(TESTDIR)/%) $(BHYVE_PROG:%=$(TESTDIR)/%) \
-	$(NOPAYLOAD:%=$(TESTDIR)/%)
+	$(NOPAYLOAD:%=$(TESTDIR)/%) $(SCRIPTS:%=$(TESTDIR)/%)
 $(CMDS) := FILEMODE = 0555
 
 CSTD =		$(CSTD_GNU99)
@@ -108,6 +111,9 @@ $(TESTDIR):
 
 $(TESTDIR)/%: %
 	$(INS.file)
+
+$(TESTDIR)/%: %.ksh
+	$(INS.rename)
 
 payload_%.o: payload_%.S
 	$(COMPILE.s) -o $@ $<

@@ -171,6 +171,20 @@ add_opt(int *argc, char **argv, const char *var, const char *val)
 }
 
 /*
+ * A bootrom path names a file in the zone root, where bhyve opens it, so it
+ * must not climb out with "..".
+ */
+static boolean_t
+path_has_dotdot(const char *path)
+{
+	size_t len = strlen(path);
+
+	return (strcmp(path, "..") == 0 || strncmp(path, "../", 3) == 0 ||
+	    strstr(path, "/../") != NULL ||
+	    (len >= 3 && strcmp(path + len - 3, "/..") == 0));
+}
+
+/*
  * The UUID, the bootrom and the console.  "uefi", the default, names edk2;
  * "uboot" names U-Boot, whose EFI loader also starts the EFI programs a UEFI
  * guest disk holds.
@@ -181,6 +195,7 @@ arm64_add_machine(int *argc, char **argv)
 	const char *uuid = getenv("_ZONECFG_uuid");
 	const char *rom = get_zcfg_var("attr", "bootrom", NULL);
 	const char *con = get_zcfg_var("attr", "com1", NULL);
+	boolean_t packaged = B_FALSE;
 
 	if (uuid != NULL &&
 	    (add_arg(argc, argv, "-U") != 0 || add_arg(argc, argv, uuid) != 0))
@@ -188,15 +203,20 @@ arm64_add_machine(int *argc, char **argv)
 
 	if (rom == NULL || strcmp(rom, "uefi") == 0) {
 		rom = UEFI_BOOTROM;
+		packaged = B_TRUE;
 	} else if (strcmp(rom, "uboot") == 0) {
 		rom = UBOOT_BOOTROM;
-	} else if (rom[0] != '/') {
+		packaged = B_TRUE;
+	} else if (rom[0] != '/' || path_has_dotdot(rom)) {
 		(void) printf("Error: attr bootrom: '%s' is not 'uefi', "
-		    "'uboot' or an absolute path\n", rom);
+		    "'uboot' or an absolute path without '..'\n", rom);
 		return (-1);
 	}
-	/* The zone's /usr is the global zone's, so a missing ROM shows here. */
-	if (strncmp(rom, "/usr/", 5) == 0 && access(rom, R_OK) != 0) {
+	/*
+	 * The zone's /usr is the global zone's, so a missing packaged ROM shows
+	 * here.  Any other path is left for bhyve to open in the zone.
+	 */
+	if (packaged && access(rom, R_OK) != 0) {
 		(void) printf("Error: attr bootrom: '%s' not found\n", rom);
 		return (-1);
 	}
