@@ -36,6 +36,7 @@
  * Copyright 2015 Pluribus Networks Inc.
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
@@ -1300,7 +1301,14 @@ vq_write_used_idx(viona_vring_t *ring, uint16_t idx)
 
 	volatile uint16_t *used_idx =
 	    viona_ring_addr(&ring->vr_used, SPLIT_USED_IDX_OFF(ring));
-	*used_idx = idx;
+
+	/*
+	 * The guest may reuse a buffer once it sees the new index, so the loads
+	 * from it (TX) as well as the stores to it and to the used entries must
+	 * be ordered before this store.  membar_producer() orders stores only
+	 * on arm64.
+	 */
+	__atomic_store_n(used_idx, idx, __ATOMIC_RELEASE);
 }
 
 void
@@ -1408,7 +1416,13 @@ viona_ring_num_avail(viona_vring_t *ring)
 	volatile uint16_t *avail_idx =
 	    viona_ring_addr(&ring->vr_avail, SPLIT_AVAIL_IDX_OFF(ring));
 
-	return (*avail_idx - ring->vr_cur_aidx);
+	/*
+	 * The avail entries and descriptors this index covers are read after
+	 * it; without the acquire, arm64 may satisfy those loads first and see
+	 * entries the guest has not yet written.
+	 */
+	return (__atomic_load_n(avail_idx, __ATOMIC_ACQUIRE) -
+	    ring->vr_cur_aidx);
 }
 
 /* Record successfully transferred packet(s) for the ring stats */
