@@ -631,10 +631,13 @@ SRCDBGBLD	= $(SOURCEDEBUG:yes=)
 #
 # A cross build takes its headers and libraries from the sysroot named by
 # ADJUNCT_PROTO.  A native build with ADJUNCT_PROTO set searches it in
-# addition to the build machine, as illumos-joyent has always done.
+# addition to the build machine, as illumos-joyent has always done.  The
+# aarch64 cross gcc is configured with --with-headers rather than
+# --with-sysroot, so --sysroot does not move its header search and both
+# builds name the adjunct headers.
 #
 $(CROSS_BLD)$(HAVE_ADJUNCT_PROTO)CSYSROOT	= -_gcc=--sysroot=$(ADJUNCT_PROTO)
-$(NATIVE_BLD)ADJUNCT_CPPFLAGS	= $(ADJUNCT_PROTO:%=-I%/usr/include)
+ADJUNCT_CPPFLAGS	= $(ADJUNCT_PROTO:%=-I%/usr/include)
 $(NATIVE_BLD)ADJUNCT_LDLIBS32	= $(ADJUNCT_PROTO:%=-L%/usr/lib -L%/lib)
 $(NATIVE_BLD)ADJUNCT_LDLIBS64	= \
 	$(ADJUNCT_PROTO:%=-L%/usr/lib/$(MACH64) -L%/lib/$(MACH64))
