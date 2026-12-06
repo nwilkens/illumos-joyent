@@ -33,6 +33,7 @@
  */
 
 #include <sys/param.h>
+#include <dev/pci/pcireg.h>
 
 #include <assert.h>
 #include <err.h>
@@ -66,6 +67,8 @@
 
 /* Linux on arm64 truncates a longer command line (COMMAND_LINE_SIZE). */
 #define	FDT_BOOTARGS_MAX	2048
+
+#define	PCIE_INTR_MAP_LEN	((PCI_SLOTMAX + 1) * 4)
 
 static void *fdtroot;
 static uint32_t gic_phandle = 0;
@@ -339,7 +342,7 @@ void
 fdt_add_pcie(int intrs[static 4])
 {
 	void *fdt, *prop;
-	int slot, pin, intr, i;
+	int slot, pin, intr, i, error;
 
 	assert(gic_phandle != 0);
 
@@ -389,17 +392,22 @@ fdt_add_pcie(int intrs[static 4])
 
 	/*
 	 * Describe standard swizzled interrupts routing (pins rotated by one
-	 * for each consecutive slot). Must match pci_irq_route().
+	 * for each consecutive slot). Must match pci_irq_route().  Every slot
+	 * is listed because edk2 turns this map into the ACPI _PRT entry by
+	 * entry, ignoring the mask.
 	 */
 	fdt_property_placeholder(fdt, "interrupt-map-mask",
 	    4 * sizeof(uint32_t), &prop);
-	SET_PROP_U32(prop, 0, 3 << 11);
+	SET_PROP_U32(prop, 0, PCI_SLOTMAX << 11);
 	SET_PROP_U32(prop, 1, 0);
 	SET_PROP_U32(prop, 2, 0);
 	SET_PROP_U32(prop, 3, 7);
-	fdt_property_placeholder(fdt, "interrupt-map",
-	    160 * sizeof(uint32_t), &prop);
-	for (i = 0; i < 16; ++i) {
+	error = fdt_property_placeholder(fdt, "interrupt-map",
+	    PCIE_INTR_MAP_LEN * 10 * sizeof(uint32_t), &prop);
+	if (error != 0)
+		errx(4, "cannot add the PCI interrupt-map: %s",
+		    fdt_strerror(error));
+	for (i = 0; i < PCIE_INTR_MAP_LEN; ++i) {
 		pin = i % 4;
 		slot = i / 4;
 		intr = intrs[(pin + slot) % 4];
