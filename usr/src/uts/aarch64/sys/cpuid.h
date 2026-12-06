@@ -1188,7 +1188,8 @@ tlbi_sync_ish(void)
 {
 	__asm__ __volatile__("dsb ish" ::: "memory");
 	if (tlbi_repeat != 0) {
-		__asm__ __volatile__("tlbi vale1is, xzr\n\tdsb ish" ::: "memory");
+		__asm__ __volatile__("tlbi vale1is, xzr\n\tdsb ish" :::
+		    "memory");
 	}
 }
 #endif

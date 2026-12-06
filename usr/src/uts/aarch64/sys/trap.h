@@ -194,7 +194,8 @@ extern "C" {
 /* [23:20] cond */
 #define	ISS_MCR_COND_SHIFT	20
 #define	ISS_MCR_COND_MASK	(0xf << ISS_MCR_COND_SHIFT)
-#define	ISS_MCR_COND(iss)	((iss & ISS_MCR_COND_MASK) >> ISS_MCR_COND_SHIFT)
+#define	ISS_MCR_COND(iss)	\
+	((iss & ISS_MCR_COND_MASK) >> ISS_MCR_COND_SHIFT)
 
 /* [19:17] OPC2 from insn */
 #define	ISS_MCR_OPC2_SHIFT	17
