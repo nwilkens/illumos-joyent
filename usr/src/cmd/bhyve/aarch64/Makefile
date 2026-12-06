@@ -35,6 +35,8 @@ include ../Makefile.com
 # would hide the libfdt header of the same name.
 #
 CPPFLAGS += -I$(SRC)/contrib/libfdt
+# sys/viona_io.h is in uts/intel/sys; it is searched last.
+pics/pci_virtio_viona.o := CPPFLAGS += -I$(SRC)/uts/intel
 
 pics/libfdt/%.o := SMOFF = all
 

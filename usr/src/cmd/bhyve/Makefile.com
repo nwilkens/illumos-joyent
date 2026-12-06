@@ -84,6 +84,7 @@ COMMON_OBJS_amd64 = \
 	vmgenc.o
 
 COMMON_OBJS_aarch64 = \
+	pci_virtio_viona.o	\
 	rtc_pl031.o		\
 	uart_pl011.o
 
@@ -135,6 +136,7 @@ BHYVE_LDLIBS_amd64 = \
 	-lvmmapi \
 	-lz
 BHYVE_LDLIBS_aarch64 = \
+	-ldladm \
 	-lmd \
 	-lnvpair \
 	-lsocket \

@@ -37,6 +37,7 @@
  * Copyright 2019 Joyent, Inc.
  * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/param.h>
@@ -1417,6 +1418,14 @@ pci_viona_baraddr(struct pci_devinst *pi, int baridx, int enabled,
 	    baridx, address, enabled == 1 ? "enable": "disable");
 
 	switch (baridx) {
+#ifdef __aarch64__
+	case VIRTIO_LEGACY_BAR:
+		/*
+		 * arm64 has no I/O ports; this BAR is MMIO, and its queue
+		 * notifications reach viona through pci_viona_qnotify().
+		 */
+		break;
+#else
 	case VIRTIO_LEGACY_BAR: {
 		uint64_t ioport;
 
@@ -1440,6 +1449,7 @@ pci_viona_baraddr(struct pci_devinst *pi, int baridx, int enabled,
 		}
 		break;
 	}
+#endif
 	case VIRTIO_MODERN_BAR: {
 		virtio_pci_capcfg_t *cfg;
 		vioc_notify_mmio_t vim;
