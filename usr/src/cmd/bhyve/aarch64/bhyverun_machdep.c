@@ -426,14 +426,15 @@ bhyve_init_platform(struct vmctx *ctx, struct vcpu *bsp)
 }
 
 int
-bhyve_init_platform_late(struct vmctx *ctx __unused, struct vcpu *bsp)
+bhyve_init_platform_late(struct vmctx *ctx, struct vcpu *bsp)
 {
 	int error;
 
 	fdt_finalize();
 
 	error = vm_set_register(bsp, VM_REG_GUEST_X0, fdt_gpa(ctx));
-	assert(error == 0);
+	if (error != 0)
+		warn("vm_set_register(GUEST_X0)");
 
-	return (0);
+	return (error);
 }
