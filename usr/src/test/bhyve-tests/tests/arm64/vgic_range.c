@@ -115,7 +115,7 @@ main(int argc, char *argv[])
 	expect(attach(ctx, VM_VGIC_V3, GICD_BASE, GICD_SIZE, GICR_BASE,
 	    0x30000), EINVAL, "partial redistributor frame");
 	expect(attach(ctx, VM_VGIC_V3, GICD_BASE, GICD_SIZE, GICR_BASE,
-	    2 * GICR_SIZE), EINVAL, "more frames than vCPUs");
+	    (VM_MAXCPU + 1) * GICR_SIZE), EINVAL, "more frames than vCPUs");
 	expect(attach(ctx, VM_VGIC_V3, GICR_BASE + 0x10000, GICD_SIZE,
 	    GICR_BASE, GICR_SIZE), EINVAL, "overlapping regions");
 	expect(attach(ctx, VM_VGIC_V3, IPA_SIZE, GICD_SIZE, GICR_BASE,
