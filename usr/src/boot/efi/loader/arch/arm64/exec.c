@@ -1,5 +1,6 @@
 /*-
  * Copyright (c) 2006 Marcel Moolenaar
+ * Copyright 2026 Edgecast Cloud LLC.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -388,6 +389,19 @@ find_property_value(const char *cmd, const char *name, const char **value,
 	return (ENOENT);
 }
 
+/* XXX SPARK DEBUG: GB10 CPUs are Cortex-X925 and Cortex-A725. */
+static int
+spark_cpu(void)
+{
+	uint64_t midr;
+	uint64_t part;
+
+	__asm__ __volatile__("mrs %0, midr_el1" : "=r" (midr));
+	part = (midr >> 4) & 0xfff;
+	return (((midr >> 24) & 0xff) == 0x41 &&
+	    (part == 0xd85 || part == 0xd87));
+}
+
 /* XXX SPARK DEBUG: progress marker on the DGX Spark framebuffer */
 static void
 spark_fbmark(int n)
@@ -395,6 +409,8 @@ spark_fbmark(int n)
 	volatile uint32_t *p = (volatile uint32_t *)(0x300000000UL +
 	    ((250UL * 1024) + (40UL * n)) * 4);
 
+	if (!spark_cpu())
+		return;
 	for (int y = 0; y < 32; y++) {
 		for (int x = 0; x < 32; x++)
 			p[y * 1024 + x] = 0x00ff0000;

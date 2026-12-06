@@ -22,6 +22,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 #include <sys/asm_linkage.h>
 #include "assym.h"
@@ -40,9 +41,20 @@
 
 /*
  * XXX SPARK DEBUG: draw a white square on the DGX Spark framebuffer
- * (0x300000000, 1024 pixel stride) as a progress marker.
+ * (0x300000000, 1024 pixel stride) as a progress marker.  Only GB10 CPUs
+ * (Cortex-X925 or A725) draw it: elsewhere that address may be unmapped.
  */
 	.macro	FBMARK n
+	mrs	x9, midr_el1
+	ubfx	x10, x9, #24, #8
+	cmp	x10, #0x41
+	b.ne	96f
+	ubfx	x10, x9, #4, #12
+	cmp	x10, #0xd85
+	b.eq	95f
+	cmp	x10, #0xd87
+	b.ne	96f
+95:
 	ldr	x9, =(0x300000000 + ((300 * 1024) + (40 * \n)) * 4)
 	mov	x10, #32
 97:	mov	x11, #32
@@ -54,6 +66,7 @@
 	add	x9, x9, #4096
 	subs	x10, x10, #1
 	b.ne	97b
+96:
 	.endm
 
 	ENTRY(_start)
