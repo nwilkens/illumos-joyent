@@ -12,7 +12,7 @@
 
 #
 # Copyright 2020 Joyent, Inc.
-# Copyright 2025 Edgecast Cloud LLC.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 set -o xtrace
@@ -131,6 +131,16 @@ if [ $? -ne 0 ]; then
             [[ "$is_encr" != "off" ]] && kbmadm set-syspool $pool
         fi
     done
+
+    # With smartos_zones_ramdisk=<size>, a node without a zones pool is set
+    # up unattended on a ramdisk, on every boot.
+    zones_ramdisk=$(/bin/bootparams | grep "^smartos_zones_ramdisk=" |
+        cut -d= -f2)
+    if [[ -n $zones_ramdisk ]] &&
+        ! zpool list -H $SYS_ZPOOL >/dev/null 2>&1; then
+        /smartdc/lib/smartos_ramdisk_setup "$zones_ramdisk" ||
+            fatal "could not set up the zones pool on a ramdisk"
+    fi
 
     svccfg -s svc:/system/smartdc/init setprop \
         config/zpool=${SYS_ZPOOL}
