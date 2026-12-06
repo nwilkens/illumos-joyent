@@ -488,6 +488,7 @@ amd64_DIRS64=			\
 	$(LEGACY_DIRS64)
 
 aarch64_DIRS64= \
+	/usr/lib/brand/bhyve \
 	/usr/lib/brand/lx \
 	/usr/lib/brand/lx/distros \
 	/usr/platform/armv8 \
