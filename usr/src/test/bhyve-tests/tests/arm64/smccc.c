@@ -30,6 +30,7 @@
 #define	NOT_SUPPORTED	0xffffffffffffffffUL
 #define	VERSION_1_1	0x10001UL
 #define	PSCI_VERSION	0x84000000UL
+#define	PSCI_1_0	0x10000UL
 
 static void
 run_expect(struct vcpu *vcpu, struct vm_entry *ventry, struct vm_exit *vexit,
@@ -58,8 +59,8 @@ wa_ok(uint64_t feat, uint64_t call)
 
 /*
  * SMCCC_VERSION, SMCCC_ARCH_FEATURES and the workaround calls are answered in
- * the kernel through HVC #0 or SMC #0.  PSCI, yielding calls and calls with
- * another immediate exit to userspace.
+ * the kernel through HVC #0 or SMC #0, and PSCI through HVC #0 only.  PSCI by
+ * SMC, yielding calls and calls with another immediate exit to userspace.
  */
 int
 main(int argc, char *argv[])
@@ -99,7 +100,9 @@ main(int argc, char *argv[])
 	if (n1 - n0 != 11)
 		test_fail_msg("%lu calls handled in the kernel\n", n1 - n0);
 
-	run_expect(vcpu, &ventry, &vexit, VM_EXITCODE_HVC, 0, PSCI_VERSION);
+	run_expect(vcpu, &ventry, &vexit, VM_EXITCODE_SMC, 0, PSCI_VERSION);
+	if (test_get_reg(vcpu, VM_REG_GUEST_X19) != PSCI_1_0)
+		test_fail_msg("PSCI_VERSION through HVC is wrong\n");
 	if (vm_set_register(vcpu, VM_REG_GUEST_X0, 0x10000) != 0)
 		test_fail_errno(errno, "Could not set x0");
 	run_expect(vcpu, &ventry, &vexit, VM_EXITCODE_SMC, 0, 1);

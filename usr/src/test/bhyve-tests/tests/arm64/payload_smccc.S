@@ -15,6 +15,7 @@
 
 /*
  * SMCCC calls answered by the vmm: results in x10-x17 and x24-x27.  Then
+ * PSCI_VERSION through HVC #0, which the vmm also answers, into x19, and
  * calls that must exit to userspace, in order.
  */
 #define	FID(r, hi, lo)	movz r, hi, lsl 16; movk r, lo
@@ -70,8 +71,11 @@ start:
 	mov	x27, x0
 	hvc	#1
 
-	FID(x0, 0x8400, 0x0000)			/* PSCI_VERSION: exits */
+	FID(x0, 0x8400, 0x0000)			/* PSCI_VERSION */
 	hvc	#0
+	mov	x19, x0
+	FID(x0, 0x8400, 0x0000)			/* PSCI by SMC: exits */
+	smc	#0
 	mov	x10, x0
 	mov	x0, #1				/* yielding call: exits */
 	smc	#0
