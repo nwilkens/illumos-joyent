@@ -45,6 +45,10 @@ PROG =	mmio_hvc \
 
 PAYLOADS = $(PROG)
 
+# Tests that run no guest code, so carry no payload.
+NOPAYLOAD =	viona_ring_order \
+		viona_zone
+
 COMMON_OBJS =	in_guest.o timer_common.o smp_common.o
 
 CLEANFILES =	$(COMMON_OBJS) payload_start.o \
@@ -52,17 +56,19 @@ CLEANFILES =	$(COMMON_OBJS) payload_start.o \
 		$(PAYLOADS:%=payload_%.o) \
 		$(PAYLOADS:%=pobj_%.o) \
 		$(PAYLOADS:%=pobj_%.s)
-CLOBBERFILES =	$(PROG)
+CLOBBERFILES =	$(PROG) $(NOPAYLOAD)
 
 ROOTOPTPKG = $(ROOT)/opt/bhyve-tests
 TESTDIR = $(ROOTOPTPKG)/tests/arm64
 
-CMDS = $(PROG:%=$(TESTDIR)/%)
+CMDS = $(PROG:%=$(TESTDIR)/%) $(NOPAYLOAD:%=$(TESTDIR)/%)
 $(CMDS) := FILEMODE = 0555
 
 CSTD =		$(CSTD_GNU99)
 CPPFLAGS =	$(CPPFLAGS.master) -I$(SRC)/uts/aarch64 \
 		-I$(SRC)/lib/libvmmapi/aarch64
+# viona's ioctl interface and the virtio ring layout are shared with x86.
+$(NOPAYLOAD) :=	CPPFLAGS += -I$(SRC)/uts/intel -I$(SRC)/uts/common/io/virtio
 ASFLAGS +=	-D_ASM
 ASFLAGS64 +=	-D_ASM
 
@@ -75,8 +81,10 @@ sgi_delivery :=	LDLIBS += -lpthread
 sgi_storm :=	LDLIBS += -lpthread
 smp_isolation :=	LDLIBS += -lpthread
 smp_teardown :=	LDLIBS += -lpthread
+$(NOPAYLOAD) :=	LDLIBS += -lvmmapi -ldladm
+viona_ring_order :=	LDLIBS += -ldlpi -lpthread -lsocket
 
-all: $(PROG)
+all: $(PROG) $(NOPAYLOAD)
 
 install: all $(CMDS)
 
@@ -86,7 +94,7 @@ clean:
 clobber: clean
 	-$(RM) $(CLOBBERFILES)
 
-$(CMDS): $(TESTDIR) $(PROG)
+$(CMDS): $(TESTDIR) $(PROG) $(NOPAYLOAD)
 
 $(TESTDIR):
 	$(INS.dir)
@@ -118,6 +126,14 @@ pobj_%.s: payload_%
 
 pobj_%.o: pobj_%.s
 	$(COMPILE.s) -o $@ $^
+	$(POST_PROCESS)
+
+viona_ring_order: viona_ring_order.c
+	$(LINK.c) -o $@ viona_ring_order.c $(LDLIBS)
+	$(POST_PROCESS)
+
+viona_zone: viona_zone.c
+	$(LINK.c) -o $@ viona_zone.c $(LDLIBS)
 	$(POST_PROCESS)
 
 %: %.c pobj_%.o $(COMMON_OBJS)
