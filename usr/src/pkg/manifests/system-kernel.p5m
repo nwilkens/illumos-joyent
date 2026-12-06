@@ -29,6 +29,7 @@
 # Copyright 2019 Peter Tribble.
 # Copyright 2019 RackTop Systems
 # Copyright 2019 Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 #
@@ -550,7 +551,7 @@ driver name=pcieb \
 driver name=physmem perms="* 0600 root sys"
 driver name=poll perms="* 0666 root sys"
 $(i386_ONLY)driver name=power
-driver name=pseudo alias=zconsnex
+driver name=pseudo alias=zconsnex alias=zfdnex
 driver name=ptc perms="* 0666 root sys"
 driver name=ptsl perms="* 0666 root sys"
 driver name=ramdisk perms="* 0600 root sys" perms="ctl 0644 root sys"
