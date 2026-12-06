@@ -640,16 +640,24 @@ add_virtio_opts(int *argc, char **argv)
 	 *
 	 * variable	BHYVE argument	variable-not-present	present
 	 * ========	==============  ====================	=======
-	 * virtio1	virtio.modern	false			use-value
+	 * virtio1	virtio.modern	false (arm64: true)	use-value
 	 *
 	 * We will add the values of virtio.modern *explicitly* to the
 	 * command-line for observability.
 	 *
 	 * If we change variable-not-present to "true", the following
 	 * assignment will have to be rewritten.
+	 *
+	 * On arm64 variable-not-present is "true": there are no old VMs to
+	 * protect, and edk2 only drives modern devices.
 	 */
+#if defined(__aarch64__)
+	char *argstr = is_env_string("attr", "virtio1", NULL, "false") ?
+	    "virtio.modern=false" : "virtio.modern=true";
+#else
 	char *argstr = is_env_true("attr", "virtio1", NULL) ?
 	    "virtio.modern=true" : "virtio.modern=false";
+#endif
 
 	/* Turn into bhyve arguments. */
 	if (add_arg(argc, argv, "-o") != 0 || add_arg(argc, argv, argstr) != 0)

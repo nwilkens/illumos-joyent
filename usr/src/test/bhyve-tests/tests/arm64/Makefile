@@ -54,7 +54,7 @@ NOPAYLOAD =	viona_ring_order \
 		viona_zone
 
 # Scripts, run with a bhyve zone in the ready state.
-SCRIPTS =	brand_bootrom
+SCRIPTS =	brand_bootrom brand_virtio
 
 COMMON_OBJS =	in_guest.o timer_common.o smp_common.o
 
