@@ -673,11 +673,15 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 	pe = pi->pi_d;
 #ifndef	__FreeBSD__
 	/*
-	 * The guest places BARs, and may place one over another device's
-	 * range; such a BAR is not decoded until it moves.
+	 * The guest places BARs, and while it moves them one may lie over
+	 * another range.  Such a BAR is pending: it is decoded once that range
+	 * is unregistered (see unregister_bar()) or the BAR itself moves.
 	 */
-	if (registration == pi->pi_bar[idx].registered)
+	if (registration == pi->pi_bar[idx].registered) {
+		if (!registration)
+			pi->pi_bar[idx].pending = false;
 		return;
+	}
 #endif
 	switch (pi->pi_bar[idx].type) {
 	case PCIBAR_IO:
@@ -735,29 +739,72 @@ modify_bar_registration(struct pci_devinst *pi, int idx, int registration)
 #else
 	if (error != 0) {
 		assert(registration);
-		EPRINTLN("%s: BAR %d at 0x%lx overlaps another range; "
-		    "not decoded", pi->pi_name, idx, pi->pi_bar[idx].addr);
+		pi->pi_bar[idx].pending = true;
 		return;
 	}
 	pi->pi_bar[idx].registered = registration != 0;
+	pi->pi_bar[idx].pending = false;
 #endif
 
 	if (pe->pe_baraddr != NULL)
 		(*pe->pe_baraddr)(pi, idx, registration, pi->pi_bar[idx].addr);
 }
 
+#ifndef	__FreeBSD__
+static pthread_mutex_t bar_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+static void
+register_pending_bars(void)
+{
+	struct businfo *bi;
+	struct pci_devinst *pi;
+	int bus, slot, func, idx;
+
+	for (bus = 0; bus < MAXBUSES; bus++) {
+		if ((bi = pci_businfo[bus]) == NULL)
+			continue;
+		for (slot = 0; slot < MAXSLOTS; slot++) {
+			for (func = 0; func < MAXFUNCS; func++) {
+				pi = bi->slotinfo[slot].si_funcs[func].fi_devi;
+				if (pi == NULL)
+					continue;
+				for (idx = 0; idx <= PCI_BARMAX_WITH_ROM;
+				    idx++) {
+					if (pi->pi_bar[idx].pending)
+						modify_bar_registration(pi,
+						    idx, 1);
+				}
+			}
+		}
+	}
+}
+#endif
+
 static void
 unregister_bar(struct pci_devinst *pi, int idx)
 {
 
+#ifdef	__FreeBSD__
 	modify_bar_registration(pi, idx, 0);
+#else
+	(void) pthread_mutex_lock(&bar_mtx);
+	modify_bar_registration(pi, idx, 0);
+	register_pending_bars();
+	(void) pthread_mutex_unlock(&bar_mtx);
+#endif
 }
 
 static void
 register_bar(struct pci_devinst *pi, int idx)
 {
 
+#ifdef	__FreeBSD__
 	modify_bar_registration(pi, idx, 1);
+#else
+	(void) pthread_mutex_lock(&bar_mtx);
+	modify_bar_registration(pi, idx, 1);
+	(void) pthread_mutex_unlock(&bar_mtx);
+#endif
 }
 
 /* Is the ROM enabled for the emulated pci device? */

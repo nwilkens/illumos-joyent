@@ -111,6 +111,7 @@ struct pcibar {
 	uint8_t			lobits;
 #ifndef	__FreeBSD__
 	bool			registered;	/* decoded by a handler */
+	bool			pending;	/* to decode, but overlapped */
 #endif
 };
 
