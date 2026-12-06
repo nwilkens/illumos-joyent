@@ -809,6 +809,10 @@ main(int argc, char *argv[])
 	if (guest_ncpus > max_vcpus) {
 		fprintf(stderr, "%d vCPUs requested but only %d available\n",
 			guest_ncpus, max_vcpus);
+#ifndef	__amd64
+		/* do_open() created the VM, as an arm64 VM is never reused. */
+		vm_destroy(ctx);
+#endif
 		exit(4);
 	}
 
