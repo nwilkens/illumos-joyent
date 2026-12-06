@@ -94,9 +94,11 @@
  * of a running vCPU is in the hardware, not in vi_flags.  A read of
  * ISPENDR, ICPENDR, ISACTIVER or ICACTIVER that covers such an interrupt
  * (vgic_settle()) raises vg_freeze, notifies the vCPUs that hold one, and
- * waits, polling with vg_lock dropped, until they have folded their LRs back.
- * While vg_freeze is raised a flush loads no LRs and leaves vc_dirty set, so
- * the vCPU does not enter the guest.  A vCPU holds LRs only between a flush
+ * waits until they have folded their LRs back.  The wait polls vc_held
+ * without vg_lock, which the holders need for the sync: polling under the
+ * lock can keep them from it.  While vg_freeze is raised a flush loads no LRs
+ * and leaves vc_dirty set, so the vCPU does not enter the guest, and it does
+ * not take vg_lock to find that out.  A vCPU holds LRs only between a flush
  * and the next sync, on its own thread with preemption disabled, so the wait
  * is short; it is bounded by VGIC_SETTLE_NS all the same, after which the
  * read reports the state saved at the holder's last sync.
@@ -345,15 +347,18 @@ vgic_settle(vgic_t *vg, vgic_cpu_t *vc, uint_t first)
 	mutex_exit(&vg->vg_lock);
 	vgic_notify(vg, &holders);
 
+	/* While frozen, a holder that has synced stays clear of the LRs. */
 	deadline = gethrtime() + VGIC_SETTLE_NS;
-	for (;;) {
-		SMT_PAUSE();
-		mutex_enter(&vg->vg_lock);
-		if (!vgic_holders(vg, vc, first, &holders) ||
-		    gethrtime() >= deadline)
+	for (int i = vcpuset_find(&holders, 0); i != -1; ) {
+		if (!vg->vg_cpus[i]->vc_held) {
+			i = vcpuset_find(&holders, i + 1);
+			continue;
+		}
+		if (gethrtime() >= deadline)
 			break;
-		mutex_exit(&vg->vg_lock);
+		SMT_PAUSE();
 	}
+	mutex_enter(&vg->vg_lock);
 	return (true);
 }
 
@@ -629,11 +634,16 @@ vmm_vgic_flush(vgic_cpu_t *vc, uint_t lines)
 		return;
 	}
 
+	/* vmm_vgic_stale() holds the vCPU back until the thaw. */
+	if (vg->vg_freeze != 0 && vc->vc_dirty != 0) {
+		hc->hc_ich_hcr = hcr;
+		return;
+	}
+
 	mutex_enter(&vg->vg_lock);
 	if (lines != vc->vc_lines)
 		vgic_apply_lines(vg, vc, lines);
 	if (vg->vg_freeze != 0) {
-		/* vmm_vgic_stale() holds the vCPU back until the thaw. */
 		vc->vc_dirty = 1;
 		hc->hc_ich_hcr = hcr;
 		mutex_exit(&vg->vg_lock);
@@ -683,6 +693,7 @@ vmm_vgic_flush(vgic_cpu_t *vc, uint_t lines)
 		vc->vc_lr_intid[i] = (uint16_t)intid;
 	}
 	hc->hc_ich_nlr = nbest;
+	vc->vc_held = nbest != 0;
 
 	if (ncand > nbest) {
 		if (npend != 0)
@@ -793,6 +804,7 @@ vmm_vgic_sync(vgic_cpu_t *vc)
 	hc->hc_ich_nlr = 0;
 	hc->hc_ich_hcr = 0;
 	vc->vc_lr_pend = 0;
+	vc->vc_held = false;
 	mutex_exit(&vg->vg_lock);
 	vgic_notify(vg, &notify);
 }

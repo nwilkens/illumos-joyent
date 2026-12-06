@@ -92,6 +92,7 @@ typedef struct vgic_cpu {
 	uint16_t	vc_id;
 	bool		vc_sleep;	/* GICR_WAKER.ProcessorSleep */
 	volatile uint_t	vc_dirty;	/* queue changed since the flush */
+	volatile bool	vc_held;	/* LRs loaded and not yet synced */
 	uint_t		vc_nqueued;
 	uint_t		vc_lines;	/* timer lines last applied */
 	uint16_t	vc_lr_pend;	/* LRs loaded in the pending state */
@@ -105,7 +106,7 @@ struct vgic {
 	bool		vg_attached;
 	uint16_t	vg_maxcpus;
 	uint_t		vg_nframes;
-	uint_t		vg_freeze;	/* see vgic_settle() */
+	volatile uint_t	vg_freeze;	/* see vgic_settle() */
 	uint32_t	vg_ctlr;
 	uint64_t	vg_dist_base;
 	uint64_t	vg_redist_base;
