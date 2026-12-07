@@ -628,19 +628,37 @@ acpidev_spcr_device(ACPI_HANDLE hdl, UINT32 lvl, void *arg, void **retval)
 }
 
 /*
- * On a verbose boot, name the ACPI devices whose _CRS covers the SPCR
- * console UART.
+ * When the SPCR console UART is a PCI function, record where it is on the
+ * root node so that consconfig can find it before PCI is enumerated. On a
+ * verbose boot, also name the ACPI devices whose _CRS covers the UART.
  */
 void
 acpidev_spcr_report(void)
 {
 	ACPI_TABLE_SPCR *spcr;
 	acpidev_spcr_walk_t w = { 0 };
+	dev_info_t *root = ddi_root_node();
 
-	if ((boothowto & RB_VERBOSE) == 0 ||
-	    ACPI_FAILURE(AcpiGetTable(ACPI_SIG_SPCR, 1,
+	if (ACPI_FAILURE(AcpiGetTable(ACPI_SIG_SPCR, 1,
 	    (ACPI_TABLE_HEADER **)&spcr)) ||
 	    spcr->Header.Length < sizeof (*spcr))
+		return;
+
+	if (spcr->PciVendorId != 0xffff && spcr->PciDevice < 32 &&
+	    spcr->PciFunction < 8) {
+		(void) ndi_prop_update_int(DDI_DEV_T_NONE, root,
+		    "spcr-pci-segment", spcr->PciSegment);
+		(void) ndi_prop_update_int(DDI_DEV_T_NONE, root,
+		    "spcr-pci-bdf", (spcr->PciBus << 8) |
+		    (spcr->PciDevice << 3) | spcr->PciFunction);
+		(void) ndi_prop_update_int(DDI_DEV_T_NONE, root,
+		    "spcr-pci-flags", spcr->PciFlags);
+		if (spcr->SerialPort.SpaceId == ACPI_ADR_SPACE_SYSTEM_MEMORY)
+			(void) ndi_prop_update_int64(DDI_DEV_T_NONE, root,
+			    "spcr-base", spcr->SerialPort.Address);
+	}
+
+	if ((boothowto & RB_VERBOSE) == 0)
 		return;
 
 	w.asw_addr = spcr->SerialPort.Address;
