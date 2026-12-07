@@ -386,6 +386,10 @@ static void
 gicv3_its_cmd_build_mapc(gicv3_its_cmd_t *cmd, uint16_t collid,
     uint64_t target, boolean_t valid, boolean_t pta)
 {
+	/* RDbase is zero when V is zero. */
+	if (!valid)
+		target = 0;
+
 	bzero(cmd, sizeof (*cmd));
 	cmd->raw[0] = LE_64((uint64_t)GITS_CMD_MAPC);
 	if (pta) {
