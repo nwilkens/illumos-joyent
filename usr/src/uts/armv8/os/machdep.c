@@ -61,6 +61,7 @@
 #include <sys/reboot.h>
 #include <sys/kdi_machimpl.h>
 #include <sys/bootsvcs.h>
+#include <sys/promimpl.h>
 #include <sys/efirt.h>
 
 #include <c2/audit.h>
@@ -619,6 +620,8 @@ mdboot(int cmd, int fcn, char *mdep, boolean_t invoke_cb)
 		if (!panicstr) {
 			efi_reset_system(EfiResetCold,
 			    EFI_SUCCESS, 0, NULL);
+		} else if (prom_reset_wait != 0) {
+			prom_reboot_prompt();
 		}
 
 		prom_reboot("");

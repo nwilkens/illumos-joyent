@@ -32,8 +32,9 @@
 #include <sys/sunddi.h>
 
 /*
- * Seconds to wait for a key at the reboot prompt before resetting; 0 waits
- * until a key arrives.  Set with the prom_reset_wait boot property.
+ * Seconds to wait for a key at the reboot prompt before resetting.  When it
+ * is 0, the prompt waits until a key arrives, and a panic resets without
+ * showing it.  Set with the prom_reset_wait boot property.
  */
 uint_t prom_reset_wait = 60;
 
