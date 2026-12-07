@@ -364,8 +364,7 @@ acpidev_resource_insert_irq(acpidev_resource_handle_t rhdl, int irq, int flags)
 {
 	ASSERT(rhdl != NULL);
 	if (rhdl->acpidev_irq_count >= ACPIDEV_RES_IRQ_MAX) {
-		ACPIDEV_DEBUG(CE_WARN,
-		    "!acpidev: too many IRQ resources, max %u.",
+		cmn_err(CE_WARN, "acpidev: too many interrupts, max %u",
 		    ACPIDEV_RES_IRQ_MAX);
 		return (AE_LIMIT);
 	}

@@ -29,6 +29,7 @@
  */
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_SYS_ACPIDEV_RSC_H
@@ -131,7 +132,7 @@ typedef struct acpidev_ranges {
 #ifdef	_KERNEL
 
 /* Maximum possible number of IRQs. */
-#define	ACPIDEV_RES_IRQ_MAX		16
+#define	ACPIDEV_RES_IRQ_MAX		64
 /* Maximum possible number of DMAs. */
 #define	ACPIDEV_RES_DMA_MAX		8
 
