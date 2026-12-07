@@ -220,6 +220,23 @@ extern uint_t mlxcx_stuck_intr_count;
 					    (flag))
 #endif
 
+/*
+ * Orders the reads of a queue entry after the read of its owner bit.  On
+ * aarch64 membar_consumer() does not order against the device, which is
+ * outside the inner shareable domain, so the entry is synced again instead.
+ */
+#if defined(__aarch64__) && defined(DEBUG)
+#define	MLXCX_DMA_CONSUMER(dma, off, len)	\
+	VERIFY0(ddi_dma_sync((dma).mxdb_dma_handle, (off), (len), \
+	    DDI_DMA_SYNC_FORKERNEL))
+#elif defined(__aarch64__)
+#define	MLXCX_DMA_CONSUMER(dma, off, len)	\
+	(void) ddi_dma_sync((dma).mxdb_dma_handle, (off), (len), \
+	    DDI_DMA_SYNC_FORKERNEL)
+#else
+#define	MLXCX_DMA_CONSUMER(dma, off, len)	membar_consumer()
+#endif
+
 #define	MLXCX_FM_SERVICE_MLXCX	"mlxcx"
 
 /*

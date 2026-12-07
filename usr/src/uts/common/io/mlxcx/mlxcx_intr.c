@@ -13,6 +13,7 @@
  * Copyright (c) 2021, the University of Queensland
  * Copyright 2020 RackTop Systems, Inc.
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -133,7 +134,9 @@ mlxcx_eq_next(mlxcx_event_queue_t *mleq)
 	    DDI_FME_VERSION);
 	if (err.fme_status == DDI_FM_OK && (ent->mleqe_owner & 1) == swowner) {
 		/* The PRM says we have to membar here, so we're doing it */
-		membar_consumer();
+		MLXCX_DMA_CONSUMER(mleq->mleq_dma,
+		    (uintptr_t)ent - (uintptr_t)mleq->mleq_ent,
+		    sizeof (mlxcx_eventq_ent_t));
 		++mleq->mleq_cc;
 		return (ent);
 	}
@@ -238,7 +241,9 @@ mlxcx_cq_next(mlxcx_completion_queue_t *mlcq)
 	    DDI_FME_VERSION);
 	if (err.fme_status == DDI_FM_OK && (ent->mlcqe_owner & 1) == swowner) {
 		/* The PRM says we have to membar here, so we're doing it */
-		membar_consumer();
+		MLXCX_DMA_CONSUMER(mlcq->mlcq_dma,
+		    (uintptr_t)ent - (uintptr_t)mlcq->mlcq_ent,
+		    sizeof (mlxcx_completionq_ent_t));
 		++mlcq->mlcq_cc;
 		return (ent);
 	}
