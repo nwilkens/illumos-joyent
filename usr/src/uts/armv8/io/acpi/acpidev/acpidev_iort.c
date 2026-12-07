@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -500,9 +501,12 @@ acpidev_iort_init(void)
 		return (st);
 	}
 
-	/* Validate the table header and node directory before walking it. */
+	/*
+	 * Validate the table header and node directory before walking it.
+	 * Some firmware places the first node over the Reserved field.
+	 */
 	if (iort->Header.Length < sizeof (ACPI_TABLE_IORT) ||
-	    iort->NodeOffset < sizeof (ACPI_TABLE_IORT) ||
+	    iort->NodeOffset < offsetof(ACPI_TABLE_IORT, Reserved) ||
 	    iort->NodeOffset > iort->Header.Length ||
 	    iort->NodeCount > (iort->Header.Length - iort->NodeOffset) /
 	    sizeof (ACPI_IORT_NODE)) {
