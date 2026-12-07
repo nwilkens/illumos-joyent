@@ -729,6 +729,22 @@ mlxcx_intr_ini(mlxcx_t *mlxp, mlxcx_event_queue_t *mleq)
 }
 
 /*
+ * The EQ disarms itself when it raises an interrupt.  If the interrupt arrives
+ * before its entry is visible, arm the EQ again so that the hardware raises
+ * another one.
+ */
+static void
+mlxcx_intr_rearm_empty(mlxcx_t *mlxp, mlxcx_event_queue_t *mleq)
+{
+	mutex_enter(&mleq->mleq_mtx);
+	if ((mleq->mleq_state & MLXCX_EQ_ARMED) != 0) {
+		mleq->mleq_state &= ~MLXCX_EQ_ARMED;
+		mlxcx_arm_eq(mlxp, mleq);
+	}
+	mutex_exit(&mleq->mleq_mtx);
+}
+
+/*
  * End of interrupt processing.
  * Mark vector as no longer active and if shutdown is blocked on this vector,
  * wake it up.
@@ -759,6 +775,7 @@ mlxcx_intr_async(caddr_t arg, caddr_t arg2)
 
 	ent = mlxcx_eq_next(mleq);
 	if (ent == NULL) {
+		mlxcx_intr_rearm_empty(mlxp, mleq);
 		goto done;
 	}
 
@@ -1076,7 +1093,9 @@ mlxcx_intr_n(caddr_t arg, caddr_t arg2)
 			ddi_fm_service_impact(mlxp->mlx_dip, DDI_SERVICE_LOST);
 			(void) ddi_intr_disable(mlxp->mlx_intr_handles[
 			    mleq->mleq_intr_index]);
+			goto done;
 		}
+		mlxcx_intr_rearm_empty(mlxp, mleq);
 		goto done;
 	}
 	mleq->mleq_badintrs = 0;
