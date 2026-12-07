@@ -389,34 +389,6 @@ find_property_value(const char *cmd, const char *name, const char **value,
 	return (ENOENT);
 }
 
-/* XXX SPARK DEBUG: GB10 CPUs are Cortex-X925 and Cortex-A725. */
-static int
-spark_cpu(void)
-{
-	uint64_t midr;
-	uint64_t part;
-
-	__asm__ __volatile__("mrs %0, midr_el1" : "=r" (midr));
-	part = (midr >> 4) & 0xfff;
-	return (((midr >> 24) & 0xff) == 0x41 &&
-	    (part == 0xd85 || part == 0xd87));
-}
-
-/* XXX SPARK DEBUG: progress marker on the DGX Spark framebuffer */
-static void
-spark_fbmark(int n)
-{
-	volatile uint32_t *p = (volatile uint32_t *)(0x300000000UL +
-	    ((250UL * 1024) + (40UL * n)) * 4);
-
-	if (!spark_cpu())
-		return;
-	for (int y = 0; y < 32; y++) {
-		for (int x = 0; x < 32; x++)
-			p[y * 1024 + x] = 0x00ff0000;
-	}
-}
-
 static int
 elf64_exec(struct preloaded_file *fp)
 {
@@ -521,8 +493,6 @@ elf64_exec(struct preloaded_file *fp)
 
 	dev_cleanup();
 
-	spark_fbmark(0);
-
 	/*
 	 * The loaded files and the module data are separate allocations
 	 * which need not be adjacent, so clean the D-cache under each of
@@ -533,12 +503,10 @@ elf64_exec(struct preloaded_file *fp)
 		clean_addr = (vm_offset_t)efi_translate(xp->f_addr);
 		cpu_flush_dcache((void *)clean_addr, xp->f_size);
 	}
-	spark_fbmark(1);
 	clean_addr = (vm_offset_t)efi_translate(modulep);
 	clean_size = (vm_offset_t)efi_translate(kernendp) - clean_addr;
 	cpu_flush_dcache((void *)clean_addr, clean_size);
 	cpu_inval_icache(NULL, 0);
-	spark_fbmark(2);
 
 	(*entry)(modulep);
 	panic("exec returned");

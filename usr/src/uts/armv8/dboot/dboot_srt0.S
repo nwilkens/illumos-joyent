@@ -39,36 +39,6 @@
  *       a hypervisor call to replace hypervisor trap stubs.
  */
 
-/*
- * XXX SPARK DEBUG: draw a white square on the DGX Spark framebuffer
- * (0x300000000, 1024 pixel stride) as a progress marker.  Only GB10 CPUs
- * (Cortex-X925 or A725) draw it: elsewhere that address may be unmapped.
- */
-	.macro	FBMARK n
-	mrs	x9, midr_el1
-	ubfx	x10, x9, #24, #8
-	cmp	x10, #0x41
-	b.ne	96f
-	ubfx	x10, x9, #4, #12
-	cmp	x10, #0xd85
-	b.eq	95f
-	cmp	x10, #0xd87
-	b.ne	96f
-95:
-	ldr	x9, =(0x300000000 + ((300 * 1024) + (40 * \n)) * 4)
-	mov	x10, #32
-97:	mov	x11, #32
-	mov	x12, x9
-98:	mov	w13, #-1
-	str	w13, [x12], #4
-	subs	x11, x11, #1
-	b.ne	98b
-	add	x9, x9, #4096
-	subs	x10, x10, #1
-	b.ne	97b
-96:
-	.endm
-
 	ENTRY(_start)
 	/* this little dance leaves the physical entry address in x28 */
 	bl	1f
@@ -96,7 +66,6 @@
 	 * Save our argument to x26.
 	 */
 	mov	x26, x0
-	FBMARK 0
 
 	/*
 	 * Flush the data and instruction caches.
@@ -105,7 +74,6 @@
 	ic	iallu
 	dsb	sy
 	isb
-	FBMARK 1
 
 	/*
 	 * Choose our initialisation sequence.
@@ -149,7 +117,6 @@
 	ldr	x2, =(SCTLR_EL2_RES1 | SCTLR_EL2_EIS | SCTLR_EL2_EOS)
 	msr	sctlr_el2, x2
 	isb
-	FBMARK 2
 
 	/* hypervisor configuration */
 	ldr	x2, =(HCR_RW | HCR_APK | HCR_API | HCR_E2H)
@@ -273,7 +240,6 @@
 	eret
 
 .Lrun_dboot:
-	FBMARK 3
 	mrs	x0, cpacr_el1
 	bic	x0, x0, #CPACR_FPEN_MASK
 	msr	cpacr_el1, x0
@@ -289,7 +255,6 @@
 	ldr	x1, =_BootStackTop
 	mov	sp, x1
 
-	FBMARK 4
 	mov	x0, x26
 	mov	x1, x25
 	bl	main
