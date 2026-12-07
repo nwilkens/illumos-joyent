@@ -13,6 +13,7 @@
  * Copyright 2015 OmniTI Computer Consulting, Inc. All rights reserved.
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 RackTop Systems, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include "i40e_sw.h"
@@ -390,7 +391,7 @@
  */
 #if	defined(__sparc)
 #define	I40E_DMA_ALIGNMENT 0x2000ull
-#elif defined(__x86)
+#elif defined(__x86) || defined(__aarch64__)
 #define	I40E_DMA_ALIGNMENT 0x1000ull
 #else
 #error	"unknown architecture for i40e"

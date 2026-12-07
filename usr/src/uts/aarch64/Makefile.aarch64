@@ -380,6 +380,7 @@ DRV_KMODS	+= efe
 DRV_KMODS	+= elxl
 DRV_KMODS	+= ena
 DRV_KMODS	+= hme
+DRV_KMODS	+= i40e
 DRV_KMODS	+= igb
 DRV_KMODS	+= igc
 DRV_KMODS	+= iprb
@@ -394,7 +395,6 @@ DRV_KMODS	+= rtls
 DRV_KMODS	+= sfe
 DRV_KMODS	+= sfxge
 DRV_KMODS	+= vr
-#DRV_KMODS	+= i40e
 
 #
 # Virtio drivers
