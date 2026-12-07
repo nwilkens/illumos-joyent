@@ -24,6 +24,7 @@
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2023 Oxide Computer Company
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -703,6 +704,9 @@ acpidev_boot_probe(int type)
 				acpidev_status = ACPIDEV_STATUS_FAILED;
 			}
 		}
+
+		if (acpidev_status == ACPIDEV_STATUS_INITIALIZED)
+			acpidev_spcr_report();
 	}
 
 	/*

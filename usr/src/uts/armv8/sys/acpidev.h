@@ -590,6 +590,8 @@ extern ACPI_STATUS acpidev_eval_ej0(ACPI_HANDLE hdl);
  */
 extern ACPI_STATUS acpidev_eval_pxm(ACPI_HANDLE hdl, uint32_t *idp);
 
+extern void acpidev_spcr_report(void);
+
 #endif	/* _KERNEL */
 
 #ifdef __cplusplus

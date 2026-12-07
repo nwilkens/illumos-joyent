@@ -39,6 +39,8 @@
 #include <sys/acpidev_impl.h>
 #include <sys/acpidev_devprop.h>
 #include <sys/pci.h>
+#include <sys/reboot.h>
+#include <sys/systm.h>
 
 /*
  * _HIDs in this list are ignored, but allow filtering to continue.
@@ -537,4 +539,121 @@ acpidev_device_init(acpidev_walk_info_t *infop)
 	}
 
 	return (AE_OK);
+}
+
+typedef struct acpidev_spcr_walk {
+	uint64_t	asw_addr;
+	boolean_t	asw_hit;
+	uint_t		asw_found;
+} acpidev_spcr_walk_t;
+
+static ACPI_STATUS
+acpidev_spcr_resource(ACPI_RESOURCE *res, void *arg)
+{
+	acpidev_spcr_walk_t *w = arg;
+	ACPI_RESOURCE_ADDRESS64 a64;
+	uint64_t base, len;
+
+	switch (res->Type) {
+	case ACPI_RESOURCE_TYPE_FIXED_MEMORY32:
+		base = res->Data.FixedMemory32.Address;
+		len = res->Data.FixedMemory32.AddressLength;
+		break;
+	case ACPI_RESOURCE_TYPE_MEMORY32:
+		base = res->Data.Memory32.Minimum;
+		len = res->Data.Memory32.AddressLength;
+		break;
+	case ACPI_RESOURCE_TYPE_ADDRESS32:
+	case ACPI_RESOURCE_TYPE_ADDRESS64:
+	case ACPI_RESOURCE_TYPE_EXTENDED_ADDRESS64:
+		if (ACPI_FAILURE(AcpiResourceToAddress64(res, &a64)) ||
+		    a64.ResourceType != ACPI_MEMORY_RANGE)
+			return (AE_OK);
+		base = a64.Address.Minimum;
+		len = a64.Address.AddressLength;
+		break;
+	default:
+		return (AE_OK);
+	}
+
+	if (len != 0 && w->asw_addr >= base && w->asw_addr - base < len) {
+		w->asw_hit = B_TRUE;
+		return (AE_CTRL_TERMINATE);
+	}
+
+	return (AE_OK);
+}
+
+static ACPI_STATUS
+acpidev_spcr_device(ACPI_HANDLE hdl, UINT32 lvl, void *arg, void **retval)
+{
+	acpidev_spcr_walk_t *w = arg;
+	ACPI_BUFFER path = { ACPI_ALLOCATE_BUFFER, NULL };
+	ACPI_DEVICE_INFO *info = NULL;
+	char cids[64] = "-";
+	const char *hid = "-";
+
+	w->asw_hit = B_FALSE;
+	(void) AcpiWalkResources(hdl, METHOD_NAME__CRS, acpidev_spcr_resource,
+	    w);
+	if (!w->asw_hit)
+		return (AE_OK);
+
+	w->asw_found++;
+	if (ACPI_FAILURE(AcpiGetName(hdl, ACPI_FULL_PATHNAME, &path)))
+		return (AE_OK);
+
+	if (ACPI_SUCCESS(AcpiGetObjectInfo(hdl, &info))) {
+		if (info->Valid & ACPI_VALID_HID)
+			hid = info->HardwareId.String;
+		if (info->Valid & ACPI_VALID_CID) {
+			size_t off = 0;
+
+			for (uint32_t i = 0; i < info->CompatibleIdList.Count &&
+			    off < sizeof (cids); i++) {
+				off += snprintf(cids + off, sizeof (cids) - off,
+				    "%s%s", i == 0 ? "" : ",",
+				    info->CompatibleIdList.Ids[i].String);
+			}
+		}
+	}
+
+	cmn_err(CE_CONT, "?acpidev: SPCR base is in the _CRS of %s, "
+	    "_HID %s, _CID %s\n", (char *)path.Pointer, hid, cids);
+
+	if (info != NULL)
+		AcpiOsFree(info);
+	AcpiOsFree(path.Pointer);
+	return (AE_OK);
+}
+
+/*
+ * On a verbose boot, name the ACPI devices whose _CRS covers the SPCR
+ * console UART.
+ */
+void
+acpidev_spcr_report(void)
+{
+	ACPI_TABLE_SPCR *spcr;
+	acpidev_spcr_walk_t w = { 0 };
+
+	if ((boothowto & RB_VERBOSE) == 0 ||
+	    ACPI_FAILURE(AcpiGetTable(ACPI_SIG_SPCR, 1,
+	    (ACPI_TABLE_HEADER **)&spcr)) ||
+	    spcr->Header.Length < sizeof (*spcr))
+		return;
+
+	w.asw_addr = spcr->SerialPort.Address;
+	cmn_err(CE_CONT, "?acpidev: SPCR type %u space %u at 0x%lx, "
+	    "PCI %04x:%04x at %u/%u/%u.%u flags 0x%x\n", spcr->InterfaceType,
+	    spcr->SerialPort.SpaceId, w.asw_addr, spcr->PciVendorId,
+	    spcr->PciDeviceId, spcr->PciSegment, spcr->PciBus,
+	    spcr->PciDevice, spcr->PciFunction, spcr->PciFlags);
+
+	(void) AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT,
+	    ACPI_UINT32_MAX, acpidev_spcr_device, NULL, &w, NULL);
+
+	if (w.asw_found == 0)
+		cmn_err(CE_CONT, "?acpidev: no device _CRS covers the SPCR "
+		    "base\n");
 }
