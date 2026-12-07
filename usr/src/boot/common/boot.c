@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 1998 Michael Smith <msmith@freebsd.org>
+ * Copyright 2026 Edgecast Cloud LLC.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -34,6 +35,12 @@
 #include <string.h>
 
 #include "bootstrap.h"
+
+#if defined(BOOT_FORTH) && defined(__aarch64__)
+#include <ficl.h>
+
+extern ficlSystem *bf_sys;
+#endif
 
 static char	*getbootfile(int try);
 static int	loadakernel(int try, int argc, char *argv[]);
@@ -237,6 +244,16 @@ autoboot(int timeout, char *prompt)
 		printf("\rBooting [%s]...               ", kernelname);
 	putchar('\n');
 	if (yes) {
+#if defined(BOOT_FORTH) && defined(__aarch64__)
+		/*
+		 * The forth boot word runs set-boot-args, which builds
+		 * boot-args from boot_verbose and the other boot_* variables;
+		 * the arm64 kernel reads only its argument string.
+		 */
+		if (bf_sys != NULL &&
+		    ficlSystemLookup(bf_sys, "set-boot-args") != NULL)
+			(void) bf_run("set-boot-args");
+#endif
 		argv[0] = "boot";
 		argv[1] = NULL;
 		return (command_boot(1, argv));
