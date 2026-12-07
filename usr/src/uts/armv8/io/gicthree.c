@@ -210,8 +210,6 @@ typedef struct gicv3_conf {
 	/* Number of redistributors in the gc_redist array */
 	uint32_t		gc_num_redist;
 
-	/* A flag indicating that we have 32 (or more) priority levels */
-	uint32_t		gc_pri32;
 	/* Protect access the distributor */
 	lock_t			gc_dist_lock;
 	/*
@@ -274,10 +272,6 @@ typedef struct gicv3_conf {
 static void			*gicv3_soft_state;
 
 #define	GICR_FRAME_SIZE			(64 * 1024)
-
-#define	GIC_IPL_TO_PRI(__sc, ipl)	((__sc)->gc_pri32 ? \
-					(GIC_IPL_TO_PRIO((ipl))) : \
-					(GIC_IPL_TO_PRIO16((ipl))))
 
 #define	GICD_LOCK_INIT_HELD(__sc)	uint64_t __s = disable_interrupts(); \
 					LOCK_INIT_HELD(&(__sc)->gc_dist_lock)
@@ -1246,7 +1240,7 @@ gicv3_intr_enter(spo_ctx_t ctx, intr_intid_t intid)
 	VERIFY3P(gc, !=, NULL);
 
 	if (av_get_vec_lvl(intid, &new_ipl) && new_ipl != 0) {
-		write_icc_pmr_el1(GIC_IPL_TO_PRI(gc, new_ipl));
+		write_icc_pmr_el1(GIC_IPL_TO_PRIO16(new_ipl));
 	}
 
 	return (new_ipl);
@@ -1263,7 +1257,7 @@ gicv3_intr_exit(spo_ctx_t ctx, intr_ipl_t ipl)
 	gc = TO_CONF(ctx);
 	VERIFY3P(gc, !=, NULL);
 
-	write_icc_pmr_el1(GIC_IPL_TO_PRI(gc, ipl));
+	write_icc_pmr_el1(GIC_IPL_TO_PRIO16(ipl));
 }
 
 /*
@@ -1299,7 +1293,7 @@ gicv3_addspl_spi(gicv3_conf_t *gc, uint32_t irq, uint32_t ipl)
 	(void) gicd_rmw4(gc,
 	    GICD_IPRIORITYRn(GICD_IPRIORITY_REGNUM(irq)),
 	    GICD_IPRIORITY_REGVAL(irq, GICD_IPRIORITY_REGMASK),
-	    GICD_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRI(gc, ipl)));
+	    GICD_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRIO16(ipl)));
 
 	/*
 	 * Set the target CPU.
@@ -1329,7 +1323,7 @@ gicv3_addspl_percpu(gicv3_redistributor_t *r, uint32_t irq, uint32_t ipl)
 	(void) gicr_sgi_rmw4(r,
 	    GICR_IPRIORITYRn(GICR_IPRIORITY_REGNUM(irq)),
 	    GICR_IPRIORITY_REGVAL(irq, GICR_IPRIORITY_REGMASK),
-	    GICR_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRI(r->gr_gc, ipl)));
+	    GICR_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRIO16(ipl)));
 
 	/*
 	 * Enable the interrupt.
@@ -1406,7 +1400,7 @@ gicv3_delspl_spi(gicv3_conf_t *gc, uint32_t irq)
 	(void) gicd_rmw4(gc,
 	    GICD_IPRIORITYRn(GICD_IPRIORITY_REGNUM(irq)),
 	    GICD_IPRIORITY_REGVAL(irq, GICD_IPRIORITY_REGMASK),
-	    GICD_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRI(gc, 0)));
+	    GICD_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRIO16(0)));
 
 	GICD_UNLOCK(gc);
 }
@@ -1428,7 +1422,7 @@ gicv3_delspl_percpu(gicv3_redistributor_t *r, uint32_t irq,
 	(void) gicr_sgi_rmw4(r,
 	    GICR_IPRIORITYRn(GICR_IPRIORITY_REGNUM(irq)),
 	    GICR_IPRIORITY_REGVAL(irq, GICR_IPRIORITY_REGMASK),
-	    GICR_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRI(r->gr_gc, 0)));
+	    GICR_IPRIORITY_REGVAL(irq, GIC_IPL_TO_PRIO16(0)));
 }
 
 /*
@@ -2139,7 +2133,7 @@ gicv3_cpu_init_raw(gicv3_conf_t *gc, cpu_t *cp)
 	 * Configure the priority mask register to leave us at LOCK_LEVEL once
 	 * initialized.
 	 */
-	write_icc_pmr_el1(GIC_IPL_TO_PRI(gc, LOCK_LEVEL));
+	write_icc_pmr_el1(GIC_IPL_TO_PRIO16(LOCK_LEVEL));
 
 	/*
 	 * Ensure the use of split-EOI.
@@ -2236,14 +2230,6 @@ gicv3_init(dev_info_t *dip, gicv3_conf_t *gc)
 	 * but when we look at those issues we should include refencing
 	 * GICD_TYPER.SecurityExtn=1 to protect the checks.
 	 */
-
-	/*
-	 * The minimum number of priority bits for a GICv3 that implements a
-	 * single security state is 4. If two states are implemented the
-	 * minimum is 5.
-	 */
-	gc->gc_pri32 =
-	    ((ICC_CTLR_NUM_PRI_BITS(read_icc_ctlr_el1()) >= 5) ? 1 : 0);
 
 	/*
 	 * Disable all SPIs.

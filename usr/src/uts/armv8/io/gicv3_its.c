@@ -1053,13 +1053,13 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 
 	/* Enable LPI in PROPBASER: set priority and enable */
 	sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
-	    GIC_IPL_TO_PRIO(hdlp->ih_pri), B_TRUE);
+	    GIC_IPL_TO_PRIO16(hdlp->ih_pri), B_TRUE);
 
 	/* Program ITS translation: EventID -> (LPI, Collection) */
 	if (gicv3_its_do_mapti(sc, devid, eventid, lpi,
 	    (uint16_t)target_cpu, target_cpu) != 0) {
 		sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
-		    GIC_IPL_TO_PRIO(hdlp->ih_pri), B_FALSE);
+		    GIC_IPL_TO_PRIO16(hdlp->ih_pri), B_FALSE);
 		rem_avintr((void *)hdlp, hdlp->ih_pri,
 		    hdlp->ih_cb_func, lpi);
 		return (DDI_FAILURE);
@@ -1136,7 +1136,7 @@ gicv3_its_disable(gicv3_its_state_t *sc, dev_info_t *rdip,
 
 	/* Disable LPI in PROPBASER */
 	sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
-	    GIC_IPL_TO_PRIO(hdlp->ih_pri), B_FALSE);
+	    GIC_IPL_TO_PRIO16(hdlp->ih_pri), B_FALSE);
 
 	/*
 	 * Mark the vector disabled and re-read target_cpu under the

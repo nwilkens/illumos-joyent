@@ -222,18 +222,12 @@ extern "C" {
 						(GICD_IPRIORITY_REGVAL((n), \
 						(v))))
 /*
- * When GICv3 has a single security state the minimum required number of bits
- * of priority is 4, yielding 16 priority levels (240-0 in steps of 16).
- *
- * When GICv3 supports two security states the minimum required number of bits
- * of priority is 5, yielding 32 priority levels (248-0 in steps of 8), but
- * priorities with the top bit (0x80) clear are reserved for the secure world.
- * This leaves 16 priority levels (248-128 in steps of 8) available for the
- * non-secure world, which is exactly what we need.
- *
- * When we have only four bits of priority, use GIC_IPL_TO_PRIO16 to calculate
- * priority values from IPL values. When five or more bits are available, use
- * GIC_IPL_TO_PRIO.
+ * GICv3 maps every IPL with GIC_IPL_TO_PRIO16 (240-0 in steps of 16), for the
+ * priority mask and for SPI, PPI, SGI and LPI priorities alike.  Those values
+ * use only the top four bits, which every implementation has, so no part of
+ * the GIC can drop a bit the others keep.  With two security states, Non-secure
+ * accesses see priorities shifted right by one with the top bit set, which
+ * turns these into 16 distinct levels (248-128 in steps of 8) on both sides.
  *
  * See §4.8 Interrupt Prioritization.
  *
@@ -244,7 +238,6 @@ extern "C" {
  * coarse-grained than we'd like (as only 8 levels are available to the
  * non-secure world).
  */
-#define	GIC_IPL_TO_PRIO(ipl)			(0xF8 - ((ipl) << 3))
 #define	GIC_IPL_TO_PRIO16(ipl)			(0xF0 - ((ipl) << 4))
 
 #define	GICD_ITARGETSRn(n)			(0x0800+(4*(n)))
