@@ -73,7 +73,8 @@ find_acpi_table(const char *sig)
 	UINT32 i;
 	size_t slen;
 
-	if ((xsdt = get_acpi_xsdt()) == NULL)
+	if ((xsdt = get_acpi_xsdt()) == NULL ||
+	    xsdt->Header.Length < sizeof (xsdt->Header))
 		return (NULL);
 
 	slen = strlen(sig);
