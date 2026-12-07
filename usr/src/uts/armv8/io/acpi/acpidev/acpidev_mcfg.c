@@ -766,12 +766,16 @@ process_namespace_device(ACPI_HANDLE hdl, UINT32 level __unused,
 			continue;
 		}
 
-		if (nsdev->rhdl->acpidev_buses[0].bus_start !=
+		/*
+		 * An MCFG entry may cover more buses than the host bridge
+		 * decodes, and may be shared by several host bridges.
+		 */
+		if (nsdev->rhdl->acpidev_buses[0].bus_start <
 		    arc->mcfg->StartBusNumber ||
-		    (nsdev->rhdl->acpidev_buses[0].bus_end - 1) !=
+		    (nsdev->rhdl->acpidev_buses[0].bus_end - 1) >
 		    arc->mcfg->EndBusNumber) {
-			cmn_err(CE_CONT, "?acpidev: mismatched bus range "
-			    "- (%u, %u) != (%u, %u)\n",
+			cmn_err(CE_CONT, "?acpidev: bus range (%u, %u) is "
+			    "outside MCFG range (%u, %u)\n",
 			    nsdev->rhdl->acpidev_buses[0].bus_start,
 			    nsdev->rhdl->acpidev_buses[0].bus_end - 1,
 			    arc->mcfg->StartBusNumber,
@@ -781,6 +785,14 @@ process_namespace_device(ACPI_HANDLE hdl, UINT32 level __unused,
 
 		/* we have a match */
 		has_match = B_TRUE;
+		if (arc->anrc != NULL) {
+			acpi_root_complex_t *narc;
+
+			narc = kmem_zalloc(sizeof (*narc), KM_SLEEP);
+			narc->mcfg = arc->mcfg;
+			SLIST_INSERT_AFTER(arc, narc, entries);
+			arc = narc;
+		}
 		arc->anrc = nsdev;
 		break;
 	}
@@ -1118,7 +1130,7 @@ acpidev_process_mcfg(dev_info_t *gdip)
 
 	if (ACPI_FAILURE(st = AcpiGetDevices(NULL,
 	    process_namespace_device, gdip, NULL))) {
-		return (st);
+		goto out;
 	}
 
 	idx = 0;
@@ -1177,7 +1189,9 @@ acpidev_process_mcfg(dev_info_t *gdip)
 
 		idx++;
 	}
+	st = AE_OK;
 
+out:
 	while (!SLIST_EMPTY(&acpi_root_complexes)) {
 		curr = SLIST_FIRST(&acpi_root_complexes);
 		SLIST_REMOVE_HEAD(&acpi_root_complexes, entries);
@@ -1189,5 +1203,5 @@ acpidev_process_mcfg(dev_info_t *gdip)
 	}
 
 	AcpiPutTable((ACPI_TABLE_HEADER *)mcfg);
-	return (AE_OK);
+	return (st);
 }
