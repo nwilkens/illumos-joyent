@@ -22,6 +22,7 @@
 /*
  * Copyright 2005 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_SYS_PROMIMPL_H
@@ -95,6 +96,8 @@ extern	char		*prom_strcat(char *s1, char *s2);
  * Used to print a common before-reboot message.
  */
 extern	void		prom_reboot_prompt(void);
+extern	void		prom_wait_key(uint_t);
+extern	uint_t		prom_reset_wait;
 
 /*
  * Some calls into the prom (those expected to generate output on the console)

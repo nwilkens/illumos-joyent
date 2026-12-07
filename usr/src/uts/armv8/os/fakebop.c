@@ -30,6 +30,7 @@
  * Copyright 2020 Joyent, Inc.
  * Copyright 2024 Oxide Computer Company
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -53,6 +54,7 @@
 #include <sys/cmn_err.h>
 #include <sys/systm.h>
 #include <sys/promif.h>
+#include <sys/promimpl.h>
 #include <sys/archsystm.h>
 #include <sys/kobj.h>
 #include <sys/privregs.h>
@@ -1274,6 +1276,8 @@ build_boot_properties(struct xboot_info *xbp)
 	uint_t i, midx;
 	char modid[32];
 	static int stdout_val = 0;
+	uint64_t val;
+	int len;
 
 	/*
 	 * These have to be done first, so that kobj_mount_root() works
@@ -1446,6 +1450,12 @@ build_boot_properties(struct xboot_info *xbp)
 	bsetprops("bootargs", boot_args);
 
 	process_boot_environment(benv, propbuf);
+
+	if ((len = do_bsys_getproplen(NULL, "prom_reset_wait")) > 0 &&
+	    len < MMU_PAGESIZE &&
+	    do_bsys_getprop(NULL, "prom_reset_wait", propbuf) >= 0 &&
+	    parse_value(propbuf, &val) == 0 && val <= UINT_MAX)
+		prom_reset_wait = (uint_t)val;
 
 	bsetprop32("stdout", stdout_val);	/* where does this get set? */
 

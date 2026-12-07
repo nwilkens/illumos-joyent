@@ -22,18 +22,43 @@
 /*
  * Copyright 2004 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
 #include <sys/promif.h>
 #include <sys/promimpl.h>
 #include <sys/bootsvcs.h>
+#include <sys/sunddi.h>
+
+/*
+ * Seconds to wait for a key at the reboot prompt before resetting; 0 waits
+ * until a key arrives.  Set with the prom_reset_wait boot property.
+ */
+uint_t prom_reset_wait = 60;
+
+void
+prom_wait_key(uint_t secs)
+{
+	for (uint64_t i = 0; secs == 0 || i < (uint64_t)secs * 100; i++) {
+		if (BSVC_ISCHAR(SYSP) != 0) {
+			(void) BSVC_GETCHAR(SYSP);
+			return;
+		}
+		drv_usecwait(10000);
+	}
+}
 
 void
 prom_reboot_prompt(void)
 {
-	prom_printf("Press any key to reboot.\n");
-	(void) prom_getchar();
+	if (prom_reset_wait != 0) {
+		prom_printf("Press any key to reboot, or wait %u seconds.\n",
+		    prom_reset_wait);
+	} else {
+		prom_printf("Press any key to reboot.\n");
+	}
+	prom_wait_key(prom_reset_wait);
 	prom_printf("Resetting...\n");
 }
 
