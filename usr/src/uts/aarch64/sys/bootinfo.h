@@ -27,6 +27,7 @@
 /*
  * Copyright 2020 Joyent, Inc.
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_SYS_BOOTINFO_H
@@ -43,7 +44,8 @@ typedef enum {
 	XBI_BSVC_UART_PL011	= 0x0003,
 	XBI_BSVC_UART_SBSA2X	= 0x000d,
 	XBI_BSVC_UART_SBSA	= 0x000e,
-	XBI_BSVC_UART_BCM2835	= 0x0010
+	XBI_BSVC_UART_BCM2835	= 0x0010,
+	XBI_BSVC_UART_NS16550	= 0x0012
 } xbi_bsvc_uart_type_t;
 
 /* BEGIN CSTYLED */
@@ -134,6 +136,8 @@ struct xboot_info {
 	uint32_t		bi_psci_cpu_off_id;
 	uint32_t		bi_psci_cpu_on_id;
 	uint32_t		bi_psci_migrate_id;
+	uint32_t		bi_bsvc_uart_reg_shift; /* 16550 stride */
+	uint32_t		bi_bsvc_uart_reg_width; /* 16550 access */
 };
 
 #ifdef	__cplusplus

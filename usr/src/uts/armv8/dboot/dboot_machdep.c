@@ -189,6 +189,10 @@ exitto(int (*entrypoint)(struct xboot_info *), struct xboot_info *bi)
 		dprintf("  %s: 0x%lx\n", "bi_hyp_stubs", bi->bi_hyp_stubs);
 		dprintf("  %s: 0x%x\n", "bi_bsvc_uart_type",
 		    bi->bi_bsvc_uart_type);
+		dprintf("  %s: 0x%x\n", "bi_bsvc_uart_reg_shift",
+		    bi->bi_bsvc_uart_reg_shift);
+		dprintf("  %s: 0x%x\n", "bi_bsvc_uart_reg_width",
+		    bi->bi_bsvc_uart_reg_width);
 		dprintf("  %s: 0x%x\n", "bi_pcierc_cnt", bi->bi_pcierc_cnt);
 		dprintf("  %s: 0x%x\n", "bi_module_cnt", bi->bi_module_cnt);
 		dprintf("  %s: 0x%x\n", "bi_psci_version", bi->bi_psci_version);

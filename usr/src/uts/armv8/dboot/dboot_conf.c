@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -523,6 +524,12 @@ dboot_configure(caddr_t modulep, struct xboot_info *xbi,
 				    EARLY_UART_PA);
 				xbi->bi_bsvc_uart_type = find_u64_boot_prop(
 				    "bcons.uart.type", EARLY_UART_TYPE);
+				xbi->bi_bsvc_uart_reg_shift =
+				    find_u64_boot_prop("bcons.uart.reg_shift",
+				    0);
+				xbi->bi_bsvc_uart_reg_width =
+				    find_u64_boot_prop("bcons.uart.io_width",
+				    1);
 				bcons_init(xbi);
 
 				/*
