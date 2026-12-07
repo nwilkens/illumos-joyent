@@ -1106,15 +1106,22 @@ asy_mmio_com_port(struct asycom *asy)
 	uchar_t port = 0;
 
 	pfn = hat_getpfnum(kas.a_hat, (caddr_t)asy->asy_ioaddr);
-	if (pfn == PFN_INVALID)
+	if (pfn == PFN_INVALID) {
+		cmn_err(CE_CONT, "?asy%d: UART mapping has no physical "
+		    "address\n", ddi_get_instance(asy->asy_dip));
 		return (0);
+	}
 	pa = mmu_ptob((uint64_t)pfn) +
 	    ((uintptr_t)asy->asy_ioaddr & MMU_PAGEOFFSET);
 
 	if (ddi_prop_lookup_int64_array(DDI_DEV_T_ANY, ddi_root_node(),
 	    DDI_PROP_DONTPASS, "motherboard-serial-ports-pa", &pas, &npa) !=
-	    DDI_PROP_SUCCESS)
+	    DDI_PROP_SUCCESS) {
+		cmn_err(CE_CONT, "?asy%d: UART at 0x%lx: no "
+		    "motherboard-serial-ports-pa\n",
+		    ddi_get_instance(asy->asy_dip), pa);
 		return (0);
+	}
 
 	for (i = 0; i < npa && i < 26; i++) {
 		if (pas[i] != 0 && (uint64_t)pas[i] == pa) {
@@ -1124,6 +1131,8 @@ asy_mmio_com_port(struct asycom *asy)
 	}
 
 	ddi_prop_free(pas);
+	cmn_err(CE_CONT, "?asy%d: UART at 0x%lx is COM port %u\n",
+	    ddi_get_instance(asy->asy_dip), pa, port);
 	return (port);
 }
 
