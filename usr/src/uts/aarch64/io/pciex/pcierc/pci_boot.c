@@ -1708,6 +1708,44 @@ pci_memlist_covers(const struct memlist *ml, uint64_t base, uint64_t len)
 	return (B_FALSE);
 }
 
+/*
+ * Claim a naturally aligned span of len bytes from avail, below 4 GiB when
+ * the BAR is 32 bits wide.
+ */
+static boolean_t
+pci_bar_claim(struct memlist **avail, uint64_t len, boolean_t bar32,
+    uint64_t *basep)
+{
+	const uint64_t lim = 1ULL << 32;
+	struct memlist *ml;
+
+	if (!bar32)
+		return (memlist_rsrc_claim(avail, len, len, basep) ==
+		    MEML_SPANOP_OK);
+
+	if (len == 0 || len > lim)
+		return (B_FALSE);
+
+	for (ml = *avail; ml != NULL; ml = ml->ml_next) {
+		uint64_t start, end;
+
+		if (ml->ml_address >= lim)
+			continue;
+
+		end = ml->ml_size > lim - ml->ml_address ? lim :
+		    ml->ml_address + ml->ml_size;
+		start = P2ROUNDUP(ml->ml_address, len);
+		if (start >= end || end - start < len)
+			continue;
+
+		memlist_rsrc_delete(avail, start, len);
+		*basep = start;
+		return (B_TRUE);
+	}
+
+	return (B_FALSE);
+}
+
 static int
 add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
     config_phase_t op, uchar_t bus, uchar_t dev, uchar_t func, uint_t bar,
@@ -1976,8 +2014,8 @@ add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 			 * When desired, attempt a prefetchable allocation first
 			 */
 			if ((phys_hi & PCI_PREFETCH_B) != 0) {
-				got = memlist_rsrc_claim(pmem_avail, len, len,
-				    &fbase) == MEML_SPANOP_OK;
+				got = pci_bar_claim(pmem_avail, len,
+				    *bar_sz == PCI_BAR_SZ_32, &fbase);
 				pf = got;
 			}
 			/*
@@ -1985,8 +2023,8 @@ add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 			 * failed, attempt ordinary memory allocation.
 			 */
 			if (!got) {
-				got = memlist_rsrc_claim(mem_avail, len, len,
-				    &fbase) == MEML_SPANOP_OK;
+				got = pci_bar_claim(mem_avail, len,
+				    *bar_sz == PCI_BAR_SZ_32, &fbase);
 			}
 
 			base_hi = fbase >> 32;
