@@ -758,6 +758,14 @@ extern boolean_t boot_uart_remap(void);
 void
 prom_io_use_kernel(void)
 {
+	if ((boothowto & RB_VERBOSE) != 0) {
+		prom_printf("console: polledio %p putchar %p, "
+		    "boot UART only %d\n", (void *)cons_polledio,
+		    cons_polledio == NULL ? NULL :
+		    (void *)cons_polledio->cons_polledio_putchar,
+		    bcons_uart_only());
+	}
+
 	/*
 	 * Without a polled console device, such as when the named console tty
 	 * has no device node, stay on a UART boot console rather than drop
