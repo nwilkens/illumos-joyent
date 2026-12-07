@@ -31,6 +31,7 @@
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2018 Joyent, Inc.
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -1473,7 +1474,8 @@ i_ddi_get_interrupt(dev_info_t *dip, uint_t inumber, int **ret)
 
 		ndi_rele_devi(id);
 
-		if (inumber >= ip_sz / intr_cells) {
+		if (intr_cells <= 0 || inumber >= ip_sz / intr_cells) {
+			ddi_prop_free(ip);
 			return (0); /* failure */
 		}
 
@@ -1754,7 +1756,8 @@ i_ddi_unitintr(dev_info_t *dip, uint_t inum)
 	int *intrs = NULL;
 	int intr_cells = i_ddi_get_interrupt(dip, inum, &intrs);
 
-	VERIFY3U(intr_cells, >, 0);
+	if (intr_cells <= 0)
+		return (NULL);
 
 	ui = i_ddi_alloc_unitintr(addr_cells, intr_cells);
 	if (i_ddi_unitaddr(dip, ui->ui_v, addr_cells) != addr_cells) {
@@ -2014,7 +2017,9 @@ map_interrupt(dev_info_t *dip, ddi_intr_handle_impl_t *hdlp)
 	dev_info_t *par = NULL;
 
 	if (priv->ip_unitintr == NULL) {
-		priv->ip_unitintr = i_ddi_unitintr(dip, hdlp->ih_inum);
+		if ((priv->ip_unitintr = i_ddi_unitintr(dip,
+		    hdlp->ih_inum)) == NULL)
+			return (NULL);
 		par = map_interrupt_parent(dip, hdlp);
 	} else if (ddi_prop_exists(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
 	    OBP_INTERRUPT_MAP)) {
