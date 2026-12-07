@@ -277,6 +277,76 @@ plat_tty_dip(const char *drv, int inum)
 	return (NULL);
 }
 
+typedef struct plat_rc_find {
+	int		prf_segment;
+	int		prf_bus;
+	dev_info_t	*prf_dip;
+} plat_rc_find_t;
+
+static int
+plat_rc_find(dev_info_t *dip, void *arg)
+{
+	plat_rc_find_t *prf = arg;
+	int *busrng;
+	uint_t nbusrng;
+
+	if (!ddi_prop_exists(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "pci-segment"))
+		return (DDI_WALK_CONTINUE);
+
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "pci-segment", -1) != prf->prf_segment)
+		return (DDI_WALK_PRUNECHILD);
+
+	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "bus-range", &busrng, &nbusrng) == DDI_SUCCESS) {
+		boolean_t inrange = nbusrng == 2 &&
+		    prf->prf_bus >= busrng[0] && prf->prf_bus <= busrng[1];
+
+		ddi_prop_free(busrng);
+		if (!inrange)
+			return (DDI_WALK_PRUNECHILD);
+	}
+
+	ndi_hold_devi(dip);
+	prf->prf_dip = dip;
+	return (DDI_WALK_TERMINATE);
+}
+
+/*
+ * When SPCR names a PCI function as the console UART, it has no device node
+ * until its root complex is enumerated, which otherwise happens after
+ * consconfig. Enumerate that root complex now and attach asy beneath it.
+ */
+static void
+plat_spcr_pci_config(void)
+{
+	dev_info_t *root = ddi_root_node();
+	plat_rc_find_t prf = { 0 };
+	major_t major;
+
+	if (!ddi_prop_exists(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "spcr-pci-bdf") ||
+	    (major = ddi_name_to_major("asy")) == DDI_MAJOR_T_NONE)
+		return;
+
+	prf.prf_segment = ddi_prop_get_int(DDI_DEV_T_ANY, root,
+	    DDI_PROP_DONTPASS, "spcr-pci-segment", 0);
+	prf.prf_bus = ddi_prop_get_int(DDI_DEV_T_ANY, root,
+	    DDI_PROP_DONTPASS, "spcr-pci-bdf", 0) >> 8;
+
+	ndi_devi_enter(root);
+	ddi_walk_devs(ddi_get_child(root), plat_rc_find, &prf);
+	ndi_devi_exit(root);
+
+	if (prf.prf_dip == NULL)
+		return;
+
+	if (i_ddi_attach_node_hierarchy(prf.prf_dip) == DDI_SUCCESS)
+		(void) ndi_devi_config_driver(prf.prf_dip, 0, major);
+	ndi_rele_devi(prf.prf_dip);
+}
+
 static char *
 plat_ttypath(int inum)
 {
@@ -288,8 +358,11 @@ plat_ttypath(int inum)
 		return (NULL);
 
 	if ((dip = plat_tty_dip("ns16550a", inum)) == NULL &&
-	    (dip = plat_tty_dip("asy", inum)) == NULL)
-		return (NULL);
+	    (dip = plat_tty_dip("asy", inum)) == NULL) {
+		plat_spcr_pci_config();
+		if ((dip = plat_tty_dip("asy", inum)) == NULL)
+			return (NULL);
+	}
 
 	(void) ddi_pathname(dip, path);
 	if (path[0] == '\0')
