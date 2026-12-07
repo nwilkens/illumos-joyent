@@ -640,12 +640,14 @@ acpidev_spcr_report(void)
 	dev_info_t *root = ddi_root_node();
 
 	if (ACPI_FAILURE(AcpiGetTable(ACPI_SIG_SPCR, 1,
-	    (ACPI_TABLE_HEADER **)&spcr)) ||
-	    spcr->Header.Length < sizeof (*spcr))
+	    (ACPI_TABLE_HEADER **)&spcr)))
 		return;
 
-	if (spcr->PciVendorId != 0xffff && spcr->PciDevice < 32 &&
-	    spcr->PciFunction < 8) {
+	if (spcr->Header.Length < sizeof (*spcr))
+		goto out;
+
+	if (spcr->PciVendorId != 0 && spcr->PciVendorId != 0xffff &&
+	    spcr->PciDevice < 32 && spcr->PciFunction < 8) {
 		(void) ndi_prop_update_int(DDI_DEV_T_NONE, root,
 		    "spcr-pci-segment", spcr->PciSegment);
 		(void) ndi_prop_update_int(DDI_DEV_T_NONE, root,
@@ -659,7 +661,7 @@ acpidev_spcr_report(void)
 	}
 
 	if ((boothowto & RB_VERBOSE) == 0)
-		return;
+		goto out;
 
 	w.asw_addr = spcr->SerialPort.Address;
 	cmn_err(CE_CONT, "?acpidev: SPCR type %u space %u at 0x%lx, "
@@ -674,4 +676,6 @@ acpidev_spcr_report(void)
 	if (w.asw_found == 0)
 		cmn_err(CE_CONT, "?acpidev: no device _CRS covers the SPCR "
 		    "base\n");
+out:
+	AcpiPutTable((ACPI_TABLE_HEADER *)spcr);
 }
