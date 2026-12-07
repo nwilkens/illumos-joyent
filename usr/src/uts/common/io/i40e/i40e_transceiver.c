@@ -1965,7 +1965,7 @@ i40e_tx_recycle_ring(i40e_trqpair_t *itrq)
 	 * use relaxed ordering.
 	 */
 	VERIFY0(ddi_dma_sync(itrq->itrq_desc_area.dmab_dma_handle,
-	    (uintptr_t)itrq->itrq_desc_wbhead,
+	    sizeof (i40e_tx_desc_t) * itrq->itrq_tx_ring_size,
 	    sizeof (uint32_t), DDI_DMA_SYNC_FORKERNEL));
 
 	if (i40e_check_dma_handle(itrq->itrq_desc_area.dmab_dma_handle) !=
