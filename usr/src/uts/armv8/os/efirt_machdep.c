@@ -505,6 +505,7 @@ efirt_init(void)
 	if (mhdr == NULL ||
 	    mhdr->descriptor_size < sizeof (EFI_MEMORY_DESCRIPTOR) ||
 	    efi_mmap_ndesc(mhdr) == 0 || efi_mmap_ndesc(mhdr) > INT_MAX ||
+	    mhdr->memory_size % mhdr->descriptor_size != 0 ||
 	    mhdr->memory_size > SIZE_MAX - EFI_MAP_HEADER_SIZE ||
 	    efirt_pa_to_va(memmap_pa,
 	    EFI_MAP_HEADER_SIZE + mhdr->memory_size) == NULL) {
