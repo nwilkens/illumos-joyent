@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include "ena_hw.h"
@@ -1266,6 +1267,10 @@ ena_cleanup_device_init(ena_t *ena, bool resetting)
 	mutex_destroy(&aq->ea_sq_lock);
 	mutex_destroy(&aq->ea_cq_lock);
 	mutex_destroy(&aq->ea_stat_lock);
+	while (list_remove_head(&aq->ea_cmd_ctxs_free) != NULL)
+		;
+	while (list_remove_head(&aq->ea_cmd_ctxs_used) != NULL)
+		;
 	list_destroy(&aq->ea_cmd_ctxs_free);
 	list_destroy(&aq->ea_cmd_ctxs_used);
 	kmem_free(aq->ea_cmd_ctxs, sizeof (ena_cmd_ctx_t) * aq->ea_qlen);
