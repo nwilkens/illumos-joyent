@@ -29,6 +29,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -251,33 +252,43 @@ plat_mousepath(void)
 	return (mpath);
 }
 
+/*
+ * PL011 UARTs attach as ns16550a and 16550 UARTs as asy.
+ */
+static dev_info_t *
+plat_tty_dip(const char *drv, int inum)
+{
+	major_t major;
+	dev_info_t *dip;
+
+	if ((major = ddi_name_to_major(drv)) == (major_t)-1)
+		return (NULL);
+
+	for (dip = devnamesp[major].dn_head; dip != NULL;
+	    dip = ddi_get_next(dip)) {
+		if (i_ddi_attach_node_hierarchy(dip) != DDI_SUCCESS)
+			continue;
+
+		if (DEVI(dip)->devi_minor != NULL &&
+		    DEVI(dip)->devi_minor->ddm_name[0] == ('a' + (char)inum))
+			return (dip);
+	}
+
+	return (NULL);
+}
+
 static char *
 plat_ttypath(int inum)
 {
 	static char path[MAXPATHLEN];
 	char *bp;
-	major_t major;
 	dev_info_t *dip;
 
 	if (inum < 0 || inum > 25)
 		return (NULL);
 
-	/* XXXARM: we really need to work on asy */
-	if ((major = ddi_name_to_major("ns16550a")) == (major_t)-1)
-		return (NULL);
-
-	if ((dip = devnamesp[major].dn_head) == NULL)
-		return (NULL);
-
-	for (; dip != NULL; dip = ddi_get_next(dip)) {
-		if (i_ddi_attach_node_hierarchy(dip) != DDI_SUCCESS)
-			continue;
-
-		if (DEVI(dip)->devi_minor->ddm_name[0] == ('a' + (char)inum))
-			break;
-	}
-
-	if (dip == NULL)
+	if ((dip = plat_tty_dip("ns16550a", inum)) == NULL &&
+	    (dip = plat_tty_dip("asy", inum)) == NULL)
 		return (NULL);
 
 	(void) ddi_pathname(dip, path);

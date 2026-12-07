@@ -25,6 +25,7 @@
  */
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -69,6 +70,8 @@ static char *acpidev_device_hid_skiplist[] = {
  */
 static char *acpidev_device_well_known_hids[] = {
 	ACPIDEV_HID_ARM_PL011,
+	ACPIDEV_HID_NS16550,
+	ACPIDEV_HID_NS16550A,
 	ACPIDEV_HID_GED,
 	ACPIDEV_HID_PWRBTN,
 };

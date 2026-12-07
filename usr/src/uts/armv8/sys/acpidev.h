@@ -25,6 +25,7 @@
  */
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_SYS_ACPIDEV_H
@@ -79,6 +80,8 @@ extern "C" {
 
 /* Well-known device HIDs/CIDs. */
 #define	ACPIDEV_HID_ARM_PL011		"ARMH0011"
+#define	ACPIDEV_HID_NS16550		"PNP0500"
+#define	ACPIDEV_HID_NS16550A		"PNP0501"
 
 /* Device names for ACPI objects. */
 #define	ACPIDEV_NODE_NAME_ROOT		"fw"

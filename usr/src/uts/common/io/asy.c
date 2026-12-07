@@ -29,6 +29,7 @@
  * Copyright (c) 2016 by Delphix. All rights reserved.
  * Copyright 2026 Oxide Computer Company
  * Copyright 2024 Hans Rosenfeld
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 
@@ -67,6 +68,8 @@
 #include <sys/policy.h>
 #include <sys/sysmacros.h>
 #include <sys/cpu.h>
+#include <vm/hat.h>
+#include <vm/as.h>
 
 /*
  * set the RX FIFO trigger_level to half the RX FIFO size for now
@@ -698,13 +701,49 @@ asy_get_ext(const struct asycom *asy, asy_reg_t reg)
 	return (val);
 }
 
+/*
+ * Raw register access at a logical register offset, honouring the register
+ * stride and access width of memory-mapped UARTs.
+ */
+static void
+asy_raw_put(const struct asycom *asy, int8_t off, uint8_t val)
+{
+	uint8_t *addr = asy->asy_ioaddr + (off << asy->asy_regshift);
+
+	switch (asy->asy_regwidth) {
+	case 4:
+		ddi_put32(asy->asy_iohandle, (uint32_t *)addr, val);
+		break;
+	case 2:
+		ddi_put16(asy->asy_iohandle, (uint16_t *)addr, val);
+		break;
+	default:
+		ddi_put8(asy->asy_iohandle, addr, val);
+		break;
+	}
+}
+
+static uint8_t
+asy_raw_get(const struct asycom *asy, int8_t off)
+{
+	uint8_t *addr = asy->asy_ioaddr + (off << asy->asy_regshift);
+
+	switch (asy->asy_regwidth) {
+	case 4:
+		return (ddi_get32(asy->asy_iohandle, (uint32_t *)addr) & 0xff);
+	case 2:
+		return (ddi_get16(asy->asy_iohandle, (uint16_t *)addr) & 0xff);
+	default:
+		return (ddi_get8(asy->asy_iohandle, addr));
+	}
+}
+
 static void
 asy_put_reg(const struct asycom *asy, asy_reg_t reg, uint8_t val)
 {
 	ASSERT(asy->asy_hwtype >= asy_reg_table[reg].asy_min_hwtype);
 
-	ddi_put8(asy->asy_iohandle,
-	    asy->asy_ioaddr + asy_reg_table[reg].asy_reg_off, val);
+	asy_raw_put(asy, asy_reg_table[reg].asy_reg_off, val);
 }
 
 static uint8_t
@@ -712,8 +751,7 @@ asy_get_reg(const struct asycom *asy, asy_reg_t reg)
 {
 	ASSERT(asy->asy_hwtype >= asy_reg_table[reg].asy_min_hwtype);
 
-	return (ddi_get8(asy->asy_iohandle,
-	    asy->asy_ioaddr + asy_reg_table[reg].asy_reg_off));
+	return (asy_raw_get(asy, asy_reg_table[reg].asy_reg_off));
 }
 
 static void
@@ -791,6 +829,9 @@ asy_set_baudrate(const struct asycom *asy, int baudrate)
 		return;
 
 	if (baudrate >= ARRAY_SIZE(asy_baud_tab))
+		return;
+
+	if (asy->asy_flags2 & ASY2_FIXED_BAUD)
 		return;
 
 	tcr = asy_baud_tab[baudrate].asy_tcr;
@@ -927,6 +968,8 @@ asy_get_bus_type(dev_info_t *devinfo)
 
 	if (strcmp(prop, "isa") == 0)
 		bustype = ASY_BUS_ISA;
+	else if (strcmp(prop, "acpidevice") == 0)
+		bustype = ASY_BUS_MMIO;
 	else if (strcmp(prop, "pci") == 0)
 		bustype = ASY_BUS_PCI;
 	else if (strcmp(prop, "pciex") == 0)
@@ -963,6 +1006,20 @@ asy_get_io_regnum_pci(dev_info_t *devi, struct asycom *asy)
 				regnum = i;
 			break;
 
+		default:
+			break;
+		}
+	}
+
+	/* Without an I/O BAR, use the first memory BAR. */
+	for (i = 0; regnum == -1 && i < nregs; i++) {
+		switch (reglist[i].pci_phys_hi & PCI_ADDR_MASK) {
+		case PCI_ADDR_MEM32:
+		case PCI_ADDR_MEM64:
+			regnum = i;
+			if (asy != NULL)
+				asy->asy_flags2 |= ASY2_MMIO;
+			break;
 		default:
 			break;
 		}
@@ -1021,6 +1078,134 @@ asy_get_io_regnum_isa(dev_info_t *devi, struct asycom *asy)
 }
 
 static int
+asy_get_io_regnum_mmio(dev_info_t *devi, struct asycom *asy)
+{
+	off_t size;
+
+	if (ddi_dev_regsize(devi, 0, &size) != DDI_SUCCESS || size < 8)
+		return (-1);
+
+	if (asy != NULL)
+		asy->asy_flags2 |= ASY2_MMIO;
+	return (0);
+}
+
+/*
+ * The loader lists the physical addresses of the UARTs it named ttya, ttyb
+ * and so on in motherboard-serial-ports-pa.
+ */
+static uchar_t
+asy_mmio_com_port(struct asycom *asy)
+{
+	uint64_t pa;
+	pfn_t pfn;
+	int64_t *pas;
+	uint_t npa, i;
+	uchar_t port = 0;
+
+	pfn = hat_getpfnum(kas.a_hat, (caddr_t)asy->asy_ioaddr);
+	if (pfn == PFN_INVALID)
+		return (0);
+	pa = mmu_ptob((uint64_t)pfn) +
+	    ((uintptr_t)asy->asy_ioaddr & MMU_PAGEOFFSET);
+
+	if (ddi_prop_lookup_int64_array(DDI_DEV_T_ANY, ddi_root_node(),
+	    DDI_PROP_DONTPASS, "motherboard-serial-ports-pa", &pas, &npa) !=
+	    DDI_PROP_SUCCESS)
+		return (0);
+
+	for (i = 0; i < npa && i < 26; i++) {
+		if (pas[i] != 0 && (uint64_t)pas[i] == pa) {
+			port = i + 1;
+			break;
+		}
+	}
+
+	ddi_prop_free(pas);
+	return (port);
+}
+
+/*
+ * Look up a numeric ttyX-<prop> property that the loader set as a string.
+ */
+static boolean_t
+asy_get_tty_ulong(struct asycom *asy, const char *prop, ulong_t *valp)
+{
+	char name[ASY_MINOR_LEN];
+	char *str, *end;
+	boolean_t ok = B_FALSE;
+
+	if (asy->asy_com_port == 0)
+		return (B_FALSE);
+
+	(void) snprintf(name, sizeof (name), "tty%c-%s",
+	    asy->asy_com_port + 'a' - 1, prop);
+	if (ddi_prop_lookup_string(DDI_DEV_T_ANY, asy->asy_dip, 0, name,
+	    &str) != DDI_PROP_SUCCESS)
+		return (B_FALSE);
+
+	if (ddi_strtoul(str, &end, 0, valp) == 0 && end != str && *end == '\0')
+		ok = B_TRUE;
+
+	ddi_prop_free(str);
+	return (ok);
+}
+
+/*
+ * A memory-mapped UART takes its register layout and input clock from the
+ * device node ("reg-shift", "reg-io-width" and "clock-frequency"), or else
+ * from what the loader found for its tty. Without a 1.8432 MHz input clock
+ * the baud rate table is wrong, so the firmware's divisor is kept.
+ */
+static int
+asy_mmio_setup(dev_info_t *devi, struct asycom *asy, int regnum)
+{
+	off_t size;
+	ulong_t val;
+	int shift, width, clock;
+
+	asy->asy_com_port = asy_mmio_com_port(asy);
+
+	shift = ddi_prop_get_int(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+	    "reg-shift", -1);
+	if (shift < 0)
+		shift = asy_get_tty_ulong(asy, "reg-shift", &val) ?
+		    (val > 3 ? -1 : (int)val) : 0;
+
+	width = ddi_prop_get_int(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+	    "reg-io-width", -1);
+	if (width < 0)
+		width = asy_get_tty_ulong(asy, "io-width", &val) ?
+		    (val > 4 ? -1 : (int)val) : 1;
+
+	clock = ddi_prop_get_int(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+	    "clock-frequency", 0);
+	if (clock == 0 && asy_get_tty_ulong(asy, "clock-frequency", &val) &&
+	    val <= INT_MAX)
+		clock = (int)val;
+
+	if (shift < 0 || shift > 3 ||
+	    (width != 1 && width != 2 && width != 4) || width > (1 << shift)) {
+		asyerror(asy, CE_WARN, "unsupported register layout: "
+		    "reg-shift %d, reg-io-width %d", shift, width);
+		return (DDI_FAILURE);
+	}
+
+	if (ddi_dev_regsize(devi, regnum, &size) != DDI_SUCCESS ||
+	    size < (8 << shift)) {
+		asyerror(asy, CE_WARN, "register window too small");
+		return (DDI_FAILURE);
+	}
+
+	asy->asy_regshift = shift;
+	asy->asy_regwidth = width;
+	if (clock != 1843200)
+		asy->asy_flags2 |= ASY2_FIXED_BAUD;
+
+	return (DDI_SUCCESS);
+}
+
+static int
 asy_get_io_regnum(dev_info_t *devinfo, struct asycom *asy)
 {
 	switch (asy_get_bus_type(devinfo)) {
@@ -1028,6 +1213,8 @@ asy_get_io_regnum(dev_info_t *devinfo, struct asycom *asy)
 		return (asy_get_io_regnum_isa(devinfo, asy));
 	case ASY_BUS_PCI:
 		return (asy_get_io_regnum_pci(devinfo, asy));
+	case ASY_BUS_MMIO:
+		return (asy_get_io_regnum_mmio(devinfo, asy));
 	default:
 		return (-1);
 	}
@@ -1504,10 +1691,16 @@ asyattach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 	 * will be assigned /dev/term/[0123...] in some rather arbitrary
 	 * fashion.
 	 */
-	for (i = 0; i < num_com_ports; i++) {
-		if (asy->asy_ioaddr == (uint8_t *)(uintptr_t)com_ports[i]) {
-			asy->asy_com_port = i + 1;
-			break;
+	if (asy->asy_flags2 & ASY2_MMIO) {
+		if (asy_mmio_setup(devi, asy, regnum) != DDI_SUCCESS)
+			goto fail;
+	} else {
+		for (i = 0; i < num_com_ports; i++) {
+			if (asy->asy_ioaddr ==
+			    (uint8_t *)(uintptr_t)com_ports[i]) {
+				asy->asy_com_port = i + 1;
+				break;
+			}
 		}
 	}
 
@@ -1519,8 +1712,7 @@ asyattach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 	 * Don't use asy_disable_interrupts() as the mutexes haven't been
 	 * initialized yet.
 	 */
-	ddi_put8(asy->asy_iohandle,
-	    asy->asy_ioaddr + asy_reg_table[ASY_IER].asy_reg_off, 0);
+	asy_raw_put(asy, asy_reg_table[ASY_IER].asy_reg_off, 0);
 
 	/*
 	 * Establish default settings:

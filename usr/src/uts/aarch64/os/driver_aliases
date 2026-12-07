@@ -1,1 +1,4 @@
 asy "pci11c1,480"
+asy "PNP0500"
+asy "PNP0501"
+asy "pci1d0f,8250"

@@ -26,6 +26,7 @@
  * Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
  * Copyright 2026 Oxide Computer Company
  * Copyright 2024 Hans Rosenfeld
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_SYS_ASY_H
@@ -44,6 +45,7 @@ extern "C" {
  */
 #define	ASY_BUS_PCI	(0)
 #define	ASY_BUS_ISA	(1)
+#define	ASY_BUS_MMIO	(2)
 #define	ASY_BUS_UNKNOWN	(-1)
 
 #define	ASY_MINOR_LEN	(40)
@@ -355,7 +357,9 @@ typedef enum {
 
 /* definitions for asy_flags2 field */
 typedef enum {
-	ASY2_NO_LOOPBACK = 1 << 0	/* Device doesn't support loopback */
+	ASY2_NO_LOOPBACK = 1 << 0,	/* Device doesn't support loopback */
+	ASY2_FIXED_BAUD = 1 << 1,	/* Input clock unknown, keep divisor */
+	ASY2_MMIO = 1 << 2		/* Registers are memory-mapped */
 } asy_flags2_t;
 
 /*
@@ -380,6 +384,8 @@ struct asycom {
 	uint_t		asy_fifo_buf;	/* With FIFO = 16, otherwise = 1 */
 	asy_flags2_t	asy_flags2;	/* flags which don't change, no lock */
 	uint8_t		*asy_ioaddr;	/* i/o address of ASY port */
+	uint8_t		asy_regshift;	/* register stride is 1 << this */
+	uint8_t		asy_regwidth;	/* register access size in bytes */
 	struct asyncline *asy_priv;	/* protocol private data -- asyncline */
 	dev_info_t	*asy_dip;	/* dev_info */
 	int		asy_unit;	/* which port */
