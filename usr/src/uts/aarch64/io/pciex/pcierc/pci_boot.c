@@ -24,6 +24,7 @@
  * Copyright 2019 Western Digital Corporation
  * Copyright 2020 OmniOS Community Edition (OmniOSce) Association.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -1667,6 +1668,46 @@ process_devfunc(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
  *	-1	Skip this BAR
  *	 1	Properties have been assigned, reprogramming required
  */
+#define	SPCR_PCI_DO_NOT_DISABLE	0x1
+
+/*
+ * Return whether this memory BAR decodes the SPCR console UART and SPCR asks
+ * that the function not be disabled. The boot console writes to the
+ * firmware-assigned address until consconfig hands over to the driver.
+ */
+static boolean_t
+pci_spcr_console_bar(dev_info_t *rcdip, uchar_t bus, uchar_t dev, uchar_t func,
+    uint64_t base, uint64_t len)
+{
+	dev_info_t *root = ddi_root_node();
+	uint64_t addr;
+
+	if ((ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "spcr-pci-flags", 0) & SPCR_PCI_DO_NOT_DISABLE) == 0 ||
+	    ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "spcr-pci-bdf", -1) != PCI_GETBDF(bus, dev, func) ||
+	    ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "spcr-pci-segment", -1) != ddi_prop_get_int(DDI_DEV_T_ANY, rcdip,
+	    DDI_PROP_DONTPASS, "pci-segment", 0))
+		return (B_FALSE);
+
+	addr = ddi_prop_get_int64(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	    "spcr-base", 0);
+	return (base != 0 && addr >= base && addr - base < len);
+}
+
+static boolean_t
+pci_memlist_covers(const struct memlist *ml, uint64_t base, uint64_t len)
+{
+	for (; ml != NULL; ml = ml->ml_next) {
+		if (base >= ml->ml_address &&
+		    base - ml->ml_address <= ml->ml_size &&
+		    len <= ml->ml_size - (base - ml->ml_address))
+			return (B_TRUE);
+	}
+	return (B_FALSE);
+}
+
 static int
 add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
     config_phase_t op, uchar_t bus, uchar_t dev, uchar_t func, uint_t bar,
@@ -1914,6 +1955,19 @@ add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 				pci_bus_res[bus].pmem_size += len;
 			else
 				pci_bus_res[bus].mem_size += len;
+		} else if (pci_spcr_console_bar(rcdip, bus, dev, func, fbase,
+		    len) && (pci_memlist_covers(*pmem_avail, fbase, len) ||
+		    pci_memlist_covers(*mem_avail, fbase, len))) {
+			if (pci_memlist_covers(*pmem_avail, fbase, len)) {
+				memlist_rsrc_delete(pmem_avail, fbase, len);
+				memlist_rsrc_add(pmem_used, fbase, len);
+			} else {
+				memlist_rsrc_delete(mem_avail, fbase, len);
+				memlist_rsrc_add(mem_used, fbase, len);
+			}
+			dcmn_err(CE_NOTE, MSGHDR "BAR%u MEM KEEP 0x%lx ~ 0x%lx "
+			    "(SPCR console)", ddi_node_name(rcdip), bus, dev,
+			    func, bar, fbase, len);
 		} else {
 			boolean_t pf = B_FALSE, got = B_FALSE;
 			fbase = 0;
