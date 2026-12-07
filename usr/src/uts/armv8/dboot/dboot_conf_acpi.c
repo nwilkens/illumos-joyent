@@ -67,7 +67,7 @@ find_acpi_table(const char *sig)
 {
 	const ACPI_TABLE_XSDT *xsdt;
 	ACPI_TABLE_HEADER *tab;
-	const UINT64 *entries;
+	const uint8_t *entries;
 	UINT64 entry;
 	UINT32 nentries;
 	UINT32 i;
@@ -79,7 +79,7 @@ find_acpi_table(const char *sig)
 	slen = strlen(sig);
 	nentries = (xsdt->Header.Length -
 	    sizeof (xsdt->Header)) / ACPI_XSDT_ENTRY_SIZE;
-	entries = &xsdt->TableOffsetEntry[0];
+	entries = (const uint8_t *)&xsdt->TableOffsetEntry[0];
 	tab = NULL;
 
 	for (i = 0; i < nentries; ++i) {
@@ -88,7 +88,8 @@ find_acpi_table(const char *sig)
 		 * that crop up because we're running without the MMU at this
 		 * point, so the SCTLR.A flag is ignored.
 		 */
-		memcpy(&entry, &entries[i], sizeof (entry));
+		memcpy(&entry, entries + i * ACPI_XSDT_ENTRY_SIZE,
+		    sizeof (entry));
 		if (entry == 0)
 			continue;
 		tab = (ACPI_TABLE_HEADER *)entry;
