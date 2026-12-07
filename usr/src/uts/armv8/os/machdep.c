@@ -29,6 +29,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -751,9 +752,21 @@ static struct boot_syscalls kern_sysp = {
 	.bsvc_reset = sysp_reset,
 };
 
+extern void boot_uart_remap(void);
+
 void
 prom_io_use_kernel(void)
 {
+	/*
+	 * Without a polled console device, such as when the named console tty
+	 * has no device node, stay on the boot console rather than drop output.
+	 */
+	if (cons_polledio == NULL ||
+	    cons_polledio->cons_polledio_putchar == NULL) {
+		boot_uart_remap();
+		return;
+	}
+
 	sysp = &kern_sysp;
 }
 

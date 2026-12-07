@@ -25,6 +25,11 @@
 
 #include "boot_early_uart.h"
 
+#if !defined(_BOOT)
+#include <sys/mman.h>
+#include <sys/smp_impldefs.h>
+#endif
+
 #define	SBSA_UARTDR			0x00
 #define	SBSA_UARTFR			0x18
 #define	SBSA_UARTFR_TXFE		(1 << 7)
@@ -165,6 +170,28 @@ boot_uart_putchar(int c)
 	while (!(boot_uart_readreg32(SBSA_UARTFR) & SBSA_UARTFR_TXFE))
 		boot_uart_yield();
 }
+
+#if !defined(_BOOT)
+/*
+ * dboot maps the UART only in the low identity map, which CPUs other than
+ * the boot CPU do not have. Give it a kernel mapping when the boot console
+ * stays in use after startup.
+ */
+void
+boot_uart_remap(void)
+{
+	static boolean_t remapped = B_FALSE;
+	caddr_t va;
+
+	if (boot_uart_mmio_base == NULL || remapped)
+		return;
+
+	remapped = B_TRUE;
+	va = psm_map_phys((paddr_t)(uintptr_t)boot_uart_mmio_base,
+	    MMU_PAGESIZE, PROT_READ | PROT_WRITE);
+	boot_uart_mmio_base = va;
+}
+#endif
 
 /*
  * Boot services initialisation
