@@ -14,6 +14,7 @@
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2020 RackTop Systems, Inc.
  * Copyright 2023 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -501,10 +502,14 @@ mlxcx_eth_proto_to_string(mlxcx_eth_proto_t p, mlxcx_ext_eth_proto_t ep,
 		(void) strlcat(buf, "200GAUI_4_200GBASE_CR4_KR4|", size);
 	if (ep & MLXCX_EXTPROTO_200GAUI_2_200GBASE_CR2_KR2)
 		(void) strlcat(buf, "200GAUI_2_200GBASE_CR2_KR2|", size);
+	if (ep & MLXCX_EXTPROTO_200GAUI_1_200GBASE_CR1_KR1)
+		(void) strlcat(buf, "200GAUI_1_200GBASE_CR1_KR1|", size);
 	if (ep & MLXCX_EXTPROTO_400GAUI_8_400GBASE_CR8)
 		(void) strlcat(buf, "400GAUI_8_400GBASE_CR8|", size);
 	if (ep & MLXCX_EXTPROTO_400GAUI_4_400GBASE_CR4)
 		(void) strlcat(buf, "400GAUI_4_400GBASE_CR4|", size);
+	if (ep & MLXCX_EXTPROTO_400GAUI_2_400GBASE_CR2_KR2)
+		(void) strlcat(buf, "400GAUI_2_400GBASE_CR2_KR2|", size);
 
 	/* Chop off the trailing '|' */
 	if (strlen(buf) > 0)

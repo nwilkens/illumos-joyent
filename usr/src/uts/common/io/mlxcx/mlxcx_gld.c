@@ -13,6 +13,7 @@
  * Copyright (c) 2021, the University of Queensland
  * Copyright 2020 RackTop Systems, Inc.
  * Copyright 2023 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -135,9 +136,11 @@ mlxcx_speed_to_bits(mlxcx_eth_proto_t proto, mlxcx_ext_eth_proto_t ext_proto)
 		return (100ULL * GBITS);
 	case MLXCX_EXTPROTO_200GAUI_4_200GBASE_CR4_KR4:
 	case MLXCX_EXTPROTO_200GAUI_2_200GBASE_CR2_KR2:
+	case MLXCX_EXTPROTO_200GAUI_1_200GBASE_CR1_KR1:
 		return (200ULL * GBITS);
 	case MLXCX_EXTPROTO_400GAUI_8_400GBASE_CR8:
 	case MLXCX_EXTPROTO_400GAUI_4_400GBASE_CR4:
+	case MLXCX_EXTPROTO_400GAUI_2_400GBASE_CR2_KR2:
 		return (400ULL * GBITS);
 	default:
 		/*
