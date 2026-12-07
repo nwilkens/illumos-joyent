@@ -30,6 +30,7 @@
  */
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -778,8 +779,12 @@ acpidev_resource_walk_consumer(ACPI_RESOURCE *rscp, void *ctxp)
 		int f = 0;
 
 		if (rscp->Data.ExtendedIrq.ProducerConsumer != ACPI_CONSUMER) {
-			ACPIDEV_DEBUG(CE_NOTE, "!acpidev: consumer encountered "
-			    "a PRODUCER resource, ignored.");
+			for (i = 0; i < rscp->Data.ExtendedIrq.InterruptCount;
+			    i++) {
+				cmn_err(CE_CONT, "?acpidev: ignoring producer "
+				    "interrupt 0x%x\n",
+				    rscp->Data.ExtendedIrq.Interrupts[i]);
+			}
 			break;
 		}
 
@@ -1087,6 +1092,11 @@ acpidev_resource_create_interrupts(acpidev_walk_info_t *infop,
 
 	if (ACPI_FAILURE(
 	    acpidev_set_gsiv_interrupts(infop->awi_dip, gi, ngi))) {
+		for (i = 0; i < rhdl->acpidev_irq_count; ++i) {
+			cmn_err(CE_CONT, "?acpidev: %s: cannot encode "
+			    "interrupt 0x%x flags 0x%x\n", infop->awi_name,
+			    gi[i].gi_gsiv, gi[i].gi_flags);
+		}
 		rv = NDI_FAILURE;
 	} else {
 		rv = NDI_SUCCESS;
