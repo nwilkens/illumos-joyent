@@ -426,6 +426,13 @@ elf64_exec(struct preloaded_file *fp)
 	if (fs != NULL && strcmp(fs, "zfs") != 0)
 		zfs_root = false;
 
+	if (fp->f_args == NULL) {
+		const char *args = getenv("boot-args");
+
+		if (args != NULL && (fp->f_args = strdup(args)) == NULL)
+			return (ENOMEM);
+	}
+
 	/*
 	 * If we have fstype set on the command line,
 	 * reset zfs_root if needed.
