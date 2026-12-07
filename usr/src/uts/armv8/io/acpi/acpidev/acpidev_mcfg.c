@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -1060,6 +1061,10 @@ acpidev_process_mcfg(dev_info_t *gdip)
 	mcfg_alloc = (ACPI_MCFG_ALLOCATION *)((uintptr_t)mcfg + sizeof (*mcfg));
 	mcfg_alloc_endp = ((const char *)mcfg) + mcfg->Header.Length;
 
+	cmn_err(CE_CONT, "?acpidev: MCFG OEM '%.6s' table '%.8s' rev %u\n",
+	    mcfg->Header.OemId, mcfg->Header.OemTableId,
+	    mcfg->Header.OemRevision);
+
 	curr = prev = NULL;
 
 	idx = 0;
@@ -1090,6 +1095,11 @@ acpidev_process_mcfg(dev_info_t *gdip)
 			idx++;
 			continue;
 		}
+
+		cmn_err(CE_CONT, "?acpidev: MCFG segment %u buses %u-%u at "
+		    "0x%lx\n", mcfg_alloc->PciSegment,
+		    mcfg_alloc->StartBusNumber, mcfg_alloc->EndBusNumber,
+		    mcfg_alloc->Address);
 
 		curr = kmem_zalloc(sizeof (acpi_root_complex_t), KM_SLEEP);
 		ASSERT3P(curr, !=, NULL);

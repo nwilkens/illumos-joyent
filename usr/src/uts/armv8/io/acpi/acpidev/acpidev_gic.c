@@ -1517,6 +1517,11 @@ acpidev_gic_setup_device_node(dev_info_t **xdipp)
 		case ACPI_MADT_TYPE_GENERIC_MSI_FRAME:
 			gv2m = kmem_zalloc(sizeof (*gv2m), KM_SLEEP);
 			gv2m->gv2m = (ACPI_MADT_GENERIC_MSI_FRAME *)item;
+			cmn_err(CE_CONT, "?acpidev: MSI frame %u at 0x%lx, "
+			    "flags 0x%x, SPI base %u count %u\n",
+			    gv2m->gv2m->MsiFrameId, gv2m->gv2m->BaseAddress,
+			    gv2m->gv2m->Flags, gv2m->gv2m->SpiBase,
+			    gv2m->gv2m->SpiCount);
 			list_insert_tail(&mg.mg_gv2m, gv2m);
 			mg.mg_ngv2m++;
 			break;
@@ -1540,6 +1545,12 @@ acpidev_gic_setup_device_node(dev_info_t **xdipp)
 
 		item = (ACPI_SUBTABLE_HEADER *)((uintptr_t)item + item->Length);
 	}
+
+	cmn_err(CE_CONT, "?acpidev: MADT OEM '%.6s' table '%.8s' rev %u: "
+	    "%u GICC, %u GICR, %u ITS, %u MSI frames\n",
+	    mg.mg_madt->Header.OemId, mg.mg_madt->Header.OemTableId,
+	    mg.mg_madt->Header.OemRevision, mg.mg_ngicc, mg.mg_ngicr,
+	    mg.mg_ngits, mg.mg_ngv2m);
 
 	if (mg.mg_ngicd != 1) {
 		panic("One, and only one, GIC Distributor Interface must exist "
