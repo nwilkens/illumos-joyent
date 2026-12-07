@@ -24,6 +24,7 @@
  * Copyright 2019 Toomas Soome <tsoome@me.com>
  * Copyright 2019 Joyent, Inc.
  * Copyright 2026 Oxide Computer Company
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -493,6 +494,17 @@ wcclose(queue_t *q, int flag, cred_t *crp)
 	return (0);
 }
 
+static void
+wc_boot_console_write(mblk_t *mp)
+{
+	for (; mp != NULL; mp = mp->b_cont) {
+		ssize_t cc = MBLKL(mp);
+
+		if (cc > 0)
+			console_puts((const char *)mp->b_rptr, cc);
+	}
+}
+
 /*
  * Service procedure for upper write queue.
  * We need to have service procedure to make sure the keyboard events
@@ -560,6 +572,13 @@ wcuwsrv(queue_t *q)
 			ptem = wc_get_screen_tem(pvc);
 
 			if (ptem == NULL) {
+				/*
+				 * With no terminal emulator, output for the
+				 * system console goes to the boot console.
+				 */
+				if (pvc->vc_minor == 0 && rconsvp != NULL &&
+				    rconsvp == wsconsvp)
+					wc_boot_console_write(mp);
 				freemsg(mp);
 				continue;
 			}
