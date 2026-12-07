@@ -23,6 +23,7 @@
 # Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2015 Nexenta Systems, Inc. All rights reserved.
 # Copyright 2016 Joyent, Inc.
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 # Make sure that the libraries essential to this stage of booting can be found.
@@ -83,9 +84,21 @@ if [ ! -b "$lofi_devices_path" ]; then
 	fi
 fi
 
-if ! /sbin/mount -F ufs -o ro "$lofi_devices_path" /usr; then
-	echo "could not mount /usr from $lofi_devices_path" >&2
-	exit $SMF_EXIT_ERR_FATAL
+#
+# The mount fails with EBUSY while another process's lookup holds the /usr
+# vnode, which can happen on a multiprocessor during early boot.
+#
+tries=1
+while ! /sbin/mount -F ufs -o ro "$lofi_devices_path" /usr; do
+	if [ $tries -ge 10 ]; then
+		echo "could not mount /usr from $lofi_devices_path" >&2
+		exit $SMF_EXIT_ERR_FATAL
+	fi
+	tries=$((tries + 1))
+	sleep 1
+done
+if [ $tries -gt 1 ]; then
+	echo "fs-root: /usr mounted on attempt $tries" >/dev/console
 fi
 
 #
