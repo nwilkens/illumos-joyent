@@ -513,6 +513,23 @@ efirt_init(void)
 		return;
 	}
 
+	ndesc = efi_mmap_ndesc(mhdr);
+	desc = efi_mmap_start(mhdr);
+	for (int i = 0; i < ndesc;
+	    i++, desc = efi_mmap_next(desc, mhdr->descriptor_size)) {
+		if (!(desc->Attribute & EFI_MEMORY_RUNTIME))
+			continue;
+		/* The EFI identity map covers a 48-bit address space. */
+		if ((desc->PhysicalStart & MMU_PAGEOFFSET) != 0 ||
+		    desc->NumberOfPages > UINT_MAX ||
+		    desc->PhysicalStart > (1ULL << 48) -
+		    mmu_ptob(desc->NumberOfPages)) {
+			cmn_err(CE_WARN, "!EFI RT: bad runtime region at "
+			    "0x%lx", desc->PhysicalStart);
+			return;
+		}
+	}
+
 	/*
 	 * Allocate the top-level page table and identity-map all
 	 * EFI_MEMORY_RUNTIME regions.  Allocated page table pages are
@@ -521,7 +538,6 @@ efirt_init(void)
 	 */
 	efirt_ttbr0 = hat_alloc_min_ttbr0();
 
-	ndesc = efi_mmap_ndesc(mhdr);
 	desc = efi_mmap_start(mhdr);
 
 	for (int i = 0;
