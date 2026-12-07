@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -81,6 +82,7 @@
 #include <vm/hat_aarch64.h>
 #include <vm/hat_pte.h>
 #include <vm/kpm.h>
+#include <sys/memlist.h>
 
 extern uint64_t hat_alloc_min_ttbr0(void);
 extern void hat_add_min_ttbr0(uint64_t ttbr0, uint64_t entry_pa,
@@ -89,11 +91,16 @@ extern void hat_add_min_ttbr0(uint64_t ttbr0, uint64_t entry_pa,
 /*
  * Convert a physical address to a KPM virtual address, preserving
  * the intra-page offset.  hat_kpm_pfn2va returns the VA for the
- * page boundary; we add back the offset within the page.
+ * page boundary; we add back the offset within the page.  Returns NULL
+ * if [pa, pa + len) is not in the kernel physical map.
  */
 static caddr_t
-efirt_pa_to_va(uint64_t pa)
+efirt_pa_to_va(uint64_t pa, size_t len)
 {
+	if (len == 0 || pa + len < pa ||
+	    !address_in_memlist(phys_install, pa, len))
+		return (NULL);
+
 	return ((caddr_t)hat_kpm_pfn2va(mmu_btop(pa)) +
 	    (pa & MMU_PAGEOFFSET));
 }
@@ -224,11 +231,15 @@ efirt_get_rt_supported(EFI_SYSTEM_TABLE64 *systab)
 	count = systab->NumberOfTableEntries;
 	cfg_pa = systab->ConfigurationTable;
 
-	if (count == 0 || cfg_pa == 0) {
+	if (count == 0 || cfg_pa == 0 || count > SIZE_MAX / sizeof (*cfg)) {
 		return (EFI_RT_SUPPORTED_ALL);
 	}
 
-	cfg = (EFI_CONFIGURATION_TABLE64 *)efirt_pa_to_va(cfg_pa);
+	cfg = (EFI_CONFIGURATION_TABLE64 *)efirt_pa_to_va(cfg_pa,
+	    count * sizeof (*cfg));
+	if (cfg == NULL) {
+		return (EFI_RT_SUPPORTED_ALL);
+	}
 
 	for (uint64_t i = 0; i < count; i++) {
 		if (bcmp(&cfg[i].VendorGuid, &rt_prop_guid,
@@ -236,7 +247,11 @@ efirt_get_rt_supported(EFI_SYSTEM_TABLE64 *systab)
 			EFI_RT_PROPERTIES_TABLE	*prop;
 
 			prop = (EFI_RT_PROPERTIES_TABLE *)
-			    efirt_pa_to_va(cfg[i].VendorTable);
+			    efirt_pa_to_va(cfg[i].VendorTable,
+			    sizeof (*prop));
+			if (prop == NULL) {
+				return (EFI_RT_SUPPORTED_ALL);
+			}
 
 			if (prop->Version >=
 			    EFI_RT_PROPERTIES_TABLE_VERSION) {
@@ -446,9 +461,11 @@ efirt_init(void)
 	 * before committing to any resource allocation.  These are
 	 * accessed in-place via KPM from boot scratch memory.
 	 */
-	systab = (EFI_SYSTEM_TABLE64 *)efirt_pa_to_va(systab_pa);
+	systab = (EFI_SYSTEM_TABLE64 *)efirt_pa_to_va(systab_pa,
+	    sizeof (*systab));
 
-	if (systab->Hdr.Signature != EFI_SYSTEM_TABLE_SIGNATURE) {
+	if (systab == NULL ||
+	    systab->Hdr.Signature != EFI_SYSTEM_TABLE_SIGNATURE) {
 		cmn_err(CE_WARN,
 		    "!EFI RT: invalid system table signature");
 		return;
@@ -461,9 +478,9 @@ efirt_init(void)
 	}
 
 	rt = (EFI_RUNTIME_SERVICES64 *)
-	    efirt_pa_to_va(systab->RuntimeServices);
+	    efirt_pa_to_va(systab->RuntimeServices, sizeof (*rt));
 
-	if (rt->Hdr.Signature != EFI_RUNTIME_SERVICES_SIGNATURE) {
+	if (rt == NULL || rt->Hdr.Signature != EFI_RUNTIME_SERVICES_SIGNATURE) {
 		cmn_err(CE_WARN,
 		    "!EFI RT: invalid runtime services signature");
 		return;
@@ -483,7 +500,17 @@ efirt_init(void)
 	 *
 	 * We do not copy the map; it is only needed during init.
 	 */
-	mhdr = (struct efi_map_header *)efirt_pa_to_va(memmap_pa);
+	mhdr = (struct efi_map_header *)efirt_pa_to_va(memmap_pa,
+	    sizeof (*mhdr));
+	if (mhdr == NULL ||
+	    mhdr->descriptor_size < sizeof (EFI_MEMORY_DESCRIPTOR) ||
+	    efi_mmap_ndesc(mhdr) == 0 || efi_mmap_ndesc(mhdr) > INT_MAX ||
+	    mhdr->memory_size > SIZE_MAX - EFI_MAP_HEADER_SIZE ||
+	    efirt_pa_to_va(memmap_pa,
+	    EFI_MAP_HEADER_SIZE + mhdr->memory_size) == NULL) {
+		cmn_err(CE_WARN, "!EFI RT: memory map not in the physical map");
+		return;
+	}
 
 	/*
 	 * Allocate the top-level page table and identity-map all
