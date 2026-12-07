@@ -248,11 +248,15 @@ autoboot(int timeout, char *prompt)
 		/*
 		 * The forth boot word runs set-boot-args, which builds
 		 * boot-args from boot_verbose and the other boot_* variables;
-		 * the arm64 kernel reads only its argument string.
+		 * the arm64 kernel reads only its argument string.  The word
+		 * is in the builtins wordlist.
 		 */
-		if (bf_sys != NULL &&
-		    ficlSystemLookup(bf_sys, "set-boot-args") != NULL)
-			(void) bf_run("set-boot-args");
+		if (bf_sys != NULL) {
+			(void) bf_run("also builtins");
+			if (ficlSystemLookup(bf_sys, "set-boot-args") != NULL)
+				(void) bf_run("set-boot-args");
+			(void) bf_run("previous");
+		}
 #endif
 		argv[0] = "boot";
 		argv[1] = NULL;
