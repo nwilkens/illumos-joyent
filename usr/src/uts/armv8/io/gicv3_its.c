@@ -78,6 +78,9 @@
  * cpu_lock is held by the framework when invoking cpu_setup_func callbacks.
  * The callback acquires its_dev_lock (for migration) then issues commands
  * (acquiring its_cmd_lock).
+ * ENABLE, DISABLE and SETTARGET take cpu_lock themselves before its_dev_lock.
+ * They are called with the handle's ih_rwlock held, so ih_rwlock comes before
+ * cpu_lock, and callers must not hold cpu_lock.
  *
  * syspic_intrs_lock is acquired via syspic_get_state() before add_avintr.
  * It must not be held when calling ITS command functions.
@@ -283,6 +286,8 @@ static int gicv3_its_detach(dev_info_t *, ddi_detach_cmd_t);
 static int gicv3_its_intr_ops(dev_info_t *, dev_info_t *,
     ddi_intr_op_t, ddi_intr_handle_impl_t *, void *);
 static int gicv3_its_cpu_callback(cpu_setup_t, int, void *);
+static processorid_t gicv3_its_pick_migration_cpu(gicv3_its_state_t *,
+    processorid_t);
 
 /*
  * Return B_TRUE if cpuid can be an ITS interrupt target.
@@ -1019,15 +1024,6 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	devid = ds->ds_devid;
 	mutex_exit(&sc->its_dev_lock);
 
-	target_cpu = CPU->cpu_id;
-
-	/*
-	 * If the current CPU cannot be an ITS target (HCC limit),
-	 * fall back to CPU 0 which is always within range.
-	 */
-	if (!gicv3_its_cpu_can_target(sc, target_cpu))
-		target_cpu = 0;
-
 	/* Set ih_vector so av_dispatch_autovect can find the handler */
 	hdlp->ih_vector = lpi;
 
@@ -1055,6 +1051,17 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	}
 	mutex_exit(&syspic_intrs_lock);
 
+	/*
+	 * cpu_lock keeps the target online until the vector is published,
+	 * so gicv3_its_cpu_offline() either sees it or runs before the
+	 * target is chosen.  If the current CPU cannot be an ITS target
+	 * (HCC limit), use the first online CPU that can.
+	 */
+	mutex_enter(&cpu_lock);
+	target_cpu = CPU->cpu_id;
+	if (!gicv3_its_cpu_can_target(sc, target_cpu))
+		target_cpu = gicv3_its_pick_migration_cpu(sc, -1);
+
 	/* Enable LPI in PROPBASER: set priority and enable */
 	sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
 	    GIC_IPL_TO_PRIO16(hdlp->ih_pri), B_TRUE);
@@ -1062,6 +1069,7 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	/* Program ITS translation: EventID -> (LPI, Collection) */
 	if (gicv3_its_do_mapti(sc, devid, eventid, lpi,
 	    (uint16_t)target_cpu, target_cpu) != 0) {
+		mutex_exit(&cpu_lock);
 		sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
 		    GIC_IPL_TO_PRIO16(hdlp->ih_pri), B_FALSE);
 		rem_avintr((void *)hdlp, hdlp->ih_pri,
@@ -1098,6 +1106,7 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	vec->gv_target_cpu = target_cpu;
 	vec->gv_enabled = B_TRUE;
 	mutex_exit(&sc->its_dev_lock);
+	mutex_exit(&cpu_lock);
 
 	return (DDI_SUCCESS);
 }
@@ -1148,8 +1157,10 @@ gicv3_its_disable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	 * gicv3_its_cpu_offline()'s migration scan: once gv_enabled
 	 * is B_FALSE, the offline scan will skip this vector.
 	 * Re-reading gv_target_cpu ensures we DISCARD to the correct
-	 * collection if a concurrent MOVI moved the vector.
+	 * collection if a concurrent MOVI moved the vector.  cpu_lock
+	 * keeps that collection mapped until the DISCARD is done.
 	 */
+	mutex_enter(&cpu_lock);
 	mutex_enter(&sc->its_dev_lock);
 	vec->gv_enabled = B_FALSE;
 	target_cpu = vec->gv_target_cpu;
@@ -1157,6 +1168,7 @@ gicv3_its_disable(gicv3_its_state_t *sc, dev_info_t *rdip,
 
 	/* Remove ITS translation and flush */
 	(void) gicv3_its_do_discard(sc, devid, eventid, target_cpu);
+	mutex_exit(&cpu_lock);
 
 	return (DDI_SUCCESS);
 }
@@ -1171,13 +1183,26 @@ gicv3_its_settarget(gicv3_its_state_t *sc, dev_info_t *rdip,
 	gicits_dev_state_t *ds;
 	gicits_vec_t *vec;
 	processorid_t new_cpu;
+	cpu_t *cp;
 	uint32_t idx;
+	int ret;
 
 	new_cpu = *(processorid_t *)result;
 
 	/* Reject targets beyond the hardware collection limit */
 	if (!gicv3_its_cpu_can_target(sc, new_cpu))
 		return (DDI_EINVAL);
+
+	/*
+	 * cpu_lock keeps the new target online until the MOVI is done and
+	 * orders this against gicv3_its_cpu_offline().
+	 */
+	mutex_enter(&cpu_lock);
+	cp = cpu_get(new_cpu);
+	if (cp == NULL || !cpu_is_online(cp)) {
+		mutex_exit(&cpu_lock);
+		return (DDI_EINVAL);
+	}
 
 	mutex_enter(&sc->its_dev_lock);
 	ds = gicv3_its_find_dev(sc, rdip);
@@ -1187,24 +1212,20 @@ gicv3_its_settarget(gicv3_its_state_t *sc, dev_info_t *rdip,
 	vec = &ds->ds_vecs[idx];
 
 	if (!vec->gv_enabled) {
-		mutex_exit(&sc->its_dev_lock);
-		return (DDI_FAILURE);
-	}
-
-	if (vec->gv_target_cpu == new_cpu) {
-		mutex_exit(&sc->its_dev_lock);
-		return (DDI_SUCCESS);
-	}
-
-	if (gicv3_its_do_movi(sc, ds->ds_devid, vec->gv_eventid,
+		ret = DDI_FAILURE;
+	} else if (vec->gv_target_cpu == new_cpu) {
+		ret = DDI_SUCCESS;
+	} else if (gicv3_its_do_movi(sc, ds->ds_devid, vec->gv_eventid,
 	    vec->gv_target_cpu, new_cpu) != 0) {
-		mutex_exit(&sc->its_dev_lock);
-		return (DDI_FAILURE);
+		ret = DDI_FAILURE;
+	} else {
+		vec->gv_target_cpu = new_cpu;
+		ret = DDI_SUCCESS;
 	}
-
-	vec->gv_target_cpu = new_cpu;
 	mutex_exit(&sc->its_dev_lock);
-	return (DDI_SUCCESS);
+	mutex_exit(&cpu_lock);
+
+	return (ret);
 }
 
 /*
