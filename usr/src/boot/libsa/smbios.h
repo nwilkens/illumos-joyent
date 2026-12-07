@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2015 Rui Paulo <rpaulo@FreeBSD.org>
  * All rights reserved.
+ * Copyright 2026 Edgecast Cloud LLC.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -27,6 +28,7 @@
 #define	_SMBIOS_H_
 
 void	smbios_detect(const caddr_t);
+void	smbios_locate(const caddr_t);
 int	smbios_match(const char *, const char *, const char *);
 
 #endif /* _SMBIOS_H_ */

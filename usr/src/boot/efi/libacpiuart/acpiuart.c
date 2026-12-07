@@ -912,9 +912,7 @@ acpiuart_parse_spcr(const ACPI_TABLE_SPCR_V4 *tab, spcr_data_t *spcr)
 
 /*
  * Some firmware describes its 16550 console only in the SPCR. Add that
- * UART when the namespace walk found nothing at its address, but only on
- * machines without a framebuffer: the DGX Spark's SPCR names a 16550 that
- * is not its console.
+ * UART when the namespace walk found nothing at its address.
  */
 static void
 acpiuart_add_spcr_uart(const spcr_data_t *spcr)

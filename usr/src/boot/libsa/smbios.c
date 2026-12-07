@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2005-2009 Jung-uk Kim <jkim@FreeBSD.org>
  * All rights reserved.
+ * Copyright 2026 Edgecast Cloud LLC.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -492,6 +493,16 @@ smbios_detect(const caddr_t addr)
 		sprintf(buf, "%u", smbios.populated_sockets);
 		setenv("smbios.socket.populated", buf, 1);
 	}
+}
+
+/*
+ * Find the tables at addr so that smbios_match() works before
+ * smbios_detect() has run.
+ */
+void
+smbios_locate(const caddr_t addr)
+{
+	(void) smbios_probe(addr);
 }
 
 static int

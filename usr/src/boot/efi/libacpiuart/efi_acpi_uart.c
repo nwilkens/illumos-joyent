@@ -23,25 +23,27 @@
 #include <efi.h>
 #include <efilib.h>
 #include <Guid/Acpi.h>
-#include <Protocol/GraphicsOutput.h>
+#include <Guid/SmBios.h>
 #include <stdbool.h>
+#include <smbios.h>
 
 #include <acpi_efi.h>
 
 extern void acpiuart_discover_uarts(bool);
 
+/*
+ * The DGX Spark's SPCR names a 16550 that is not its console.
+ */
 static bool
-efi_have_gop(void)
+efi_spcr_uart_usable(void)
 {
-	EFI_HANDLE *hlist;
-	uint_t nhandles;
+	caddr_t ptr;
 
-	if (EFI_ERROR(efi_get_protocol_handles(&gEfiGraphicsOutputProtocolGuid,
-	    &nhandles, &hlist)))
-		return (false);
+	if ((ptr = efi_get_table(&gEfiSmbios3TableGuid)) == NULL)
+		ptr = efi_get_table(&gEfiSmbiosTableGuid);
+	smbios_locate(ptr);
 
-	free(hlist);
-	return (nhandles > 0);
+	return (!smbios_match(NULL, "NVIDIA", "NVIDIA_DGX_Spark"));
 }
 
 void
@@ -51,7 +53,7 @@ acpiuart_ini(void)
 		return;
 
 	if (acpi_efi_init())
-		acpiuart_discover_uarts(!efi_have_gop());
+		acpiuart_discover_uarts(efi_spcr_uart_usable());
 
 	acpi_efi_fini();
 }
