@@ -11,6 +11,7 @@
 
 #
 # Copyright 2025 Michael van der Westhuizen
+# Copyright 2026 Edgecast Cloud LLC.
 #
 
 include $(SRC)/boot/Makefile.master
@@ -18,7 +19,7 @@ include $(SRC)/boot/Makefile.inc
 
 install:
 
-SRCS += efi_mmio_uart.c mmio_uart.c pl011.c
+SRCS += efi_mmio_uart.c mmio_uart.c ns16550.c pl011.c
 OBJS=	$(SRCS:%.c=%.o)
 
 CPPFLAGS += -I.

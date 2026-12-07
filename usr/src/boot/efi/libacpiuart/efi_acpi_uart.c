@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -22,10 +23,26 @@
 #include <efi.h>
 #include <efilib.h>
 #include <Guid/Acpi.h>
+#include <Protocol/GraphicsOutput.h>
+#include <stdbool.h>
 
 #include <acpi_efi.h>
 
-extern void acpiuart_discover_uarts(void);
+extern void acpiuart_discover_uarts(bool);
+
+static bool
+efi_have_gop(void)
+{
+	EFI_HANDLE *hlist;
+	uint_t nhandles;
+
+	if (EFI_ERROR(efi_get_protocol_handles(&gEfiGraphicsOutputProtocolGuid,
+	    &nhandles, &hlist)))
+		return (false);
+
+	free(hlist);
+	return (nhandles > 0);
+}
 
 void
 acpiuart_ini(void)
@@ -34,7 +51,7 @@ acpiuart_ini(void)
 		return;
 
 	if (acpi_efi_init())
-		acpiuart_discover_uarts();
+		acpiuart_discover_uarts(!efi_have_gop());
 
 	acpi_efi_fini();
 }

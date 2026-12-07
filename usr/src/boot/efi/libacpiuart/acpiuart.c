@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -32,6 +33,7 @@
 #include <acpi_efi.h>
 #include <mmio_uart.h>
 #include <pl011.h>
+#include <ns16550.h>
 #include <bootstrap.h>
 #include <limits.h>
 #include <stdio.h>
@@ -68,6 +70,10 @@ typedef struct
 	/* NamespaceString[] */
 } ACPI_TABLE_SPCR_V4;
 
+#ifndef ACPI_DBG2_16550_WITH_GAS
+#define	ACPI_DBG2_16550_WITH_GAS	0x0012
+#endif
+
 typedef struct {
 	char			sd_acpi_name[128];
 	uint64_t		sd_addr;
@@ -80,7 +86,17 @@ typedef struct {
 	mmio_uart_stop_bits_t	sd_stop_bits;
 	bool			sd_ignore_cd;
 	bool			sd_rtsdtr_off;
+	uint8_t			sd_reg_shift;
+	uint8_t			sd_reg_width;
+	uint8_t			sd_iftype;
+	uint8_t			sd_access_width;
+	uint8_t			sd_bit_width;
 } spcr_data_t;
+
+typedef struct {
+	uint64_t		ar_addr;
+	uint64_t		ar_addr_len;
+} acpi_uart_res_t;
 
 typedef struct {
 	char			*uad_hid;
@@ -112,6 +128,16 @@ static acpi_uart_match_t acpi_uart_match[] = {
 		.aum_hid_len = 9,	/* includes NUL */
 		.aum_type = MMIO_UART_TYPE_PL011
 	},
+	{
+		.aum_hid = "PNP0500",
+		.aum_hid_len = 8,	/* includes NUL */
+		.aum_type = MMIO_UART_TYPE_NS16550
+	},
+	{
+		.aum_hid = "PNP0501",
+		.aum_hid_len = 8,	/* includes NUL */
+		.aum_type = MMIO_UART_TYPE_NS16550
+	},
 };
 static size_t num_acpi_uart_match =
     sizeof (acpi_uart_match) / sizeof (acpi_uart_match[0]);
@@ -121,6 +147,9 @@ static size_t num_mmio_uart;
 
 static pl011_info_t pl011_info[MAX_UARTS];
 static size_t num_pl011_info;
+
+static ns16550_info_t ns16550_info[MAX_UARTS];
+static size_t num_ns16550_info;
 
 static uart_aux_data_t uart_aux_data[MAX_UARTS];
 static size_t num_uart_aux_data;
@@ -155,50 +184,50 @@ acpiuart_node_is_compatible_uart(const char *name, size_t len,
 }
 
 static ACPI_STATUS
-armh0011_set_memory32(pl011_info_t *pl011, ACPI_RESOURCE *rp)
+uart_set_memory32(acpi_uart_res_t *res, ACPI_RESOURCE *rp)
 {
-	if (pl011 == NULL || rp == NULL)
+	if (res == NULL || rp == NULL)
 		return (AE_ERROR);
 	if (rp->Type != ACPI_RESOURCE_TYPE_MEMORY32)
 		return (AE_ERROR);
-	if (pl011->pl_addr != 0 && pl011->pl_addr_len != 0)
+	if (res->ar_addr != 0 && res->ar_addr_len != 0)
 		return (AE_SUPPORT);
 	if (rp->Data.Memory32.WriteProtect != ACPI_READ_WRITE_MEMORY)
 		return (AE_OK);
 	if (rp->Data.Memory32.AddressLength == 0)
 		return (AE_OK);
 
-	pl011->pl_addr = rp->Data.Memory32.Minimum;
-	pl011->pl_addr_len = rp->Data.Memory32.AddressLength;
+	res->ar_addr = rp->Data.Memory32.Minimum;
+	res->ar_addr_len = rp->Data.Memory32.AddressLength;
 	return (AE_OK);
 }
 
 static ACPI_STATUS
-armh0011_set_fixed_memory32(pl011_info_t *pl011, ACPI_RESOURCE *rp)
+uart_set_fixed_memory32(acpi_uart_res_t *res, ACPI_RESOURCE *rp)
 {
-	if (pl011 == NULL || rp == NULL)
+	if (res == NULL || rp == NULL)
 		return (AE_ERROR);
 	if (rp->Type != ACPI_RESOURCE_TYPE_FIXED_MEMORY32)
 		return (AE_ERROR);
-	if (pl011->pl_addr != 0 && pl011->pl_addr_len != 0)
+	if (res->ar_addr != 0 && res->ar_addr_len != 0)
 		return (AE_SUPPORT);
 	if (rp->Data.FixedMemory32.WriteProtect != ACPI_READ_WRITE_MEMORY)
 		return (AE_OK);
 	if (rp->Data.FixedMemory32.AddressLength == 0)
 		return (AE_OK);
 
-	pl011->pl_addr = rp->Data.FixedMemory32.Address;
-	pl011->pl_addr_len = rp->Data.FixedMemory32.AddressLength;
+	res->ar_addr = rp->Data.FixedMemory32.Address;
+	res->ar_addr_len = rp->Data.FixedMemory32.AddressLength;
 	return (AE_OK);
 }
 
 static ACPI_STATUS
-armh0011_set_addressx(pl011_info_t *pl011, ACPI_RESOURCE *rp)
+uart_set_addressx(acpi_uart_res_t *res, ACPI_RESOURCE *rp)
 {
 	ACPI_RESOURCE_ADDRESS64 addr64;
 	ACPI_STATUS st;
 
-	if (pl011 == NULL || rp == NULL)
+	if (res == NULL || rp == NULL)
 		return (AE_ERROR);
 
 	if (rp->Type != ACPI_RESOURCE_TYPE_ADDRESS16 &&
@@ -216,15 +245,15 @@ armh0011_set_addressx(pl011_info_t *pl011, ACPI_RESOURCE *rp)
 	if (addr64.Address.AddressLength == 0)
 		return (AE_OK);
 
-	pl011->pl_addr = addr64.Address.Minimum;
-	pl011->pl_addr_len = addr64.Address.AddressLength;
+	res->ar_addr = addr64.Address.Minimum;
+	res->ar_addr_len = addr64.Address.AddressLength;
 	return (AE_OK);
 }
 
 static ACPI_STATUS
-armh0011_set_extaddress64(pl011_info_t *pl011, ACPI_RESOURCE *rp)
+uart_set_extaddress64(acpi_uart_res_t *res, ACPI_RESOURCE *rp)
 {
-	if (pl011 == NULL || rp == NULL)
+	if (res == NULL || rp == NULL)
 		return (AE_ERROR);
 
 	if (rp->Type != ACPI_RESOURCE_TYPE_EXTENDED_ADDRESS64)
@@ -233,31 +262,31 @@ armh0011_set_extaddress64(pl011_info_t *pl011, ACPI_RESOURCE *rp)
 	if (rp->Data.ExtAddress64.Address.AddressLength == 0)
 		return (AE_OK);
 
-	pl011->pl_addr = rp->Data.ExtAddress64.Address.Minimum;
-	pl011->pl_addr_len = rp->Data.ExtAddress64.Address.AddressLength;
+	res->ar_addr = rp->Data.ExtAddress64.Address.Minimum;
+	res->ar_addr_len = rp->Data.ExtAddress64.Address.AddressLength;
 	return (AE_OK);
 }
 
 static ACPI_STATUS
-armh0011_crs_cb(ACPI_RESOURCE *rp, void *context)
+uart_crs_cb(ACPI_RESOURCE *rp, void *context)
 {
 	ACPI_STATUS status = AE_OK;
-	pl011_info_t *pl011 = context;
+	acpi_uart_res_t *res = context;
 
 	switch (rp->Type) {
 	case ACPI_RESOURCE_TYPE_MEMORY32:
-		status = armh0011_set_memory32(pl011, rp);
+		status = uart_set_memory32(res, rp);
 		break;
 	case ACPI_RESOURCE_TYPE_FIXED_MEMORY32:
-		status = armh0011_set_fixed_memory32(pl011, rp);
+		status = uart_set_fixed_memory32(res, rp);
 		break;
 	case ACPI_RESOURCE_TYPE_ADDRESS16:	/* fallthrough */
 	case ACPI_RESOURCE_TYPE_ADDRESS32:	/* fallthrough */
 	case ACPI_RESOURCE_TYPE_ADDRESS64:
-		status = armh0011_set_addressx(pl011, rp);
+		status = uart_set_addressx(res, rp);
 		break;
 	case ACPI_RESOURCE_TYPE_EXTENDED_ADDRESS64:
-		status = armh0011_set_extaddress64(pl011, rp);
+		status = uart_set_extaddress64(res, rp);
 		break;
 	default:
 		break;
@@ -313,23 +342,66 @@ acpi_node_status_ok(ACPI_HANDLE handle)
 	return (false);
 }
 
+/*
+ * Look up an integer device property in a _DSD package.
+ */
+static bool
+dsd_get_int(const ACPI_OBJECT *dsd_pkg, const char *prop, uint64_t *valp)
+{
+	uint32_t i;
+
+	for (i = 0; i < dsd_pkg->Package.Count; i++) {
+		const ACPI_OBJECT *pkg;
+		const ACPI_OBJECT *name;
+		const ACPI_OBJECT *val;
+
+		pkg = &dsd_pkg->Package.Elements[i];
+		if (pkg->Type != ACPI_TYPE_PACKAGE ||
+		    pkg->Package.Count != 2)
+			continue;
+
+		name = &pkg->Package.Elements[0];
+		val = &pkg->Package.Elements[1];
+
+		if (name->Type != ACPI_TYPE_STRING ||
+		    val->Type != ACPI_TYPE_INTEGER)
+			continue;
+
+		if (strcmp(prop, name->String.Pointer) != 0)
+			continue;
+
+		*valp = val->Integer.Value;
+		return (true);
+	}
+
+	return (false);
+}
+
 static ACPI_STATUS
-process_armh0011(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
+process_uart(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
     spcr_data_t *spcr, mmio_uart_type_t uart_type)
 {
 	ACPI_STATUS status;
 	ACPI_BUFFER buf;
 	ACPI_BUFFER dsd_buf;
-	pl011_info_t *pl011;
+	acpi_uart_res_t res = { 0 };
+	pl011_info_t *pl011 = NULL;
+	ns16550_info_t *ns = NULL;
 	mmio_uart_t *uart;
 	uart_aux_data_t *aux;
 	char devpath[128] = {0};
 	char devname[128] = {0};
+	uint64_t frequency = 0;
+	uint64_t reg_shift = 0;
+	uint64_t reg_width = 1;
+	bool dsd_shift = false;
+	bool dsd_width = false;
+	bool is_spcr;
 	size_t n;
 	size_t i;
 
 	if (num_mmio_uart >= MAX_UARTS || num_pl011_info >= MAX_UARTS ||
-	    num_uart_aux_data >= MAX_UARTS)
+	    num_ns16550_info >= MAX_UARTS || num_uart_aux_data >= MAX_UARTS)
 		return (AE_CTRL_TERMINATE);
 
 	if (obj->Type != ACPI_TYPE_DEVICE)
@@ -352,21 +424,19 @@ process_armh0011(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
 		return (status);
 	devname[buf.Length] = '\0';
 
-	pl011 = &pl011_info[num_pl011_info];
-	memset(pl011, 0, sizeof (*pl011));
-
 	/*
 	 * Use the _CSR method to get the address and size.
 	 */
-	status = AcpiWalkResources(handle, "_CRS", armh0011_crs_cb, pl011);
+	status = AcpiWalkResources(handle, "_CRS", uart_crs_cb, &res);
 	if (ACPI_FAILURE(status))
 		return (status);
 
-	if (pl011->pl_addr == 0 || pl011->pl_addr_len == 0)
+	if (res.ar_addr == 0 || res.ar_addr_len == 0)
 		return (AE_SUPPORT);
 
 	/*
-	 * Use _DSD to get the clock frequency when available.
+	 * Use _DSD to get the clock frequency and, for a 16550, the register
+	 * layout when available.
 	 */
 	dsd_buf.Length = ACPI_ALLOCATE_BUFFER;
 	dsd_buf.Pointer = NULL;
@@ -376,40 +446,25 @@ process_armh0011(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
 		const ACPI_OBJECT	*dsd;
 		const ACPI_OBJECT	*guid;
 		const ACPI_OBJECT	*dsd_pkg;
+		uint64_t		val;
 
 		dsd = dsd_buf.Pointer;
-		guid = &dsd->Package.Elements[0];
-		dsd_pkg = &dsd->Package.Elements[1];
+		if (dsd->Package.Count >= 2) {
+			guid = &dsd->Package.Elements[0];
+			dsd_pkg = &dsd->Package.Elements[1];
 
-		if (is_good_dsd(guid, dsd_pkg)) {
-			int i;
-
-			for (i = 0; i < dsd_pkg->Package.Count; i ++) {
-				ACPI_OBJECT *pkg;
-				ACPI_OBJECT *name;
-				ACPI_OBJECT *val;
-
-				pkg = &dsd_pkg->Package.Elements[i];
-				if (pkg->Type != ACPI_TYPE_PACKAGE ||
-				    pkg->Package.Count != 2)
-					continue;
-
-				name = &pkg->Package.Elements[0];
-				val = &pkg->Package.Elements[1];
-
-				if (name->Type != ACPI_TYPE_STRING ||
-				    val->Type != ACPI_TYPE_INTEGER)
-					continue;
-
-				if (strncmp("clock-frequency",
-				    name->String.Pointer,
-				    name->String.Length) != 0)
-					continue;
-
-				if (val->Integer.Value) {
-					pl011->pl_frequency =
-					    val->Integer.Value;
-					break;
+			if (is_good_dsd(guid, dsd_pkg)) {
+				if (dsd_get_int(dsd_pkg, "clock-frequency",
+				    &val))
+					frequency = val;
+				if (dsd_get_int(dsd_pkg, "reg-shift", &val)) {
+					reg_shift = val;
+					dsd_shift = true;
+				}
+				if (dsd_get_int(dsd_pkg, "reg-io-width",
+				    &val)) {
+					reg_width = val;
+					dsd_width = true;
 				}
 			}
 		}
@@ -417,15 +472,62 @@ process_armh0011(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
 		AcpiOsFree(dsd_buf.Pointer);
 	}
 
-	pl011->pl_variant = uart_type;
+	/*
+	 * v4 SPCR lets us match on the namespace name, but earlier
+	 * versions don't have that information, so we match the
+	 * MMIO base address as well.
+	 */
+	is_spcr = (strcmp(devpath, spcr->sd_acpi_name) == 0) ||
+	    (res.ar_addr == spcr->sd_addr);
+
+	if (is_spcr) {
+		if (frequency == 0)
+			frequency = spcr->sd_frequency;
+		if (spcr->sd_type == MMIO_UART_TYPE_NS16550) {
+			if (!dsd_shift)
+				reg_shift = spcr->sd_reg_shift;
+			if (!dsd_width)
+				reg_width = spcr->sd_reg_width;
+		}
+	}
+
 	uart = &mmio_uart[num_mmio_uart];
 	memset(uart, 0, sizeof (*uart));
 
+	switch (uart_type) {
+	case MMIO_UART_TYPE_PL011:	/* fallthrough */
+	case MMIO_UART_TYPE_ARM_GENERIC:
+		pl011 = &pl011_info[num_pl011_info];
+		memset(pl011, 0, sizeof (*pl011));
+		pl011->pl_addr = res.ar_addr;
+		pl011->pl_addr_len = res.ar_addr_len;
+		pl011->pl_frequency = frequency;
+		pl011->pl_variant = uart_type;
+		uart->mu_ctx = pl011;
+		uart->mu_ops = &mmio_uart_pl011_ops;
+		break;
+	case MMIO_UART_TYPE_NS16550:
+		if (reg_shift > 3 ||
+		    (reg_width != 1 && reg_width != 2 && reg_width != 4) ||
+		    reg_width > (1U << reg_shift))
+			return (AE_SUPPORT);
+		ns = &ns16550_info[num_ns16550_info];
+		memset(ns, 0, sizeof (*ns));
+		ns->ns_addr = res.ar_addr;
+		ns->ns_addr_len = res.ar_addr_len;
+		ns->ns_frequency = frequency;
+		ns->ns_reg_shift = reg_shift;
+		ns->ns_reg_width = reg_width;
+		uart->mu_ctx = ns;
+		uart->mu_ops = &mmio_uart_ns16550_ops;
+		break;
+	default:
+		return (AE_SUPPORT);
+	}
+
 	uart->mu_flags = 0;
-	uart->mu_base = pl011->pl_addr;
+	uart->mu_base = res.ar_addr;
 	uart->mu_type = uart_type;
-	uart->mu_ctx = pl011;
-	uart->mu_ops = &mmio_uart_pl011_ops;
 
 	uart->mu_speed = MMIO_UART_DEFAULT_COMSPEED;
 	uart->mu_data_bits = MMIO_UART_DATA_BITS_8;
@@ -435,19 +537,11 @@ process_armh0011(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
 	uart->mu_rtsdtr_off = false;
 
 	/*
-	 * v4 SPCR lets us match on the namespace name, but earlier
-	 * versions don't have that information, so we match the
-	 * MMIO base address as well.
-	 *
 	 * When we are SPCR-configured we set ourselves as the stdout,
 	 * note that we've been configured by firmware and mark the
 	 * configuration as locked.
 	 */
-	if ((strcmp(devpath, spcr->sd_acpi_name) == 0) ||
-	    (pl011->pl_addr == spcr->sd_addr)) {
-		if (pl011->pl_frequency == 0 && spcr->sd_frequency != 0)
-			pl011->pl_frequency = spcr->sd_frequency;
-
+	if (is_spcr) {
 		uart->mu_flags |= MMIO_UART_STDOUT;
 
 		uart->mu_speed = spcr->sd_speed;
@@ -554,7 +648,10 @@ process_armh0011(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
 
 	uart->mu_flags |= MMIO_UART_VALID;
 	num_mmio_uart++;
-	num_pl011_info++;
+	if (pl011 != NULL)
+		num_pl011_info++;
+	if (ns != NULL)
+		num_ns16550_info++;
 	num_uart_aux_data++;
 	return (AE_OK);
 }
@@ -607,8 +704,9 @@ acpiuart_device_callback(ACPI_HANDLE handle, UINT32 level,
 	 */
 	switch (uart_type) {
 	case MMIO_UART_TYPE_PL011:	/* fallthrough */
-	case MMIO_UART_TYPE_ARM_GENERIC:
-		process_armh0011(handle, obj, spcr, uart_type);
+	case MMIO_UART_TYPE_ARM_GENERIC:	/* fallthrough */
+	case MMIO_UART_TYPE_NS16550:
+		process_uart(handle, obj, spcr, uart_type);
 		break;
 	default:
 		break;
@@ -616,6 +714,55 @@ acpiuart_device_callback(ACPI_HANDLE handle, UINT32 level,
 
 	AcpiOsFree(obj);
 	return (AE_OK);
+}
+
+/*
+ * As FreeBSD does, a 16550's access width comes from the GAS access size
+ * and its register stride from the GAS register bit width.
+ */
+static bool
+acpiuart_spcr_16550_layout(const ACPI_TABLE_SPCR_V4 *tab, spcr_data_t *spcr)
+{
+	const ACPI_GENERIC_ADDRESS *gas = &tab->SerialPort;
+	uint8_t width;
+	uint8_t shift;
+
+	switch (gas->AccessWidth) {
+	case 0:		/* undefined */
+	case 1:
+		width = 1;
+		break;
+	case 2:
+		width = 2;
+		break;
+	case 3:
+		width = 4;
+		break;
+	default:
+		return (false);
+	}
+
+	switch (gas->BitWidth) {
+	case 0:
+	case 8:
+		shift = 0;
+		break;
+	case 16:
+		shift = 1;
+		break;
+	case 32:
+		shift = 2;
+		break;
+	default:
+		return (false);
+	}
+
+	if ((1U << shift) < width)
+		return (false);
+
+	spcr->sd_reg_width = width;
+	spcr->sd_reg_shift = shift;
+	return (true);
 }
 
 static void
@@ -634,6 +781,11 @@ acpiuart_parse_spcr(const ACPI_TABLE_SPCR_V4 *tab, spcr_data_t *spcr)
 	case ACPI_DBG2_ARM_SBSA_GENERIC:
 		spcr->sd_type = MMIO_UART_TYPE_ARM_GENERIC;
 		break;
+	case ACPI_DBG2_16550_COMPATIBLE:	/* fallthrough */
+	case ACPI_DBG2_16550_SUBSET:		/* fallthrough */
+	case ACPI_DBG2_16550_WITH_GAS:
+		spcr->sd_type = MMIO_UART_TYPE_NS16550;
+		break;
 	default:
 		return;
 	}
@@ -642,27 +794,40 @@ acpiuart_parse_spcr(const ACPI_TABLE_SPCR_V4 *tab, spcr_data_t *spcr)
 	spcr->sd_acpi_name[1] = '\0';
 
 	if (tab->Header.Revision >= 4 &&
-	    tab->NamepathOffset != 0 && tab->NamepathLength >= 2) {
+	    tab->NamepathOffset >= sizeof (ACPI_TABLE_HEADER) &&
+	    tab->NamepathLength >= 2 &&
+	    (uint32_t)tab->NamepathOffset + tab->NamepathLength <=
+	    tab->Header.Length) {
 		const char *nsstr = ((const char *)tab) + tab->NamepathOffset;
+		size_t len = tab->NamepathLength;
+
+		if (len > sizeof (spcr->sd_acpi_name) - 1)
+			len = sizeof (spcr->sd_acpi_name) - 1;
 		if (nsstr[0] != '\0') {
-			strncpy(spcr->sd_acpi_name, nsstr,
-			    sizeof (spcr->sd_acpi_name) - 1);
-			spcr->sd_acpi_name[
-			    sizeof (spcr->sd_acpi_name) - 1] = '\0';
+			strncpy(spcr->sd_acpi_name, nsstr, len);
+			spcr->sd_acpi_name[len] = '\0';
 		}
 	}
 
-	/*
-	 * We are quite picky about the UART register layout that we will
-	 * accept. This covers the usual case on Arm platforms, but we
-	 * might need to make things more complictated if we run across
-	 * weird hardware in the wild.
-	 */
-	if (tab->SerialPort.SpaceId != 0x0 ||	/* system memory space */
-	    tab->SerialPort.BitOffset != 0 ||	/* bit offset of the register */
-	    tab->SerialPort.BitWidth != 32 ||	/* size of the register */
-	    tab->SerialPort.AccessWidth != 3 ||	/* dword access */
-	    tab->SerialPort.Address == 0) {	/* must have an address */
+	spcr->sd_iftype = tab->InterfaceType;
+	spcr->sd_access_width = tab->SerialPort.AccessWidth;
+	spcr->sd_bit_width = tab->SerialPort.BitWidth;
+
+	if (tab->SerialPort.SpaceId != ACPI_ADR_SPACE_SYSTEM_MEMORY ||
+	    tab->SerialPort.BitOffset != 0 ||
+	    tab->SerialPort.Address == 0) {
+		return;
+	}
+
+	if (spcr->sd_type == MMIO_UART_TYPE_NS16550) {
+		if (!acpiuart_spcr_16550_layout(tab, spcr))
+			return;
+	} else if (tab->SerialPort.BitWidth != 32 ||
+	    tab->SerialPort.AccessWidth != 3) {
+		/*
+		 * We are quite picky about the PL011 register layout that we
+		 * will accept. This covers the usual case on Arm platforms.
+		 */
 		return;
 	}
 
@@ -738,8 +903,79 @@ acpiuart_parse_spcr(const ACPI_TABLE_SPCR_V4 *tab, spcr_data_t *spcr)
 	}
 
 	/* pl011 is a 4k frame, generic is close enough */
-	spcr->sd_addr_size = 0x1000;
+	if (spcr->sd_type == MMIO_UART_TYPE_NS16550)
+		spcr->sd_addr_size = 8 << spcr->sd_reg_shift;
+	else
+		spcr->sd_addr_size = 0x1000;
 	spcr->sd_addr = tab->SerialPort.Address;
+}
+
+/*
+ * Some firmware describes its 16550 console only in the SPCR. Add that
+ * UART when the namespace walk found nothing at its address, but only on
+ * machines without a framebuffer: the DGX Spark's SPCR names a 16550 that
+ * is not its console.
+ */
+static void
+acpiuart_add_spcr_uart(const spcr_data_t *spcr)
+{
+	ns16550_info_t *ns;
+	mmio_uart_t *uart;
+	uart_aux_data_t *aux;
+	size_t i;
+
+	if (spcr->sd_type != MMIO_UART_TYPE_NS16550 || spcr->sd_addr == 0)
+		return;
+
+	for (i = 0; i < num_mmio_uart; i++) {
+		if (mmio_uart[i].mu_base == spcr->sd_addr)
+			return;
+	}
+
+	if (num_mmio_uart >= MAX_UARTS || num_ns16550_info >= MAX_UARTS ||
+	    num_uart_aux_data >= MAX_UARTS)
+		return;
+
+	ns = &ns16550_info[num_ns16550_info];
+	memset(ns, 0, sizeof (*ns));
+	ns->ns_addr = spcr->sd_addr;
+	ns->ns_addr_len = spcr->sd_addr_size;
+	ns->ns_frequency = spcr->sd_frequency;
+	ns->ns_reg_shift = spcr->sd_reg_shift;
+	ns->ns_reg_width = spcr->sd_reg_width;
+
+	uart = &mmio_uart[num_mmio_uart];
+	memset(uart, 0, sizeof (*uart));
+	uart->mu_base = spcr->sd_addr;
+	uart->mu_type = MMIO_UART_TYPE_NS16550;
+	uart->mu_ctx = ns;
+	uart->mu_ops = &mmio_uart_ns16550_ops;
+	uart->mu_speed = spcr->sd_speed;
+	uart->mu_data_bits = spcr->sd_data_bits;
+	uart->mu_parity = spcr->sd_parity;
+	uart->mu_stop_bits = spcr->sd_stop_bits;
+	uart->mu_ignore_cd = spcr->sd_ignore_cd;
+	uart->mu_rtsdtr_off = spcr->sd_rtsdtr_off;
+	uart->mu_flags = MMIO_UART_STDOUT | MMIO_UART_CONFIG_FW_SPECIFIED |
+	    MMIO_UART_CONFIG_LOCKED;
+	uart->mu_serial_idx = 0xFFFFFFFF;
+
+	if ((uart->mu_fwpath = strdup("SPCR")) == NULL)
+		return;
+	if ((uart->mu_fwname = strdup("SPCR")) == NULL) {
+		free(uart->mu_fwpath);
+		return;
+	}
+
+	aux = &uart_aux_data[num_uart_aux_data];
+	memset(aux, 0, sizeof (*aux));
+	aux->uad_uid = 0xFFFFFFFF;
+	aux->uad_name_idx = 0xFFFFFFFF;
+
+	uart->mu_flags |= MMIO_UART_VALID;
+	num_mmio_uart++;
+	num_ns16550_info++;
+	num_uart_aux_data++;
 }
 
 static bool
@@ -841,7 +1077,7 @@ acpiuart_renumber_uarts(void)
 }
 
 void
-acpiuart_discover_uarts(void)
+acpiuart_discover_uarts(bool spcr_only)
 {
 	ACPI_STATUS status;
 	ACPI_HANDLE sysbus_hdl;
@@ -869,6 +1105,25 @@ acpiuart_discover_uarts(void)
 	    acpiuart_device_callback, NULL, &spcr, NULL);
 	if (ACPI_FAILURE(status))
 		return;
+
+	if (spcr_only)
+		acpiuart_add_spcr_uart(&spcr);
+
+	for (idx = 0; idx < num_mmio_uart; ++idx) {
+		if (mmio_uart[idx].mu_type == MMIO_UART_TYPE_NS16550 &&
+		    (mmio_uart[idx].mu_flags & MMIO_UART_STDOUT)) {
+			mmio_uart_puts("acpiuart: SPCR 16550 type 0x");
+			mmio_uart_putn(spcr.sd_iftype, 16);
+			mmio_uart_puts(" at 0x");
+			mmio_uart_putn(spcr.sd_addr, 16);
+			mmio_uart_puts(", access width ");
+			mmio_uart_putn(spcr.sd_access_width, 10);
+			mmio_uart_puts(", bit width ");
+			mmio_uart_putn(spcr.sd_bit_width, 10);
+			mmio_uart_puts("\n");
+			break;
+		}
+	}
 
 	if (num_mmio_uart == 0) {
 		mmio_uart_puts("WARNING: acpiuart: no compatible MMIO UARTs\n");

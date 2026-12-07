@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -29,6 +30,7 @@
  */
 
 #include "mmio_uart.h"
+#include "ns16550.h"
 #include <stand.h>
 #include <bootstrap.h>
 
@@ -452,6 +454,21 @@ mmio_uart_probe(struct console *cp)
 			}
 
 			setenv("bcons.uart.name", cp->c_name, 1);
+
+			if (uart->mu_type == MMIO_UART_TYPE_NS16550) {
+				const ns16550_info_t *ns = uart->mu_ctx;
+
+				if (asprintf(&val, "%u", ns->ns_reg_shift) >
+				    0) {
+					setenv("bcons.uart.reg_shift", val, 1);
+					free(val);
+				}
+				if (asprintf(&val, "%u", ns->ns_reg_width) >
+				    0) {
+					setenv("bcons.uart.io_width", val, 1);
+					free(val);
+				}
+			}
 		}
 	}
 
