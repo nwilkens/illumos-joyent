@@ -22,6 +22,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_ASM_CONTROLREGS_H
@@ -919,6 +920,14 @@ extern __GNU_INLINE void
 write_icc_pmr_el1(uint64_t reg)
 {
 	__asm__ __volatile__("msr icc_pmr_el1, %0"::"r"(reg):"memory");
+}
+
+extern __GNU_INLINE uint64_t
+read_icc_rpr_el1(void)
+{
+	uint64_t reg;
+	__asm__ __volatile__("mrs %0, icc_rpr_el1":"=r"(reg)::"memory");
+	return (reg);
 }
 
 extern __GNU_INLINE void

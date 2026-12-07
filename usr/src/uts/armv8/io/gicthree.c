@@ -1227,6 +1227,33 @@ gicv3_spo_config_irq(spo_ctx_t ctx, intr_intid_t intid, boolean_t edge)
 	return (DDI_SUCCESS);
 }
 
+#ifdef DEBUG
+/*
+ * The interrupt has been acknowledged but the mask not yet raised, so PMR is
+ * the mask it got past and RPR is the priority the CPU interface gave it.
+ */
+static void
+gicv3_nested_panic(gicv3_conf_t *gc, intr_intid_t intid, int ipl)
+{
+	uint32_t prio = 0;
+
+	if (GIC_INTID_IS_LPI(intid) && gc->gc_lpi_prop != NULL &&
+	    intid <= gc->gc_lpi_max_intid) {
+		prio = gc->gc_lpi_prop[intid - GIC_INTID_LPI_MIN] & 0xFC;
+	} else if (GIC_INTID_IS_SPI(intid)) {
+		prio = (gicd_read4(gc,
+		    GICD_IPRIORITYRn(GICD_IPRIORITY_REGNUM(intid))) >>
+		    ((intid & 0x3) << 3)) & 0xFF;
+	}
+
+	panic("gicv3: interrupt %u at PIL %d while that PIL is active: "
+	    "intr_actv 0x%x base_spl %d pri %d pmr 0x%lx rpr 0x%lx "
+	    "priority 0x%x", (uint_t)intid, ipl, CPU->cpu_intr_actv,
+	    CPU->cpu_base_spl, CPU->cpu_pri, read_icc_pmr_el1(),
+	    read_icc_rpr_el1(), prio);
+}
+#endif
+
 /*
  * Mask interrupts of priority lower than, or equal to, IRQ.
  */
@@ -1240,6 +1267,11 @@ gicv3_intr_enter(spo_ctx_t ctx, intr_intid_t intid)
 	VERIFY3P(gc, !=, NULL);
 
 	if (av_get_vec_lvl(intid, &new_ipl) && new_ipl != 0) {
+#ifdef DEBUG
+		if (new_ipl <= LOCK_LEVEL &&
+		    (CPU->cpu_intr_actv & (1 << new_ipl)) != 0)
+			gicv3_nested_panic(gc, intid, new_ipl);
+#endif
 		write_icc_pmr_el1(GIC_IPL_TO_PRIO16(new_ipl));
 	}
 
