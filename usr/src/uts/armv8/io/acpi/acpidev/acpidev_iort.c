@@ -94,7 +94,7 @@ acpidev_iort_node_at(ACPI_TABLE_IORT *iort, uint32_t node_offset)
 {
 	uint32_t table_len = iort->Header.Length;
 
-	if (node_offset < sizeof (ACPI_TABLE_IORT) ||
+	if (node_offset < offsetof(ACPI_TABLE_IORT, Reserved) ||
 	    node_offset > table_len ||
 	    table_len - node_offset < sizeof (ACPI_IORT_NODE)) {
 		return (NULL);
