@@ -1428,6 +1428,7 @@ gicv3_its_cpu_offline(gicv3_its_state_t *sc, processorid_t cpuid)
 	gicits_dev_state_t *ds;
 	processorid_t dest;
 	uint32_t i;
+	boolean_t moved = B_TRUE;
 
 	/* This CPU never had a collection — nothing to tear down */
 	if (!gicv3_its_cpu_can_target(sc, cpuid))
@@ -1454,6 +1455,7 @@ gicv3_its_cpu_offline(gicv3_its_state_t *sc, processorid_t cpuid)
 			    vec->gv_eventid, cpuid, dest) == 0) {
 				vec->gv_target_cpu = dest;
 			} else {
+				moved = B_FALSE;
 				cmn_err(CE_WARN, "gicv3_its: failed to "
 				    "migrate devid 0x%x eventid %u from "
 				    "CPU %d to CPU %d",
@@ -1464,8 +1466,20 @@ gicv3_its_cpu_offline(gicv3_its_state_t *sc, processorid_t cpuid)
 	}
 	mutex_exit(&sc->its_dev_lock);
 
-	/* Invalidate the collection for the dead CPU */
-	(void) gicv3_its_do_mapc(sc, cpuid, B_FALSE);
+	/*
+	 * Unmapping a collection that interrupts still target is
+	 * unpredictable, so the collection stays if a vector did not move.
+	 * The CPU still goes offline, because CPU_OFF cannot fail.
+	 */
+	if (moved) {
+		if (gicv3_its_do_mapc(sc, cpuid, B_FALSE) != 0) {
+			cmn_err(CE_WARN, "gicv3_its: failed to unmap "
+			    "collection for CPU %d", cpuid);
+		}
+	} else {
+		cmn_err(CE_WARN, "gicv3_its: collection for CPU %d left "
+		    "mapped", cpuid);
+	}
 
 	return (0);
 }
