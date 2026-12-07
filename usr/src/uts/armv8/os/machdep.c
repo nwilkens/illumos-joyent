@@ -689,7 +689,8 @@ sysp_getchar(void)
 	int i;
 	uint64_t s;
 
-	if (cons_polledio == NULL) {
+	if (cons_polledio == NULL ||
+	    cons_polledio->cons_polledio_getchar == NULL) {
 		/* Uh oh */
 		prom_printf("getchar called with no console\n");
 		for (;;)
@@ -728,7 +729,8 @@ sysp_ischar(void)
 	uint64_t s;
 
 	if (cons_polledio == NULL ||
-	    cons_polledio->cons_polledio_ischar == NULL)
+	    cons_polledio->cons_polledio_ischar == NULL ||
+	    cons_polledio->cons_polledio_getchar == NULL)
 		return (0);
 
 	s = disable_interrupts();
