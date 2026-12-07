@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef	_ACPICA_PCC_IMPL_H
@@ -419,8 +420,9 @@ extern int pcc_irq_group_add(uint32_t gsiv, uint8_t flags, pcc_chan_t *pc);
 extern void pcc_irq_group_remove(pcc_chan_t *pc);
 extern void pcc_irq_groups_destroy(void);
 
-/* Shared memory mapping (KPM) */
+/* Shared memory mapping */
 extern caddr_t pcc_map_shmem(uint64_t pa, uint64_t len);
+extern void pcc_unmap_shmem(caddr_t va, uint64_t len);
 
 /* Type-specific helpers called across files */
 extern void pcc_type12_clear_notify(pcc_chan_t *pc);

@@ -11,34 +11,17 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
 #include <sys/stddef.h>
 #include <sys/memlist.h>
-#include <vm/hat.h>
-#include <vm/hat_aarch64.h>
+#include <sys/mman.h>
+#include <sys/smp_impldefs.h>
 #include "pcc_impl.h"
 
 extern struct memlist *phys_avail;
-
-/*
- * Check that [pa, pa+len) lies entirely within installed physical memory.
- */
-static boolean_t
-pcc_range_installed(uint64_t pa, uint64_t len)
-{
-	struct memlist *ml;
-
-	for (ml = phys_install; ml != NULL; ml = ml->ml_next) {
-		if (pa >= ml->ml_address &&
-		    pa + len <= ml->ml_address + ml->ml_size) {
-			return (B_TRUE);
-		}
-	}
-
-	return (B_FALSE);
-}
 
 /*
  * Check whether any part of [pa, pa+len) is in usable physical memory.
@@ -61,17 +44,13 @@ pcc_range_usable(uint64_t pa, uint64_t len)
 }
 
 /*
- * Map a PCC shared-memory region via KPM.
- *
- * Shared memory is normal RAM, not MMIO.  KPM provides the existing cacheable
- * kernel VA (Normal Inner Shareable on aarch64).
+ * Map a PCC shared-memory region.  It is firmware-reserved memory, which is not
+ * in the kernel physical map, so psm_map_phys() maps it with the attributes the
+ * EFI memory map gives it.
  */
 caddr_t
 pcc_map_shmem(uint64_t pa, uint64_t len)
 {
-	pfn_t pfn;
-	uint_t pgoffset;
-
 	if (len == 0) {
 		return (NULL);
 	}
@@ -79,13 +58,6 @@ pcc_map_shmem(uint64_t pa, uint64_t len)
 	if (pa + len < pa) {
 		cmn_err(CE_WARN, "!acpipcc: shared memory PA 0x%llx+0x%llx "
 		    "overflows",
-		    (unsigned long long)pa, (unsigned long long)len);
-		return (NULL);
-	}
-
-	if (!pcc_range_installed(pa, len)) {
-		cmn_err(CE_WARN, "!acpipcc: shared memory PA 0x%llx+0x%llx not "
-		    "in installed physical memory",
 		    (unsigned long long)pa, (unsigned long long)len);
 		return (NULL);
 	}
@@ -101,8 +73,11 @@ pcc_map_shmem(uint64_t pa, uint64_t len)
 		return (NULL);
 	}
 
-	pfn = btop(pa);
-	pgoffset = (uint_t)(pa & MMU_PAGEOFFSET);
+	return (psm_map_phys(pa, len, PROT_READ | PROT_WRITE));
+}
 
-	return (hat_kpm_pfn2va(pfn) + pgoffset);
+void
+pcc_unmap_shmem(caddr_t va, uint64_t len)
+{
+	psm_unmap_phys(va, len);
 }

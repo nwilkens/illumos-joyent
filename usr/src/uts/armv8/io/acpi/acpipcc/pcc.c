@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -282,7 +283,7 @@ pcc_chan_cleanup(pcc_chan_t *pc)
 	}
 
 	if (pc->pc_init_state & PCC_INIT_SHMEM) {
-		/* KPM mapping: no explicit unmap needed */
+		pcc_unmap_shmem(pc->pc_shmem_va, pc->pc_shmem_len);
 		pc->pc_shmem_va = NULL;
 	}
 
