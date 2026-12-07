@@ -156,6 +156,7 @@ struct acpidev_resource_handle {
 	int				acpidev_irq_count;
 	int				acpidev_irqp[ACPIDEV_RES_IRQ_MAX];
 	int				acpidev_irqf[ACPIDEV_RES_IRQ_MAX];
+	boolean_t			acpidev_irq_overflow;
 	int				acpidev_dma_count;
 	int				acpidev_dmap[ACPIDEV_RES_DMA_MAX];
 };

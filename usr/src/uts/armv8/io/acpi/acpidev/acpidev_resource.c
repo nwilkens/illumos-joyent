@@ -364,8 +364,7 @@ acpidev_resource_insert_irq(acpidev_resource_handle_t rhdl, int irq, int flags)
 {
 	ASSERT(rhdl != NULL);
 	if (rhdl->acpidev_irq_count >= ACPIDEV_RES_IRQ_MAX) {
-		cmn_err(CE_WARN, "acpidev: too many interrupts, max %u",
-		    ACPIDEV_RES_IRQ_MAX);
+		rhdl->acpidev_irq_overflow = B_TRUE;
 		return (AE_LIMIT);
 	}
 	rhdl->acpidev_irqp[rhdl->acpidev_irq_count] = irq;
@@ -1049,6 +1048,12 @@ acpidev_resource_walk(ACPI_HANDLE hdl, char *method,
 	} else {
 		rc = AcpiWalkResources(hdl, method,
 		    acpidev_resource_walk_producer, rhdl);
+	}
+	if (rhdl->acpidev_irq_overflow) {
+		char *objname = acpidev_get_object_name(hdl);
+		cmn_err(CE_WARN, "acpidev: %s has more than %u interrupts",
+		    objname, ACPIDEV_RES_IRQ_MAX);
+		acpidev_free_object_name(objname);
 	}
 	if (ACPI_SUCCESS(rc)) {
 		*rhdlp = rhdl;
