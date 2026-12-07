@@ -280,7 +280,9 @@ plat_tty_dip(const char *drv, int inum)
 typedef struct plat_rc_find {
 	int		prf_segment;
 	int		prf_bus;
-	dev_info_t	*prf_dip;
+	dev_info_t	*prf_dip;	/* bus-range contains prf_bus */
+	dev_info_t	*prf_nobr;	/* no bus-range */
+	uint_t		prf_nnobr;
 } plat_rc_find_t;
 
 static int
@@ -289,6 +291,7 @@ plat_rc_find(dev_info_t *dip, void *arg)
 	plat_rc_find_t *prf = arg;
 	int *busrng;
 	uint_t nbusrng;
+	boolean_t inrange;
 
 	if (!ddi_prop_exists(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
 	    "pci-segment"))
@@ -299,16 +302,18 @@ plat_rc_find(dev_info_t *dip, void *arg)
 		return (DDI_WALK_PRUNECHILD);
 
 	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
-	    "bus-range", &busrng, &nbusrng) == DDI_SUCCESS) {
-		boolean_t inrange = nbusrng == 2 &&
-		    prf->prf_bus >= busrng[0] && prf->prf_bus <= busrng[1];
-
-		ddi_prop_free(busrng);
-		if (!inrange)
-			return (DDI_WALK_PRUNECHILD);
+	    "bus-range", &busrng, &nbusrng) != DDI_SUCCESS) {
+		prf->prf_nobr = dip;
+		prf->prf_nnobr++;
+		return (DDI_WALK_PRUNECHILD);
 	}
 
-	ndi_hold_devi(dip);
+	inrange = nbusrng == 2 &&
+	    prf->prf_bus >= busrng[0] && prf->prf_bus <= busrng[1];
+	ddi_prop_free(busrng);
+	if (!inrange)
+		return (DDI_WALK_PRUNECHILD);
+
 	prf->prf_dip = dip;
 	return (DDI_WALK_TERMINATE);
 }
@@ -335,8 +340,16 @@ plat_spcr_pci_config(void)
 	prf.prf_bus = ddi_prop_get_int(DDI_DEV_T_ANY, root,
 	    DDI_PROP_DONTPASS, "spcr-pci-bdf", 0) >> 8;
 
+	/*
+	 * Without a bus-range that contains the bus, use a node with the
+	 * right segment and no bus-range only if it is the only one.
+	 */
 	ndi_devi_enter(root);
 	ddi_walk_devs(ddi_get_child(root), plat_rc_find, &prf);
+	if (prf.prf_dip == NULL && prf.prf_nnobr == 1)
+		prf.prf_dip = prf.prf_nobr;
+	if (prf.prf_dip != NULL)
+		ndi_hold_devi(prf.prf_dip);
 	ndi_devi_exit(root);
 
 	if (prf.prf_dip == NULL)
