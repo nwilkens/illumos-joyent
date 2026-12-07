@@ -14,10 +14,11 @@
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2023 RackTop Systems, Inc.
  * Copyright 2023 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
- * Mellanox Connect-X 4/5/6 driver.
+ * Mellanox Connect-X 4/5/6/7 driver.
  */
 
 /*
@@ -1235,6 +1236,9 @@ mlxcx_get_model(mlxcx_t *mlxp)
 	case MLXCX_CX6_DF_DEVID:
 	case MLXCX_CX6_LX_DEVID:
 		mlxp->mlx_type = MLXCX_DEV_CX6;
+		break;
+	case MLXCX_CX7_DEVID:
+		mlxp->mlx_type = MLXCX_DEV_CX7;
 		break;
 	default:
 		mlxp->mlx_type = MLXCX_DEV_UNKNOWN;
@@ -3053,7 +3057,7 @@ static struct dev_ops mlxcx_dev_ops = {
 
 static struct modldrv mlxcx_modldrv = {
 	.drv_modops = &mod_driverops,
-	.drv_linkinfo = "Mellanox Connect-X 4/5/6",
+	.drv_linkinfo = "Mellanox Connect-X 4/5/6/7",
 	.drv_dev_ops = &mlxcx_dev_ops
 };
 

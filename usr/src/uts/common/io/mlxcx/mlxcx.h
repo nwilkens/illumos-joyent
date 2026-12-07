@@ -14,10 +14,11 @@
  * Copyright (c) 2018, Joyent, Inc.
  * Copyright 2023 RackTop Systems, Inc.
  * Copyright 2023 MNX Cloud, Inc.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
- * Mellanox Connect-X 4/5/6 driver.
+ * Mellanox Connect-X 4/5/6/7 driver.
  *
  * More details in mlxcx.c
  */
@@ -77,6 +78,7 @@ extern "C" {
 #define	MLXCX_CX6_DF_DEVID		0x101d
 #define	MLXCX_CX5_GEN_VF_DEVID		0x101e
 #define	MLXCX_CX6_LX_DEVID		0x101f
+#define	MLXCX_CX7_DEVID			0x1021
 
 /*
  * Get access to the first PCI BAR.
@@ -1061,13 +1063,14 @@ typedef struct {
  * The oldest card supported by this driver is ConnectX-4. So far (at least),
  * newer models tend to just add features vs. replacing them, so it seems
  * reasonable to assume an unknown model likely supports everything the
- * ConnectX-6 cards do.
+ * ConnectX-7 cards do.
  */
 typedef enum {
 	MLXCX_DEV_CX4		= 0,
 	MLXCX_DEV_CX5		= 1,
 	MLXCX_DEV_CX6		= 2,
-	MLXCX_DEV_UNKNOWN	= 3,
+	MLXCX_DEV_CX7		= 3,
+	MLXCX_DEV_UNKNOWN	= 4,
 } mlxcx_dev_type_t;
 
 typedef enum {

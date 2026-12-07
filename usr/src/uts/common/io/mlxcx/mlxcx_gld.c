@@ -16,7 +16,7 @@
  */
 
 /*
- * Mellanox Connect-X 4/5/6 driver.
+ * Mellanox Connect-X 4/5/6/7 driver.
  */
 
 #include <sys/modctl.h>

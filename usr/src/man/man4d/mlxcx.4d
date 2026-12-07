@@ -10,20 +10,21 @@
 .\"
 .\"
 .\" Copyright 2023 the University of Queensland
+.\" Copyright 2026 Edgecast Cloud LLC.
 .\"
-.Dd August 27, 2020
+.Dd December 6, 2026
 .Dt MLXCX 4D
 .Os
 .Sh NAME
 .Nm mlxcx
-.Nd Mellanox ConnectX-4/5/6 Ethernet controller driver
+.Nd Mellanox ConnectX-4/5/6/7 Ethernet controller driver
 .Sh SYNOPSIS
 .Pa /dev/net/mlxcx*
 .Sh DESCRIPTION
 The
 .Sy mlxcx
-driver is a GLDv3 NIC driver for the ConnectX-4, ConnectX-4 Lx, ConnectX-5 and
-ConnectX-6 families of ethernet controllers from Mellanox.
+driver is a GLDv3 NIC driver for the ConnectX-4, ConnectX-4 Lx, ConnectX-5,
+ConnectX-6 and ConnectX-7 families of ethernet controllers from Mellanox.
 It supports the Data Link Provider Interface,
 .Xr dlpi 4P .
 .Pp

@@ -22,8 +22,8 @@
 #
 <include global_zone_only_component>
 set name=pkg.fmri value=pkg:/driver/network/mlxcx@$(PKGVERS)
-set name=pkg.summary value="Mellanox ConnectX-4/5/6 Ethernet Driver"
-set name=pkg.description value="Mellanox ConnectX-4/5/6 Ethernet Driver"
+set name=pkg.summary value="Mellanox ConnectX-4/5/6/7 Ethernet Driver"
+set name=pkg.description value="Mellanox ConnectX-4/5/6/7 Ethernet Driver"
 set name=info.classification \
     value=org.opensolaris.category.2008:Drivers/Networking
 set name=org.illumos.for-arch value=aarch64 value=i386
@@ -48,6 +48,7 @@ driver name=mlxcx \
     alias=pciex15b3,101c \
     alias=pciex15b3,101d \
     alias=pciex15b3,101e \
-    alias=pciex15b3,101f
+    alias=pciex15b3,101f \
+    alias=pciex15b3,1021
 license cr_Sun license=cr_Sun
 license lic_CDDL license=lic_CDDL
