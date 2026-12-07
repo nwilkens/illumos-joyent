@@ -1920,6 +1920,7 @@ static int
 gicv3_init_lpis(gicv3_conf_t *gc)
 {
 	uint32_t idbits;
+	uint32_t nlpis;
 	uint32_t i;
 
 	ddi_irm_params_t params = {
@@ -1935,6 +1936,19 @@ gicv3_init_lpis(gicv3_conf_t *gc)
 	gc->gc_lpi_idbits = idbits;
 	gc->gc_lpi_max_intid = (1U << idbits) - 1;
 	gc->gc_lpi_count = gc->gc_lpi_max_intid - GIC_INTID_LPI_MIN + 1;
+
+	/*
+	 * A non-zero num_LPIs limits the usable LPIs to 2^(num_LPIs + 1)
+	 * starting at 8192, below what IDbits allows. Hypervisors such as
+	 * EC2's set it; the tables are still sized from IDbits.
+	 */
+	nlpis = GICD_TYPER_NUM_LPIS(gc->gc_gicd_typer);
+	if (nlpis != 0 && nlpis < 31 &&
+	    (1U << (nlpis + 1)) < gc->gc_lpi_count) {
+		gc->gc_lpi_count = 1U << (nlpis + 1);
+		cmn_err(CE_CONT, "?gicv3: %u LPIs usable (num_LPIs)\n",
+		    gc->gc_lpi_count);
+	}
 
 	/*
 	 * PROPBASER table: one byte per LPI INTID (8192 to max_intid).

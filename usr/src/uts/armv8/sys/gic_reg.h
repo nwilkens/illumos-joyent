@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _GIC_REG_H
@@ -159,6 +160,8 @@ extern "C" {
 						>> (GICD_TYPER_CPUNumber_SHIFT))
 #define	GICD_TYPER_IDBITS(n)			((((n) & GICD_TYPER_IDbits) \
 						>> 19) + 1)
+#define	GICD_TYPER_NUM_LPIS(n)			(((n) & GICD_TYPER_num_LPIs) \
+						>> 11)
 
 #define	GICD_IIDR				0x0008
 #define	GICD_IIDR_ProductID			0xFF000000
