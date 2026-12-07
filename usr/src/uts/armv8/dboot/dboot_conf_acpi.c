@@ -11,11 +11,13 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
 #include <sys/systm.h>
 #include <sys/null.h>
+#include <sys/stddef.h>
 #include <sys/bootinfo.h>
 #include <sys/stdbool.h>
 #include <sys/psci.h>
@@ -23,6 +25,7 @@
 #include <sys/acpi/actypes.h>
 #include <sys/acpi/actbl.h>
 #include <sys/acpi/actbl2.h>
+#include <sys/acpi/actbl1.h>
 #include <sys/acpi/actbl3.h>
 #include <sys/cpuinfo.h>
 #include <sys/controlregs.h>
@@ -284,6 +287,58 @@ dboot_count_pcierc(struct xboot_info *bi)
 	bi->bi_pcierc_cnt = alloclen / sizeof (ACPI_MCFG_ALLOCATION);
 }
 
+/*
+ * The control frames of the non-secure SBSA generic watchdogs in the GTDT.
+ * The table is read with memcpy: the MMU is off, so unaligned loads fault.
+ */
+uint64_t dboot_wdt_ctrl[DBOOT_MAX_WDT];
+uint_t dboot_wdt_cnt;
+
+static void
+dboot_find_watchdog(void)
+{
+	const ACPI_TABLE_HEADER *hdr;
+	const ACPI_TABLE_GTDT *gtdt;
+	const uint8_t *p, *end;
+	UINT32 len, count, off, i, flags;
+	UINT16 slen;
+	UINT64 ctrl;
+
+	if ((hdr = find_acpi_table(ACPI_SIG_GTDT)) == NULL)
+		return;
+	gtdt = (const ACPI_TABLE_GTDT *)hdr;
+	memcpy(&len, &hdr->Length, sizeof (len));
+	if (len < sizeof (ACPI_TABLE_GTDT))
+		return;
+	memcpy(&count, &gtdt->PlatformTimerCount, sizeof (count));
+	memcpy(&off, &gtdt->PlatformTimerOffset, sizeof (off));
+	if (off < sizeof (ACPI_TABLE_GTDT) || off > len)
+		return;
+
+	p = (const uint8_t *)hdr + off;
+	end = (const uint8_t *)hdr + len;
+	for (i = 0; i < count &&
+	    (size_t)(end - p) >= sizeof (ACPI_GTDT_HEADER); i++) {
+		memcpy(&slen, p + offsetof(ACPI_GTDT_HEADER, Length),
+		    sizeof (slen));
+		if (slen < sizeof (ACPI_GTDT_HEADER) || slen > (size_t)(end - p))
+			return;
+		if (p[offsetof(ACPI_GTDT_HEADER, Type)] ==
+		    ACPI_GTDT_TYPE_WATCHDOG &&
+		    slen >= sizeof (ACPI_GTDT_WATCHDOG)) {
+			memcpy(&ctrl, p + offsetof(ACPI_GTDT_WATCHDOG,
+			    ControlFrameAddress), sizeof (ctrl));
+			memcpy(&flags, p + offsetof(ACPI_GTDT_WATCHDOG,
+			    TimerFlags), sizeof (flags));
+			if ((flags & ACPI_GTDT_WATCHDOG_SECURE) == 0 &&
+			    ctrl != 0 && (ctrl & 0xfff) == 0 &&
+			    dboot_wdt_cnt < DBOOT_MAX_WDT)
+				dboot_wdt_ctrl[dboot_wdt_cnt++] = ctrl;
+		}
+		p += slen;
+	}
+}
+
 int
 dboot_configure_acpi(void)
 {
@@ -306,6 +361,7 @@ dboot_configure_acpi(void)
 	boot_smccc_init(bi);
 	boot_psci_init(bi);
 	dboot_count_pcierc(bi);
+	dboot_find_watchdog();
 
 	bi->bi_acpi_srat =
 	    (uint64_t)(uintptr_t)find_acpi_table(ACPI_SIG_SRAT);

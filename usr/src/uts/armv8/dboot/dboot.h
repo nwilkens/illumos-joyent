@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _DBOOT_DBOOT_H
@@ -63,6 +64,10 @@ extern int dboot_configure_fdt(void);
  * dboot_conf_acpi.c
  */
 extern int dboot_configure_acpi(void);
+
+#define	DBOOT_MAX_WDT	4
+extern uint64_t dboot_wdt_ctrl[DBOOT_MAX_WDT];
+extern uint_t dboot_wdt_cnt;
 
 /*
  * dboot_uefimem.c

@@ -21,6 +21,7 @@
 /*
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -56,49 +57,55 @@ dump_exception(uint64_t *regs)
 }
 
 /*
- * XXX SPARK DEBUG: arm the SBSA generic watchdog (GTDT control frame
- * 0x1c041000, 48-bit offset register, 1 GHz counter) so that a boot which
- * hangs, or simply stays up, resets the machine after two periods.
- * The DGX Spark is recognised by its framebuffer address.
+ * Nothing services the SBSA generic watchdogs, so one that firmware left
+ * running would reset the machine during boot or at an idle setup prompt:
+ * disable them.  spark_wdt=<seconds> instead arms the first one so that the
+ * machine resets after two periods (a boot that hangs, or a test boot that
+ * should not stay up); spark_wdt=0 disables them all.
  */
-#define	SPARK_FB_PA		0x300000000UL
-#define	SPARK_WDT_CTRL_PA	0x1c041000UL
-#define	SPARK_WDT_PERIOD_S	150UL
+#define	WDT_WCS		0
+#define	WDT_WORL	2
+#define	WDT_WORH	3
+#define	WDT_IIDR	(0xfcc / 4)
 
 static void
-spark_wdt_arm(struct xboot_info *xbi)
+boot_wdt(const struct xboot_info *bi)
 {
-	boot_framebuffer_t *fb = (boot_framebuffer_t *)xbi->bi_framebuffer;
-	volatile uint32_t *wdt = (volatile uint32_t *)SPARK_WDT_CTRL_PA;
 	extern const char *find_boot_prop(const char *name);
 	const char *prop = find_boot_prop("spark_wdt");
-	uint64_t period = SPARK_WDT_PERIOD_S;
-	uint64_t ticks;
+	uint64_t period, ticks, max;
+	uint_t i;
 
-	/* spark_wdt=<seconds per stage>; 0 leaves the watchdog disabled */
+	period = 0;
 	if (prop != NULL) {
-		period = 0;
-		while (*prop >= 0x30 && *prop <= 0x39)
-			period = period * 10 + (*prop++ - 0x30);
+		while (*prop >= '0' && *prop <= '9' && period < 1000000)
+			period = period * 10 + (*prop++ - '0');
 	}
-	ticks = period * 1000000000UL;
 
-	if (fb == NULL || fb->framebuffer == 0 ||
-	    ((struct efi_fb *)fb->framebuffer)->fb_addr != SPARK_FB_PA)
-		return;
+	for (i = 0; i < dboot_wdt_cnt; i++) {
+		volatile uint32_t *wcs = (volatile uint32_t *)dboot_wdt_ctrl[i];
 
-	dboot_printf("spark: watchdog was WCS %x WOR %x:%x IIDR %x\n",
-	    wdt[0], wdt[3], wdt[2], wdt[0xfcc / 4]);
-	wdt[0] = 0;
-	if (period == 0) {
-		dboot_printf("spark: watchdog disabled\n");
-		return;
+		if (prop == NULL && (wcs[WDT_WCS] & 1) == 0)
+			continue;
+		wcs[WDT_WCS] = 0;
+		if (prop == NULL || period == 0 || i != 0) {
+			dboot_printf("watchdog %u: disabled\n", i);
+			continue;
+		}
+
+		/* Revision 0 has a 32-bit offset register, later ones 48. */
+		max = ((wcs[WDT_IIDR] >> 16) & 0xf) == 0 ?
+		    0xffffffffUL : 0xffffffffffffUL;
+		ticks = period * bi->bi_arch_timer_freq;
+		if (ticks > max)
+			ticks = max;
+		wcs[WDT_WORL] = (uint32_t)ticks;
+		if (max > 0xffffffffUL)
+			wcs[WDT_WORH] = (uint32_t)(ticks >> 32);
+		wcs[WDT_WCS] = 1;
+		dboot_printf("watchdog %u: armed, reset in %lu s\n", i,
+		    2 * ticks / bi->bi_arch_timer_freq);
 	}
-	wdt[2] = (uint32_t)ticks;
-	wdt[3] = (uint32_t)(ticks >> 32);
-	wdt[0] = 1;
-	dboot_printf("spark: watchdog now WCS %x WOR %x:%x, reset in %lu s\n",
-	    wdt[0], wdt[3], wdt[2], 2 * period);
 }
 
 void
@@ -111,7 +118,7 @@ exitto(int (*entrypoint)(struct xboot_info *), struct xboot_info *bi)
 	extern struct efi_map_header *efi_map_header;
 
 	efifb = NULL;
-	spark_wdt_arm(bi);
+	boot_wdt(bi);
 
 	bi->bi_uefi_memmap = (uint64_t)efi_map_header;
 	bi->bi_phys_installed = (uint64_t)pinstalledp;
