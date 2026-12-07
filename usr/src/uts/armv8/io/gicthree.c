@@ -2269,6 +2269,10 @@ gicv3_init(dev_info_t *dip, gicv3_conf_t *gc)
 	 */
 	GICD_UNLOCK(gc);
 
+	cmn_err(CE_CONT, "?gicv3: %u priority bits, SPI priority mask 0x%x\n",
+	    (uint_t)ICC_CTLR_NUM_PRI_BITS(read_icc_ctlr_el1()),
+	    gicd_read4(gc, GICD_IPRIORITYRn(8)) & 0xFF);
+
 	/*
 	 * No CPUs have been configured yet.
 	 */
