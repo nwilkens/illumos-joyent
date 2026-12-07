@@ -26,6 +26,7 @@
 #include "boot_early_uart.h"
 
 #if !defined(_BOOT)
+#include <sys/atomic.h>
 #include <sys/mman.h>
 #include <sys/smp_impldefs.h>
 #endif
@@ -47,6 +48,7 @@ static caddr_t boot_uart_mmio_base = NULL;
 static xbi_bsvc_uart_type_t boot_uart_type = XBI_BSVC_UART_NONE;
 static uint32_t boot_uart_reg_shift = 0;
 static uint32_t boot_uart_reg_width = 1;
+static volatile boolean_t boot_uart_stopped = B_FALSE;
 
 static void
 boot_uart_writereg32(uint32_t reg, uint32_t val)
@@ -119,7 +121,7 @@ boot_uart_yield(void)
 int
 boot_uart_ischar(void)
 {
-	if (boot_uart_mmio_base == NULL)
+	if (boot_uart_mmio_base == NULL || boot_uart_stopped)
 		return (0);
 
 	if (boot_uart_type == XBI_BSVC_UART_NS16550)
@@ -131,7 +133,7 @@ boot_uart_ischar(void)
 int
 boot_uart_getchar(void)
 {
-	if (boot_uart_mmio_base == NULL)
+	if (boot_uart_mmio_base == NULL || boot_uart_stopped)
 		return (0);
 
 	while (!boot_uart_ischar())
@@ -146,7 +148,7 @@ boot_uart_getchar(void)
 void
 boot_uart_putchar(int c)
 {
-	if (boot_uart_mmio_base == NULL)
+	if (boot_uart_mmio_base == NULL || boot_uart_stopped)
 		return;
 
 	if (boot_uart_type != XBI_BSVC_UART_NS16550) {
@@ -172,6 +174,17 @@ boot_uart_putchar(int c)
 }
 
 #if !defined(_BOOT)
+/*
+ * Called when the UART's registers move, such as when PCI enumeration
+ * reprograms the BAR that decodes them.
+ */
+void
+boot_uart_stop(void)
+{
+	boot_uart_stopped = B_TRUE;
+	membar_producer();
+}
+
 /*
  * dboot maps the UART only in the low identity map, which CPUs other than
  * the boot CPU do not have. Give it a kernel mapping when the boot console

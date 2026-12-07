@@ -220,7 +220,23 @@ int pci_boot_debug = 0;
 int pci_debug_bus_start = 0;
 int pci_debug_bus_end = PCI_MAX_BUS_NUM - 1;
 
+/*
+ * The firmware-assigned memory BAR that decodes the SPCR console, found in
+ * the first pass and reserved in its root bus's lists before any allocation.
+ */
+static struct {
+	dev_info_t	*ps_rcdip;
+	uchar_t		ps_bus;
+	uchar_t		ps_dev;
+	uchar_t		ps_func;
+	uint_t		ps_offset;
+	uint64_t	ps_base;
+	uint64_t	ps_len;
+	boolean_t	ps_reserved;
+} pci_spcr_bar;
+
 extern dev_info_t *pcie_get_rc_dip(dev_info_t *);
+extern void boot_uart_stop(void);
 
 /*
  * Module prototypes
@@ -240,6 +256,7 @@ static void alloc_res_array(struct pci_bus_resource **, size_t);
 static void populate_bus_res(dev_info_t *, struct pci_bus_resource *,
     uchar_t);
 static void pci_reprogram(dev_info_t *, struct pci_bus_resource *);
+static void pci_spcr_reserve(dev_info_t *, struct pci_bus_resource *, uchar_t);
 static void dip_bus_range(dev_info_t *, int *);
 
 static void
@@ -317,6 +334,7 @@ pci_enumerate(dev_info_t *dip)
 
 	pci_boot_maxbus = pci_prd_max_bus();
 
+	bzero(&pci_spcr_bar, sizeof (pci_spcr_bar));
 	alloc_res_array(&pci_bus_res, pci_boot_maxbus);
 	pci_setup_tree(dip, pci_bus_res);
 	pci_reprogram(dip, pci_bus_res);
@@ -1169,6 +1187,8 @@ pci_reprogram(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res)
 		memlist_rsrc_delete(&pci_bus_res[bus].io_avail,
 		    0x0, 0x1);
 
+		pci_spcr_reserve(rcdip, pci_bus_res, bus);
+
 		/*
 		 * 3. Calculate the amount of "spare" 32-bit memory so that we
 		 * can use that later to determine how much additional memory
@@ -1671,9 +1691,9 @@ process_devfunc(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 #define	SPCR_PCI_DO_NOT_DISABLE	0x1
 
 /*
- * Return whether this memory BAR decodes the SPCR console UART and SPCR asks
- * that the function not be disabled. The boot console writes to the
- * firmware-assigned address until consconfig hands over to the driver.
+ * Return whether this memory BAR, at its firmware-assigned address, decodes
+ * the SPCR console UART. The boot console writes to that address until
+ * consconfig hands over to the driver.
  */
 static boolean_t
 pci_spcr_console_bar(dev_info_t *rcdip, uchar_t bus, uchar_t dev, uchar_t func,
@@ -1682,9 +1702,7 @@ pci_spcr_console_bar(dev_info_t *rcdip, uchar_t bus, uchar_t dev, uchar_t func,
 	dev_info_t *root = ddi_root_node();
 	uint64_t addr;
 
-	if ((ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
-	    "spcr-pci-flags", 0) & SPCR_PCI_DO_NOT_DISABLE) == 0 ||
-	    ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
+	if (ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
 	    "spcr-pci-bdf", -1) != PCI_GETBDF(bus, dev, func) ||
 	    ddi_prop_get_int(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
 	    "spcr-pci-segment", -1) != ddi_prop_get_int(DDI_DEV_T_ANY, rcdip,
@@ -1694,6 +1712,30 @@ pci_spcr_console_bar(dev_info_t *rcdip, uchar_t bus, uchar_t dev, uchar_t func,
 	addr = ddi_prop_get_int64(DDI_DEV_T_ANY, root, DDI_PROP_DONTPASS,
 	    "spcr-base", 0);
 	return (base != 0 && addr >= base && addr - base < len);
+}
+
+/*
+ * First pass: remember the console BAR if SPCR asks that the function not be
+ * disabled.
+ */
+static void
+pci_spcr_note_bar(dev_info_t *rcdip, uchar_t bus, uchar_t dev, uchar_t func,
+    uint_t offset, uint64_t base, uint64_t len)
+{
+	if ((ddi_prop_get_int(DDI_DEV_T_ANY, ddi_root_node(),
+	    DDI_PROP_DONTPASS, "spcr-pci-flags", 0) &
+	    SPCR_PCI_DO_NOT_DISABLE) == 0 ||
+	    !pci_spcr_console_bar(rcdip, bus, dev, func, base, len))
+		return;
+
+	pci_spcr_bar.ps_rcdip = rcdip;
+	pci_spcr_bar.ps_bus = bus;
+	pci_spcr_bar.ps_dev = dev;
+	pci_spcr_bar.ps_func = func;
+	pci_spcr_bar.ps_offset = offset;
+	pci_spcr_bar.ps_base = base;
+	pci_spcr_bar.ps_len = len;
+	pci_spcr_bar.ps_reserved = B_FALSE;
 }
 
 static boolean_t
@@ -1706,6 +1748,40 @@ pci_memlist_covers(const struct memlist *ml, uint64_t base, uint64_t len)
 			return (B_TRUE);
 	}
 	return (B_FALSE);
+}
+
+/*
+ * Take the console BAR out of its root bus's available lists before bridge
+ * windows or other BARs are allocated from them. The two lists may overlap,
+ * so remove it from both.
+ */
+static void
+pci_spcr_reserve(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
+    uchar_t bus)
+{
+	uint64_t base = pci_spcr_bar.ps_base, len = pci_spcr_bar.ps_len;
+
+	if (pci_spcr_bar.ps_rcdip != rcdip || pci_spcr_bar.ps_bus != bus ||
+	    len == 0)
+		return;
+
+	if (!pci_memlist_covers(pci_bus_res[bus].pmem_avail, base, len) &&
+	    !pci_memlist_covers(pci_bus_res[bus].mem_avail, base, len))
+		return;
+
+	memlist_rsrc_delete(&pci_bus_res[bus].pmem_avail, base, len);
+	memlist_rsrc_delete(&pci_bus_res[bus].mem_avail, base, len);
+	pci_spcr_bar.ps_reserved = B_TRUE;
+}
+
+static boolean_t
+pci_spcr_reserved_bar(dev_info_t *rcdip, uchar_t bus, uchar_t dev,
+    uchar_t func, uint_t offset, uint64_t base, uint64_t len)
+{
+	return (pci_spcr_bar.ps_reserved && pci_spcr_bar.ps_rcdip == rcdip &&
+	    pci_spcr_bar.ps_bus == bus && pci_spcr_bar.ps_dev == dev &&
+	    pci_spcr_bar.ps_func == func && pci_spcr_bar.ps_offset == offset &&
+	    pci_spcr_bar.ps_base == base && pci_spcr_bar.ps_len == len);
 }
 
 /*
@@ -1978,6 +2054,9 @@ add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 			    fbase, len,
 			    *bar_sz == PCI_BAR_SZ_64 ? " (64-bit)" : "");
 
+			pci_spcr_note_bar(rcdip, bus, dev, func, offset, fbase,
+			    len);
+
 			/*
 			 * We need to actually increase the amount of memory
 			 * that we request to take into account alignment.
@@ -1993,21 +2072,24 @@ add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 				pci_bus_res[bus].pmem_size += len;
 			else
 				pci_bus_res[bus].mem_size += len;
-		} else if (pci_spcr_console_bar(rcdip, bus, dev, func, fbase,
-		    len) && (pci_memlist_covers(*pmem_avail, fbase, len) ||
-		    pci_memlist_covers(*mem_avail, fbase, len))) {
-			if (pci_memlist_covers(*pmem_avail, fbase, len)) {
-				memlist_rsrc_delete(pmem_avail, fbase, len);
-				memlist_rsrc_add(pmem_used, fbase, len);
-			} else {
-				memlist_rsrc_delete(mem_avail, fbase, len);
-				memlist_rsrc_add(mem_used, fbase, len);
-			}
+		} else if (pci_spcr_reserved_bar(rcdip, bus, dev, func, offset,
+		    fbase, len)) {
+			memlist_rsrc_add((phys_hi & PCI_PREFETCH_B) ?
+			    pmem_used : mem_used, fbase, len);
 			dcmn_err(CE_NOTE, MSGHDR "BAR%u MEM KEEP 0x%lx ~ 0x%lx "
 			    "(SPCR console)", ddi_node_name(rcdip), bus, dev,
 			    func, bar, fbase, len);
 		} else {
 			boolean_t pf = B_FALSE, got = B_FALSE;
+
+			if (pci_spcr_console_bar(rcdip, bus, dev, func, fbase,
+			    len)) {
+				boot_uart_stop();
+				cmn_err(CE_WARN, MSGHDR "BAR%u decodes the SPCR "
+				    "console and is being moved; boot console "
+				    "stopped", ddi_node_name(rcdip), bus, dev,
+				    func, bar);
+			}
 			fbase = 0;
 
 			/*
