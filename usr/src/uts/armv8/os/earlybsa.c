@@ -23,6 +23,7 @@
  * Use is subject to license terms.
  * Copyright 2020 Oxide Computer Company
  * Copyright 2024 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -37,6 +38,8 @@
 #include <vm/hat.h>
 #include <vm/seg_kmem.h>
 #include <sys/smp_impldefs.h>
+#include <sys/machsystm.h>
+#include <sys/memlist.h>
 
 /*
  * from startup.c - kernel VA range allocator for device mappings
@@ -51,6 +54,7 @@ psm_map_phys(paddr_t addr, size_t len, int prot)
 	paddr_t base;
 	pgcnt_t npages;
 	caddr_t cvaddr;
+	uint_t attr = 0;
 
 	if (len == 0)
 		return (NULL);
@@ -62,8 +66,11 @@ psm_map_phys(paddr_t addr, size_t len, int prot)
 	cvaddr = device_arena_alloc(ptob(npages), VM_NOSLEEP);
 	if (cvaddr == NULL)
 		return (NULL);
+	if (!address_in_memlist(phys_install, base - pgoffset,
+	    mmu_ptob(npages)))
+		attr = efi_memmap_hat_attr(base - pgoffset, mmu_ptob(npages));
 	hat_devload(kas.a_hat, cvaddr, mmu_ptob(npages), mmu_btop(base),
-	    prot, HAT_LOAD_LOCK);
+	    prot | attr, HAT_LOAD_LOCK);
 	return (cvaddr + pgoffset);
 }
 

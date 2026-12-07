@@ -28,6 +28,7 @@
  */
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #ifndef _SYS_MACHSYSTM_H
@@ -109,6 +110,12 @@ extern void efirt_init(void);
 extern boolean_t efirt_is_active(void);
 extern uint64_t efirt_call_rt(uint64_t, uint64_t, uint64_t, uint64_t,
     uint64_t, uint64_t);
+
+/*
+ * Copy of the EFI memory map (efi_memmap.c)
+ */
+extern void efi_memmap_init(void);
+extern uint_t efi_memmap_hat_attr(uint64_t, size_t);
 
 /*
  * CPU Dynamic Reconfiguration.

@@ -32,6 +32,7 @@ CORE_OBJS +=			\
 	aarch64_subr.o		\
 	cpuid_mach.o		\
 	ddi_aarch64.o		\
+	efi_memmap.o		\
 	efirt_machdep.o		\
 	efirt_call.o		\
 	kdi_asm.o		\

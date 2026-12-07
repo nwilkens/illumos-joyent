@@ -25,6 +25,7 @@
  * Copyright (c) 2015 by Delphix. All rights reserved.
  * Copyright 2012 DEY Storage Systems, Inc.  All rights reserved.
  * Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 #include <sys/types.h>
@@ -1416,6 +1417,7 @@ static void
 startup_efi(void)
 {
 	PRM_POINT("startup_efi() starting...");
+	efi_memmap_init();
 	efirt_init();
 	PRM_POINT("startup_efi() done");
 }
