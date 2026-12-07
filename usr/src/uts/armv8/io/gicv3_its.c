@@ -31,6 +31,7 @@
 
 /*
  * Copyright 2026 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*
@@ -1499,19 +1500,21 @@ gicv3_its_alloc_table(gicv3_its_state_t *sc, uint32_t baser_idx,
     ddi_dma_handle_t *dma_hdlp, ddi_acc_handle_t *acc_hdlp)
 {
 	uint64_t baser_val, readback;
-	uint32_t pgsz_idx;
+	uint32_t pgsz_idx, hw_pgsz;
+	uint32_t min_pgsz = GITS_BASER_PGSZ_4K;
 	size_t entry_sz, table_sz, page_sz;
 	uint32_t num_pages;
 
 	baser_val = its_read64(sc, GITS_BASERn(baser_idx));
 	entry_sz = GITS_BASERn_ENTRY_SZ_VAL(baser_val);
 
+retry:
 	/*
 	 * Try page sizes in order: 4K, 16K, 64K.
 	 * Each BASERn.Size field is 8 bits, encoding (num_pages - 1),
 	 * so the maximum is 256 pages at the chosen page size.
 	 */
-	for (pgsz_idx = GITS_BASER_PGSZ_4K;
+	for (pgsz_idx = min_pgsz;
 	    pgsz_idx <= GITS_BASER_PGSZ_64K; pgsz_idx++) {
 		page_sz = gicv3_its_pgsz_to_bytes(pgsz_idx);
 		table_sz = P2ROUNDUP(num_entries * entry_sz, page_sz);
@@ -1562,19 +1565,24 @@ gicv3_its_alloc_table(gicv3_its_state_t *sc, uint32_t baser_idx,
 	 * in which case we retry with non-cacheable settings.
 	 *
 	 * The hardware may also reject the requested page size and
-	 * report a smaller one.  If this happens, the DMA memory we
-	 * allocated (aligned to the requested page size) doesn't
-	 * match what the ITS will use, so we must fail.
+	 * report the one it supports, so the DMA memory no longer
+	 * matches. Retry with a larger reported size, as EC2's ITS
+	 * accepts only 64K pages; a smaller one is a failure.
 	 */
 	readback = its_read64(sc, GITS_BASERn(baser_idx));
 
-	if (GITS_BASERn_PGSZ_VAL(readback) != pgsz_idx) {
-		dev_err(sc->its_dip, CE_WARN,
-		    "BASERn[%u]: hardware rejected page size "
-		    "(requested %u, got %lu)",
-		    baser_idx, pgsz_idx, GITS_BASERn_PGSZ_VAL(readback));
+	hw_pgsz = GITS_BASERn_PGSZ_VAL(readback);
+	if (hw_pgsz != pgsz_idx) {
+		its_write64(sc, GITS_BASERn(baser_idx), 0);
 		gicv3_contig_free(dma_hdlp, acc_hdlp);
 		*vap = NULL;
+		if (hw_pgsz > pgsz_idx && hw_pgsz <= GITS_BASER_PGSZ_64K) {
+			min_pgsz = hw_pgsz;
+			goto retry;
+		}
+		dev_err(sc->its_dip, CE_WARN,
+		    "BASERn[%u]: hardware rejected page size "
+		    "(requested %u, got %u)", baser_idx, pgsz_idx, hw_pgsz);
 		return (-1);
 	}
 
