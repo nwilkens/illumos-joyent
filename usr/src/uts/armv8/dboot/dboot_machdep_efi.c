@@ -107,6 +107,7 @@ init_physmem(void)
 	uint64_t		stot;
 	uint64_t		rtot;
 	uint64_t		rttot;
+	uint32_t		type;
 
 	extern struct xboot_info *bi;
 
@@ -116,14 +117,22 @@ init_physmem(void)
 	ptot = stot = rtot = rttot = 0;
 	mhdr = efi_map_header;
 	map = efi_mmap_start(mhdr);
-	if (mhdr->descriptor_size == 0)
+	if (mhdr->descriptor_size < sizeof (EFI_MEMORY_DESCRIPTOR))
 		panic("init_physmem: invalid memory descriptor size\n");
 
 	ndesc = efi_mmap_ndesc(mhdr);
 
 	for (i = 0, p = map; i < ndesc;
 	    i++, p = efi_mmap_next(p, mhdr->descriptor_size)) {
-		switch (p->Type) {
+		/* Anything mapped cacheable in segkpm must allow write-back. */
+		type = p->Type;
+		if (!(p->Attribute & EFI_MEMORY_WB) &&
+		    type != EfiLoaderCode && type != EfiLoaderData &&
+		    type != EfiMemoryMappedIO &&
+		    type != EfiMemoryMappedIOPortSpace)
+			type = EfiReservedMemoryType;
+
+		switch (type) {
 		case EfiMemoryMappedIO:
 			addr = RNDDN(p->PhysicalStart, MMU_PAGESIZE);
 			size = RNDUP(p->PhysicalStart +
@@ -137,7 +146,6 @@ init_physmem(void)
 		case EfiUnacceptedMemoryType:	/* fallthrough */
 		case EfiPalCode:		/* fallthrough */
 		case EfiACPIMemoryNVS:		/* fallthrough */
-		case EfiACPIReclaimMemory:	/* fallthrough */
 		case EfiUnusableMemory:		/* fallthrough */
 		case EfiReservedMemoryType:	/* fallthrough */
 			addr = RNDDN(p->PhysicalStart, MMU_PAGESIZE);
@@ -145,6 +153,16 @@ init_physmem(void)
 			    (p->NumberOfPages * MMU_PAGESIZE), MMU_PAGESIZE) -
 			    addr;
 			dprintf("rsvd memory add span 0x%lx - 0x%lx\n",
+			    addr, addr + size - 1);
+			memlist_add_span(addr, size, &prsvdlistp);
+			rtot += size;
+			break;
+		case EfiACPIReclaimMemory:
+			addr = RNDDN(p->PhysicalStart, MMU_PAGESIZE);
+			size = RNDUP(p->PhysicalStart +
+			    (p->NumberOfPages * MMU_PAGESIZE), MMU_PAGESIZE) -
+			    addr;
+			dprintf("acpi memory add span 0x%lx - 0x%lx\n",
 			    addr, addr + size - 1);
 			memlist_add_span(addr, size, &pinstalledp);
 			memlist_add_span(addr, size, &prsvdlistp);
@@ -210,10 +228,8 @@ init_physmem(void)
 			    addr;
 			dprintf("rsvd memory add span 0x%lx - 0x%lx\n",
 			    addr, addr + size - 1);
-			memlist_add_span(addr, size, &pinstalledp);
 			memlist_add_span(addr, size, &prsvdlistp);
 			rtot += size;
-			ptot += size;
 			break;
 		}
 	}
