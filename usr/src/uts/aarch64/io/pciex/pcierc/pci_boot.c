@@ -222,7 +222,8 @@ int pci_debug_bus_end = PCI_MAX_BUS_NUM - 1;
 
 /*
  * The firmware-assigned memory BAR that decodes the SPCR console, found in
- * the first pass and reserved in its root bus's lists before any allocation.
+ * the first pass and reserved before any allocation when the console function
+ * sits directly on a root bus. It is set and used within one pci_enumerate().
  */
 static struct {
 	dev_info_t	*ps_rcdip;
@@ -1751,9 +1752,9 @@ pci_memlist_covers(const struct memlist *ml, uint64_t base, uint64_t len)
 }
 
 /*
- * Take the console BAR out of its root bus's available lists before bridge
+ * Take the console BAR out of the root bus's available lists before bridge
  * windows or other BARs are allocated from them. The two lists may overlap,
- * so remove it from both.
+ * so remove it from both; a relaxed delete ignores any part a list lacks.
  */
 static void
 pci_spcr_reserve(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
@@ -2087,11 +2088,11 @@ add_bar_reg_props(dev_info_t *rcdip, struct pci_bus_resource *pci_bus_res,
 
 			if (pci_spcr_console_bar(rcdip, bus, dev, func, fbase,
 			    len)) {
-				boot_uart_stop();
 				cmn_err(CE_WARN, MSGHDR "BAR%u decodes the SPCR "
-				    "console and is being moved; boot console "
-				    "stopped", ddi_node_name(rcdip), bus, dev,
+				    "console and is being moved; stopping the "
+				    "boot console", ddi_node_name(rcdip), bus, dev,
 				    func, bar);
+				boot_uart_stop();
 			}
 			fbase = 0;
 
