@@ -725,15 +725,19 @@ gicv3_its_do_discard(gicv3_its_state_t *sc, uint32_t devid,
 	return (ret);
 }
 
+/*
+ * The SYNC goes to the old target, which is the redistributor that moves the
+ * pending state of the LPI to the new one.
+ */
 static int
 gicv3_its_do_movi(gicv3_its_state_t *sc, uint32_t devid,
-    uint32_t eventid, processorid_t new_cpu)
+    uint32_t eventid, processorid_t old_cpu, processorid_t new_cpu)
 {
 	gicv3_its_cmd_t cmd;
 	uint64_t target;
 	int ret;
 
-	target = gicv3_its_sync_target(sc, new_cpu);
+	target = gicv3_its_sync_target(sc, old_cpu);
 
 	mutex_enter(&sc->its_cmd_lock);
 
@@ -1193,7 +1197,7 @@ gicv3_its_settarget(gicv3_its_state_t *sc, dev_info_t *rdip,
 	}
 
 	if (gicv3_its_do_movi(sc, ds->ds_devid, vec->gv_eventid,
-	    new_cpu) != 0) {
+	    vec->gv_target_cpu, new_cpu) != 0) {
 		mutex_exit(&sc->its_dev_lock);
 		return (DDI_FAILURE);
 	}
@@ -1426,7 +1430,7 @@ gicv3_its_cpu_offline(gicv3_its_state_t *sc, processorid_t cpuid)
 				continue;
 
 			if (gicv3_its_do_movi(sc, ds->ds_devid,
-			    vec->gv_eventid, dest) == 0) {
+			    vec->gv_eventid, cpuid, dest) == 0) {
 				vec->gv_target_cpu = dest;
 			} else {
 				cmn_err(CE_WARN, "gicv3_its: failed to "
