@@ -901,13 +901,15 @@ bcons_post_bootenvrc(struct xboot_info *xbi,
 
 /*
  * Whether the boot console writes only to the UART, and so can be used after
- * the boot-time framebuffer state is gone.
+ * the boot-time framebuffer state is gone. The console is unset when the
+ * console list names "text" first and there is no framebuffer.
  */
 boolean_t
 bcons_uart_only(void)
 {
-	return (console == CONS_TTY &&
-	    (diag == CONS_TTY || diag == CONS_INVALID));
+	return ((console == CONS_TTY || console == CONS_INVALID) &&
+	    (diag == CONS_TTY || diag == CONS_INVALID) &&
+	    (console == CONS_TTY || diag == CONS_TTY));
 }
 
 static void
