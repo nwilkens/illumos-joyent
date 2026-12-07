@@ -22,6 +22,7 @@
  * Copyright (c) 2012 Gary Mills
  * Copyright 2020 Joyent, Inc.
  * Copyright 2025 Michael van der Westhuizen
+ * Copyright 2026 Edgecast Cloud LLC.
  *
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
@@ -896,6 +897,17 @@ bcons_post_bootenvrc(struct xboot_info *xbi,
 		return;
 
 	console = cons;
+}
+
+/*
+ * Whether the boot console writes only to the UART, and so can be used after
+ * the boot-time framebuffer state is gone.
+ */
+boolean_t
+bcons_uart_only(void)
+{
+	return (console == CONS_TTY &&
+	    (diag == CONS_TTY || diag == CONS_INVALID));
 }
 
 static void

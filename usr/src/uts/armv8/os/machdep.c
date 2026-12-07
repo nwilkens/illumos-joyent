@@ -752,20 +752,21 @@ static struct boot_syscalls kern_sysp = {
 	.bsvc_reset = sysp_reset,
 };
 
-extern void boot_uart_remap(void);
+extern boolean_t bcons_uart_only(void);
+extern boolean_t boot_uart_remap(void);
 
 void
 prom_io_use_kernel(void)
 {
 	/*
 	 * Without a polled console device, such as when the named console tty
-	 * has no device node, stay on the boot console rather than drop output.
+	 * has no device node, stay on a UART boot console rather than drop
+	 * output.
 	 */
-	if (cons_polledio == NULL ||
-	    cons_polledio->cons_polledio_putchar == NULL) {
-		boot_uart_remap();
+	if ((cons_polledio == NULL ||
+	    cons_polledio->cons_polledio_putchar == NULL) &&
+	    bcons_uart_only() && boot_uart_remap())
 		return;
-	}
 
 	sysp = &kern_sysp;
 }

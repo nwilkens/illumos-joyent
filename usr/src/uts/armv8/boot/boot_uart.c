@@ -190,19 +190,25 @@ boot_uart_stop(void)
  * the boot CPU do not have. Give it a kernel mapping when the boot console
  * stays in use after startup.
  */
-void
+boolean_t
 boot_uart_remap(void)
 {
 	static boolean_t remapped = B_FALSE;
 	caddr_t va;
 
-	if (boot_uart_mmio_base == NULL || remapped)
-		return;
+	if (boot_uart_mmio_base == NULL || boot_uart_stopped)
+		return (B_FALSE);
+	if (remapped)
+		return (B_TRUE);
 
-	remapped = B_TRUE;
 	va = psm_map_phys((paddr_t)(uintptr_t)boot_uart_mmio_base,
 	    MMU_PAGESIZE, PROT_READ | PROT_WRITE);
+	if (va == NULL)
+		return (B_FALSE);
+
 	boot_uart_mmio_base = va;
+	remapped = B_TRUE;
+	return (B_TRUE);
 }
 #endif
 
