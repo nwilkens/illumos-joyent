@@ -477,8 +477,9 @@ process_uart(ACPI_HANDLE handle, ACPI_DEVICE_INFO *obj,
 	 * versions don't have that information, so we match the
 	 * MMIO base address as well.
 	 */
-	is_spcr = (strcmp(devpath, spcr->sd_acpi_name) == 0) ||
-	    (res.ar_addr == spcr->sd_addr);
+	is_spcr = spcr->sd_addr != 0 &&
+	    (strcmp(devpath, spcr->sd_acpi_name) == 0 ||
+	    res.ar_addr == spcr->sd_addr);
 
 	if (is_spcr) {
 		if (frequency == 0)

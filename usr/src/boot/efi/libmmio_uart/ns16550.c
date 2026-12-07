@@ -177,6 +177,8 @@ ns16550_setup(void *ctx)
 
 	/* Without the input clock the firmware's divisor stays. */
 	if (ns->ns_frequency != 0 && uart->mu_speed != 0) {
+		if (ns->ns_frequency > UINT32_MAX || uart->mu_speed > UINT32_MAX)
+			return (false);
 		divisor = (ns->ns_frequency + 8 * uart->mu_speed) /
 		    (16 * uart->mu_speed);
 		if (divisor == 0 || divisor > 0xffff)

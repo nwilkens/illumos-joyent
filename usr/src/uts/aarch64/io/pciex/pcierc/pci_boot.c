@@ -1795,11 +1795,14 @@ pci_bar_claim(struct memlist **avail, uint64_t len, boolean_t bar32,
 	const uint64_t lim = 1ULL << 32;
 	struct memlist *ml;
 
+	if (len == 0 || !ISP2(len))
+		return (B_FALSE);
+
 	if (!bar32)
 		return (memlist_rsrc_claim(avail, len, len, basep) ==
 		    MEML_SPANOP_OK);
 
-	if (len == 0 || len > lim)
+	if (len > lim)
 		return (B_FALSE);
 
 	for (ml = *avail; ml != NULL; ml = ml->ml_next) {
