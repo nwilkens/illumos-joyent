@@ -124,6 +124,15 @@ init_physmem(void)
 
 	for (i = 0, p = map; i < ndesc;
 	    i++, p = efi_mmap_next(p, mhdr->descriptor_size)) {
+		if (p->PhysicalStart > UINT64_MAX - MMU_PAGEOFFSET ||
+		    p->NumberOfPages > (UINT64_MAX - MMU_PAGEOFFSET -
+		    p->PhysicalStart) / MMU_PAGESIZE) {
+			dboot_printf("Ignoring memory descriptor at 0x%lx "
+			    "with 0x%lx pages\n", p->PhysicalStart,
+			    p->NumberOfPages);
+			continue;
+		}
+
 		/* Anything mapped cacheable in segkpm must allow write-back. */
 		type = p->Type;
 		if (!(p->Attribute & EFI_MEMORY_WB) &&
