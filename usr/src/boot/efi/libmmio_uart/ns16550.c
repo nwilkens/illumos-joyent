@@ -51,6 +51,7 @@
 
 #define	NS_NREGS	8
 #define	NS_DRAIN_SPINS	1000000
+#define	NS_TX_SPINS	100000
 
 static uintptr_t
 ns16550_addr(const ns16550_info_t *ns, unsigned int reg)
@@ -237,9 +238,13 @@ ns16550_putchar(void *ctx, int c)
 {
 	mmio_uart_t	*uart = ctx;
 	ns16550_info_t	*ns = uart->mu_ctx;
+	uint_t		spins;
 
-	while (!(ns16550_read(ns, NS_LSR) & NS_LSR_THRE))
-		/* just polling... */;
+	for (spins = 0; !ns->ns_tx_stuck &&
+	    !(ns16550_read(ns, NS_LSR) & NS_LSR_THRE); spins++) {
+		if (spins == NS_TX_SPINS)
+			ns->ns_tx_stuck = true;
+	}
 	ns16550_write(ns, NS_THR, (uint8_t)(c & 0xff));
 }
 

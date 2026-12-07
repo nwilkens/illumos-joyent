@@ -49,6 +49,9 @@ static xbi_bsvc_uart_type_t boot_uart_type = XBI_BSVC_UART_NONE;
 static uint32_t boot_uart_reg_shift = 0;
 static uint32_t boot_uart_reg_width = 1;
 static volatile boolean_t boot_uart_stopped = B_FALSE;
+static boolean_t boot_uart_tx_stuck = B_FALSE;
+
+#define	BOOT_UART_TX_SPINS		100000
 
 static void
 boot_uart_writereg32(uint32_t reg, uint32_t val)
@@ -110,6 +113,21 @@ boot_uart_yield(void)
 	__asm__ volatile("isb sy":::"memory");
 }
 
+static boolean_t
+boot_ns16550_wait(uint8_t bit)
+{
+	uint_t spins;
+
+	for (spins = 0; !boot_uart_tx_stuck; spins++) {
+		if (boot_ns16550_get(NS16550_LSR) & bit)
+			return (B_TRUE);
+		if (spins == BOOT_UART_TX_SPINS)
+			boot_uart_tx_stuck = B_TRUE;
+		boot_uart_yield();
+	}
+	return (B_FALSE);
+}
+
 /*
  * SBSA UART implementation.
  *
@@ -160,11 +178,9 @@ boot_uart_putchar(int c)
 		boot_uart_putchar('\r');
 
 	if (boot_uart_type == XBI_BSVC_UART_NS16550) {
-		while (!(boot_ns16550_get(NS16550_LSR) & NS16550_LSR_THRE))
-			boot_uart_yield();
+		(void) boot_ns16550_wait(NS16550_LSR_THRE);
 		boot_ns16550_put(NS16550_THR, c & 0xff);
-		while (!(boot_ns16550_get(NS16550_LSR) & NS16550_LSR_TEMT))
-			boot_uart_yield();
+		(void) boot_ns16550_wait(NS16550_LSR_TEMT);
 		return;
 	}
 

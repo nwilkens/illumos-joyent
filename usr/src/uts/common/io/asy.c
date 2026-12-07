@@ -113,6 +113,8 @@ int asy_max_tx_fifo = 16;	/* tunable: max fill of TX FIFO */
 #define	ASY_INIT	1
 #define	ASY_NOINIT	0
 
+#define	ASY_POLL_TX_SPINS	100000
+
 /* enum value for sw and hw flow control action */
 typedef enum {
 	FLOW_CHECK,
@@ -5040,13 +5042,17 @@ asyputchar(cons_polledio_arg_t arg, uchar_t c)
 	if (c == '\n')
 		asyputchar(arg, '\r');
 
-	while ((asy_get_reg(asy, ASY_LSR) & ASY_LSR_THRE) == 0) {
+	for (uint_t spins = 0;
+	    (asy_get_reg(asy, ASY_LSR) & ASY_LSR_THRE) == 0; spins++) {
 		/*
 		 * Wait for the transmitter to drain. This is a polled path
 		 * that may run with hres_lock held, so spin rather than use a
 		 * clock-based delay such as drv_usecwait(), which could never
-		 * return in that case.
+		 * return in that case. Give up on a transmitter that never
+		 * drains rather than hang the system.
 		 */
+		if (spins == ASY_POLL_TX_SPINS)
+			break;
 		SMT_PAUSE();
 	}
 

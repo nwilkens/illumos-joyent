@@ -32,6 +32,7 @@ typedef struct {
 	uint64_t		ns_frequency;
 	uint8_t			ns_reg_shift;	/* stride is 1 << this */
 	uint8_t			ns_reg_width;	/* access size in bytes */
+	bool			ns_tx_stuck;
 } ns16550_info_t;
 
 extern const mmio_uart_ops_t mmio_uart_ns16550_ops;
