@@ -36,7 +36,7 @@
  * is 0, the prompt waits until a key arrives, and a panic resets without
  * showing it.  Set with the prom_reset_wait boot property.
  */
-uint_t prom_reset_wait = 60;
+uint_t prom_reset_wait = 0;
 
 void
 prom_wait_key(uint_t secs)
