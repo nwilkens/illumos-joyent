@@ -90,7 +90,7 @@ fi
 #
 tries=1
 while ! /sbin/mount -F ufs -o ro "$lofi_devices_path" /usr; do
-	if [ $tries -ge 10 ]; then
+	if [ $tries -ge 60 ]; then
 		echo "could not mount /usr from $lofi_devices_path" >&2
 		exit $SMF_EXIT_ERR_FATAL
 	fi
