@@ -81,6 +81,16 @@ lx_poll_copyin(pollstate_t *ps, pollfd_t *fds, nfds_t nfds, short *oldevt)
 		short events;
 
 		/*
+		 * Linux ignores the events of an entry with a negative fd;
+		 * musl's resolver leaves them uninitialized.
+		 */
+		if (pollfdp[i].fd < 0) {
+			pollfdp[i].events = 0;
+			oldevt[i] = lx_events;
+			continue;
+		}
+
+		/*
 		 * If the caller is polling for an unsupported event, we
 		 * have to bail out.
 		 */
