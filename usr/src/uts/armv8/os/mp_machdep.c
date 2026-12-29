@@ -161,6 +161,11 @@ cpu_halt(void)
 		cpup->cpu_disp_flags |= CPU_DISP_HALTED;
 		membar_producer();
 		bitset_atomic_add(&cp->cp_haltset, cpu_sid);
+		/*
+		 * The atomic does not order the loads in disp_anywork() after
+		 * its store, as it would on x86.
+		 */
+		membar_enter();
 	}
 
 	/*
