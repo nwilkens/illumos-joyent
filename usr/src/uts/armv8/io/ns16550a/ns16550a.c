@@ -2016,6 +2016,14 @@ ns16550_program(struct ns16550com *ns16550, int mode)
 		icr |= RIEN;
 
 	ns16550_set_icr(ns16550, icr, 0xff);
+
+	/*
+	 * ns16550_reset() cleared any pending receive interrupt, and the PL011
+	 * may not raise another for characters that are already in the FIFO.
+	 */
+	if (ns16550_rx_is_ready(ns16550))
+		nsasync_rxint(ns16550, ns16550_get_lsr(ns16550));
+
 	DEBUGCONT1(NS16550_DEBUG_PROCS, "ns16550%d_program: done\n", instance);
 }
 
