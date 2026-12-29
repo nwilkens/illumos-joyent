@@ -30,11 +30,9 @@ include $(SRC)/Makefile.master
 .PARALLEL:
 
 
-# XXXARM: Actual brand support not yet ported (and only sn1 practical)
-aarch64_SUBDIRS = bhyve
 i386_SUBDIRS = bhyve kvm lx solaris10 labeled sn1
 sparc_SUBDIRS = solaris10 labeled sn1
-aarch64_SUBDIRS = lx
+aarch64_SUBDIRS = bhyve lx
 
 SUBDIRS =	\
 	shared	\

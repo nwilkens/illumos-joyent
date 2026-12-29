@@ -11,7 +11,6 @@
 
 /*
  * Copyright 2018 Joyent, Inc.
- * Copyright 2026 Edgecast Cloud LLC.
  */
 
 /*

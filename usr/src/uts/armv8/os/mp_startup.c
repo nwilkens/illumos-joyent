@@ -527,6 +527,7 @@ mp_startup_boot(void)
 	extern void kdi_cpu_init(void);
 
 	cpuid_errata_init(read_midr());
+	hyp_cpu_init(cp);
 
 	/* Let the control CPU continue into tsc_sync_master() */
 	mp_startup_signal(&procset_slave, cp->cpu_id);

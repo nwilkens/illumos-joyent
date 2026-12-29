@@ -9,8 +9,10 @@
  * http://www.illumos.org/license/CDDL.
  */
 
-/* Copyright 2023 Richard Lowe */
-/* Copyright 2026 Edgecast Cloud LLC. */
+/*
+ * Copyright 2023 Richard Lowe
+ * Copyright 2026 Edgecast Cloud LLC.
+ */
 
 #ifndef _SYS_CPUID_H
 #define	_SYS_CPUID_H
